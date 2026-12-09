@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bad Cue. — The show must go wrong.</title>
+<style>
+:root{color-scheme:dark;--night:#251b2e;--plum:#39283c;--cream:#f6d5b6;--cream-muted:#c99b88;--orange:#ed885f;--line:#684956;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;padding:clamp(10px,2vw,24px);display:grid;place-items:center;background:#19131f;color:var(--cream);font-family:system-ui,-apple-system,sans-serif}button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}button:focus-visible{outline:3px solid var(--cream);outline-offset:3px}main{width:min(100%,1040px);background:var(--night);border:1px solid var(--line);padding:clamp(12px,2vw,24px);box-shadow:0 16px 80px #100c15}
+header{display:flex;align-items:center;justify-content:space-between;gap:18px;padding-bottom:14px;border-bottom:1px solid var(--line)}.kicker,.micro{font:700 12px/1.2 var(--mono);text-transform:uppercase;letter-spacing:.16em;color:var(--cream-muted)}h1{font-family:Georgia,serif;font-size:clamp(40px,6vw,72px);line-height:.87;letter-spacing:-.075em;margin:8px 0 1px;font-weight:normal}h1 em{color:var(--orange);font-style:italic}header p{font-family:Georgia,serif;font-size:clamp(16px,2vw,22px);font-style:italic;line-height:1.2;margin:0;text-align:right;color:var(--cream-muted)}
+.cuebar{display:flex;justify-content:space-between;align-items:center;gap:10px;min-height:48px}.cue-status{display:flex;gap:10px;align-items:center;font-size:16px;font-weight:700}.cue-status .cross{width:25px;height:25px;border-radius:50%;display:grid;place-items:center;color:var(--night);background:var(--orange);font:900 20px/1 var(--mono)}.cue-dots{display:flex;align-items:center;gap:7px}.cue-dot{height:10px;width:10px;border:1px solid var(--cream-muted);transform:rotate(45deg)}.cue-dot.done{background:var(--cream-muted)}.cue-dot.active{background:var(--orange);border-color:var(--orange);outline:1px solid var(--orange);outline-offset:3px}.counter{color:var(--cream-muted);font:700 12px var(--mono);white-space:nowrap}.stageframe{position:relative;border:1px solid var(--orange);padding:3px;background:var(--night)}canvas{width:100%;display:block;height:auto;aspect-ratio:960/510;touch-action:none}
+footer{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--line);min-height:54px}#line{font-size:15px;font-family:Georgia,serif;line-height:1.25;font-style:italic;color:var(--cream)}.restart{min-height:44px;border:1px solid var(--line);background:transparent;padding:8px 14px;font:700 12px var(--mono);white-space:nowrap}.restart:hover{border-color:var(--orange);background:#432b3c}.acts{display:flex;gap:7px;margin:14px 0 10px;flex-wrap:wrap}.act{flex:1;min-width:112px;min-height:54px;display:flex;text-align:left;align-items:center;gap:10px;padding:9px 12px;background:transparent;border:1px solid var(--line)}.act .roman{font:normal 26px Georgia,serif;color:var(--cream-muted)}.act .actname{font-size:14px;font-weight:700;line-height:1.15}.act .cleared{margin-left:auto;color:var(--orange)}.act:hover{background:#432b3c}.act.active{border-color:var(--orange);background:#4b2e40}.act.active .roman{color:var(--orange)}.controls{font:600 13px/1.6 var(--mono);color:var(--cream-muted);display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}kbd{display:inline-block;font:inherit;color:var(--cream);border:1px solid var(--line);border-bottom-width:2px;border-radius:3px;padding:0 5px;text-align:center;min-width:22px}.touch{display:none;justify-content:space-between;gap:12px;margin-top:10px}.touch div{display:flex;gap:8px}.touch button{font-size:20px;font-weight:800;min-width:60px;min-height:52px;background:var(--cream);color:var(--night);border:0;border-radius:3px;touch-action:none;user-select:none}.touch button:active{background:var(--orange)}.touch .jump{font-size:15px;padding:0 20px}.mobile-only{display:none}@media(pointer:coarse),(max-width:660px){header p{display:none}.act{flex:1 1 45%;min-width:100px}.touch{display:flex}.cuebar{min-height:42px}.counter{font-size:12px}.cue-status{font-size:14px}.controls{font-size:12px}.desktop-only{display:none}.mobile-only{display:inline}}
+</style>
+</head>
+<body>
+<main>
+<header><div><div class="kicker">The calamity theatre presents</div><h1>Bad <em>Cue.</em></h1></div><p>One performer.<br>Very unhelpful stagehands.</p></header>
+<div class="cuebar"><div class="cue-status"><span class="cross" aria-hidden="true">×</span><span id="objective">Hit the illuminated marks.</span><span class="cue-dots" id="cue-dots" aria-label="Cue progress"></span></div><span class="counter" id="counter">FLOPS 0</span></div>
+<div class="stageframe"><canvas id="stage" width="960" height="510" aria-label="Bad Cue theatrical platform game. Move and jump to each illuminated X, then the next cue will appear. Use arrow keys and space."></canvas></div>
+<footer><div id="line" role="status">Director: “Places, everybody!”</div><button id="restart" class="restart">↻ Retake <span class="desktop-only">[R]</span></button></footer>
+<nav class="acts" id="acts" aria-label="Acts"></nav>
+<div class="controls"><span><span class="desktop-only"><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> move &nbsp; <kbd>↑</kbd> / <kbd>Space</kbd> jump</span><span class="mobile-only">Use the buttons to move & jump.</span></span><span>Reach every lit X · No rehearsal required</span></div>
+<div class="touch" aria-label="Touch controls"><div><button data-action="left" aria-label="Move left">←</button><button data-action="right" aria-label="Move right">→</button></div><button class="jump" data-action="jump">↑ JUMP</button></div>
+</main>
+<script>
+'use strict';
+const W=960,H=510,FLOOR=426,EDGE=24,G=1450,JUMP=590,MAX=305,DT=1/120;
+const INK='#35263e',PAPER='#edc8a5',ORANGE='#e98f65',LIGHT='#fff3c7';
+const rect=(x,y,w,h)=>({x,y,w,h});
+const body=(id,x,y,w,h)=>({id,...rect(x,y,w,h)});
+const hazard=(id,kind,x,y,w,h)=>({...body(id,x,y,w,h),kind});
+const intersects=(a,b)=>a.x+0.01<b.x+b.w&&a.x+a.w>b.x+0.01&&a.y+0.01<b.y+b.h&&a.y+a.h>b.y+0.01;
+const approach=(v,to,delta)=>v<to?Math.min(v+delta,to):Math.max(v-delta,to);
+const roman=['I','II','III','IV'];
+const walls=[body('left',0,0,EDGE,H),body('right',W-EDGE,0,EDGE,H),body('top',EDGE,0,W-2*EDGE,68)];
+const flooring=(id,x,x2)=>body(id,x,FLOOR,x2-x,H-FLOOR);
+const mark=(x,y=FLOOR)=>({x,y});
+const stages=[
+ {title:'The trapdoor',caption:'A flawless opening',line:'Director: “Places, everybody! Follow the light.”',
+  marks:[mark(176),mark(823)],solids:[flooring('leftfloor',24,354),flooring('panel',354,510),flooring('rightfloor',510,936)],hazards:[],
+  cues:[{zone:rect(354,366,156,60),minMark:1,target:'panel',route:[[354,572]],speed:690,line:'Stagehand: “And… downstage!”'}]},
+ {title:'The moon rig',caption:'A romantic interlude',line:'Director: “Could somebody bring in the moon?”',
+  marks:[mark(176),mark(823)],solids:[flooring('floor',24,936)],hazards:[hazard('moon','moon',416,-74,64,64)],
+  cues:[{zone:rect(350,68,38,358),minMark:1,target:'moon',route:[[455,351],[782,-80]],speed:1020,line:'Stagehand: “The moon is entering from above. Rather quickly.”'}]},
+ {title:'Scene change',caption:'A change of scenery',line:'Director: “Cross the garden. Use the set, darling.”',
+  marks:[mark(170),mark(823)],solids:[flooring('leftfloor',24,300),flooring('bridge',300,690),flooring('rightfloor',690,936),body('step1',225,349,180,20),body('step2',482,295,126,20),body('step3',650,350,95,20)],hazards:[],
+  cues:[{zone:rect(349,371,65,55),minMark:1,target:'bridge',route:[[920,426]],speed:665,line:'Stagehand: “Scene change! Were you still using that?”'}]},
+ {title:'Finale',caption:'The grand finale',line:'Director: “Three marks. Then a very graceful bow.”',
+  marks:[mark(176),mark(823),{anchor:'pedestal',offsetX:66}],solids:[flooring('floor',24,936),body('pedestal',408,240,132,25)],hazards:[hazard('teeth','teeth',545,426,115,40)],
+  cues:[{onMark:2,target:'pedestal',route:[[408,340]],speed:440,line:'Director: “Excellent! Back to centre stage.”'},
+        {zone:rect(657,338,36,88),minMark:2,target:'teeth',route:[[545,386]],speed:350,line:'Stagehand: “Time for the standing ovation!”'}]}
+];
+const $=id=>document.getElementById(id),canvas=$('stage'),ctx=canvas.getContext('2d');
+const inputKeys={},cleared=new Set();
+let index=0,stage,p,marksHit=0,flops=0,death=0,applause=0,finished=false,line='',jumpHeld=false,buffer=0,facing=1,stepCycle=0,particles=[];
+function reset(i=index){
+ index=i;const s=stages[i];stage={...s,solids:[...walls,...s.solids].map(o=>({...o})),hazards:s.hazards.map(o=>({...o})),cues:s.cues.map(c=>({...c,fired:false}))};
+ p={...rect(72,FLOOR-32,25,32),vx:0,vy:0,grounded:true,coyote:0};marksHit=0;death=0;applause=0;finished=false;line=s.line;jumpHeld=false;buffer=0;facing=1;stepCycle=0;particles=[];updateUI();
+}
+function updateUI(){
+ $('objective').textContent=finished?'Curtain call!':applause?'Bravo!':`Hit the lit X (${marksHit+1}/${stage.marks.length})`;
+ $('counter').textContent=`ACT ${roman[index]}  ·  FLOPS ${flops}`;$('line').textContent=line;
+ $('cue-dots').innerHTML=stage.marks.map((_,i)=>`<i class="cue-dot ${i<marksHit?'done':i===marksHit?'active':''}" aria-hidden="true"></i>`).join('');
+ $('cue-dots').setAttribute('aria-label',`${marksHit} of ${stage.marks.length} marks hit`);
+ document.querySelectorAll('.act').forEach((b,i)=>{b.classList.toggle('active',i===index);b.setAttribute('aria-current',i===index?'true':'false');b.querySelector('.cleared').textContent=cleared.has(i)?'✓':''});
+}
+function targetOf(id){return [...stage.solids,...stage.hazards].find(o=>o.id===id)}
+function currentMark(){const m=stage.marks[marksHit];if(!m)return null;if(m.anchor){const o=targetOf(m.anchor);return {x:o.x+m.offsetX,y:o.y}}return m}
+function startCue(c){c.fired=true;const o=targetOf(c.target);o.route=c.route.map(a=>a.slice());o.speed=c.speed;line=c.line;updateUI()}
+function fireCues(){
+ const point=rect(p.x+p.w/2-.5,p.y+p.h/2-.5,1,1);
+ for(const c of stage.cues){if(c.fired)continue;if(c.onMark!==undefined){if(marksHit===c.onMark)startCue(c)}else if(marksHit>=(c.minMark||0)&&intersects(point,c.zone))startCue(c)}
+}
+function moveScenery(dt){for(const o of [...stage.solids,...stage.hazards]){if(!o.route?.length)continue;let remaining=o.speed*dt;while(remaining>0&&o.route.length){const [tx,ty]=o.route[0],dx=tx-o.x,dy=ty-o.y,d=Math.hypot(dx,dy);if(d<=remaining){o.x=tx;o.y=ty;o.route.shift();remaining-=d}else{o.x+=dx/d*remaining;o.y+=dy/d*remaining;remaining=0}}}}
+function movePlayer(dt,keys){
+ const intent=Number(!!keys.right)-Number(!!keys.left);if(intent)facing=intent;
+ p.vx=approach(p.vx,intent*MAX,(intent?2650:3300)*dt);
+ if(keys.jump&&!jumpHeld)buffer=.12;jumpHeld=!!keys.jump;buffer=Math.max(0,buffer-dt);p.coyote=p.grounded?.09:Math.max(0,p.coyote-dt);
+ if(buffer&&p.coyote){p.vy=-JUMP;p.grounded=false;p.coyote=0;buffer=0;burst(p.x+p.w/2,p.y+p.h,'#b27d78',5)}
+ if(!keys.jump&&p.vy< -230)p.vy=approach(p.vy,-230,1900*dt);
+ p.vy=Math.min(p.vy+G*dt,820);p.x+=p.vx*dt;
+ for(const o of stage.solids)if(intersects(p,o)){if(p.vx>0)p.x=o.x-p.w;else if(p.vx<0)p.x=o.x+o.w;p.vx=0}
+ p.y+=p.vy*dt;p.grounded=false;
+ for(const o of stage.solids)if(intersects(p,o)){if(p.vy>0){p.y=o.y-p.h;p.grounded=true}else if(p.vy<0)p.y=o.y+o.h;p.vy=0}
+ if(p.grounded&&intent)stepCycle+=dt*15;
+}
+function burst(x,y,color,n){for(let k=0;k<n;k++){const a=k/n*Math.PI*2;particles.push({x,y,vx:Math.cos(a)*(70+k*8),vy:Math.sin(a)*(70+k*8)-30,life:.44,color})}}
+function fail(reason){flops++;death=.44;line=reason;burst(p.x+p.w/2,p.y+p.h/2,ORANGE,14);updateUI()}
+function hitMark(){const m=currentMark();if(!m||!p.grounded||Math.abs(p.x+p.w/2-m.x)>23||Math.abs(p.y+p.h-m.y)>2)return;marksHit++;burst(m.x,m.y-8,LIGHT,13);if(marksHit===stage.marks.length){cleared.add(index);applause=.75;line='Audience: “Bravo! That looked almost intentional.”'}else line='Director: “Good! Next mark.”';updateUI()}
+function step(dt,keys){
+ particles=particles.filter(q=>{q.life-=dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=235*dt;return q.life>0});
+ if(finished)return;
+ if(death>0){death-=dt;if(death<=0){const old=line;reset();line=old+' Retake!';updateUI()}return}
+ if(applause>0){applause-=dt;if(applause<=0){if(index<stages.length-1)reset(index+1);else{finished=true;line='The director: “We shall call it an avant-garde success.”';updateUI()}}return}
+ moveScenery(dt);movePlayer(dt,keys);fireCues();
+ if(p.y>H+10){fail(index===0?'Critics: “A surprisingly low point.”':'Stagehand: “Mind the scenery!”');return}
+ for(const h of stage.hazards){const hit=h.kind==='moon'?rect(h.x+6,h.y+6,h.w-12,h.h-12):rect(h.x+3,h.y+6,h.w-6,h.h-6);if(intersects(p,hit)){fail(h.kind==='moon'?'Critics: “Over the moon, under the moon.”':'Critics: “The audience took the ovation personally.”');return}}
+ hitMark();fireCues();
+}
+function path(points,fill){ctx.fillStyle=fill;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));ctx.closePath();ctx.fill()}
+function text(s,x,y,size,color=INK,align='left',family='ui-monospace, monospace',weight=700){ctx.font=`${weight} ${size}px ${family}`;ctx.textAlign=align;ctx.fillStyle=color;ctx.fillText(s,x,y)}
+function drawScenery(){
+ ctx.fillStyle=PAPER;ctx.fillRect(0,0,W,H);
+ // Decorative art-deco backdrop: its lines stop well before any playable terrain.
+ ctx.fillStyle='#e4b599';ctx.beginPath();ctx.ellipse(W/2,H/2-34,352,230,0,Math.PI,Math.PI*2);ctx.fill();ctx.fillStyle=PAPER;ctx.beginPath();ctx.ellipse(W/2,H/2-34,341,217,0,Math.PI,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#e9be9d';ctx.fillRect(75,68,5,275);ctx.fillRect(880,68,5,275);
+ ctx.fillStyle='#e1af91';ctx.font='italic 178px Georgia,serif';ctx.textAlign='right';ctx.fillText(roman[index],831,229);
+ for(let x=110;x<900;x+=90){ctx.fillStyle='#dbab91';ctx.beginPath();ctx.arc(x,82,1.7,0,Math.PI*2);ctx.fill()}
+}
+function drawSpotlight(){
+ const m=currentMark();if(!m)return;
+ const x=m.x,y=m.y,width=59;
+ // The lamp's cone is decorative. The marked floor location is the only goal.
+ path([[x-10,65],[x+10,65],[x+width,y],[x-width,y]],'rgba(255,243,199,.42)');
+ ctx.fillStyle='rgba(255,243,199,.55)';ctx.beginPath();ctx.ellipse(x,y-3,width,9,0,0,Math.PI*2);ctx.fill();
+}
+function drawMark(){const m=currentMark();if(!m)return;ctx.save();ctx.translate(m.x,m.y-2);ctx.strokeStyle=LIGHT;ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(0,0,24,8,0,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(-8,-11);ctx.lineTo(8,2);ctx.moveTo(8,-11);ctx.lineTo(-8,2);ctx.stroke();ctx.restore();text('MARK '+String(marksHit+1).padStart(2,'0'),m.x,m.y-49,13,INK,'center');path([[m.x-5,m.y-40],[m.x+5,m.y-40],[m.x,m.y-33]],INK)}
+function drawHazard(o){
+ const {x,y,w,h}=o;
+ if(o.kind==='moon'){
+  if(y+h<=68)return;
+  ctx.strokeStyle='#60434c';ctx.lineWidth=1.5;ctx.beginPath();ctx.moveTo(485,40);ctx.lineTo(x+w/2,y+h/2);ctx.stroke();
+  const pts=[];for(let i=0;i<24;i++){const a=i/24*Math.PI*2,r=i%2?27:32;pts.push([x+w/2+Math.cos(a)*r,y+h/2+Math.sin(a)*r])}path(pts,INK);ctx.fillStyle=ORANGE;ctx.beginPath();ctx.arc(x+w/2+5,y+h/2-3,12,Math.PI*.6,Math.PI*1.65);ctx.lineTo(x+w/2-6,y+h/2-3);ctx.closePath();ctx.fill();
+ }else{const pts=[[x,y+h]];for(let i=0;i<8;i++){pts.push([x+i*w/8,y+h],[x+(i+.5)*w/8,y],[x+(i+1)*w/8,y+h])}path(pts,INK)}
+}
+function drawPlayer(){if(death>0)return;const x=p.x+p.w/2,y=p.y+p.h/2,s=p.grounded&&Math.abs(p.vx)>10?Math.sin(stepCycle)*2:0;ctx.save();ctx.translate(x,y+s*.45);ctx.scale(facing,1);
+ // A little theatre mask in a tailcoat; the collision box remains stable.
+ ctx.lineCap='round';ctx.strokeStyle=INK;ctx.lineWidth=3.5;ctx.beginPath();ctx.moveTo(-6,9);ctx.lineTo(-7-s,15);ctx.lineTo(-10-s,15);ctx.moveTo(5,9);ctx.lineTo(7+s,15);ctx.lineTo(11+s,15);ctx.stroke();
+ path([[-9,-1],[9,-1],[11,10],[-11,10]],'#9d4a50');path([[-2,0],[4,0],[1,6]],LIGHT);path([[-9,7],[-3,11],[-10,15]],'#9d4a50');
+ ctx.fillStyle=LIGHT;ctx.beginPath();ctx.ellipse(0,-7,11.5,10,0,0,Math.PI*2);ctx.fill();ctx.strokeStyle=INK;ctx.lineWidth=1.5;ctx.stroke();ctx.fillStyle=INK;ctx.beginPath();ctx.ellipse(-3,-7,1.5,3.1,0,0,Math.PI*2);ctx.ellipse(5,-7,1.5,3.1,0,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(1,-3,3,0,Math.PI);ctx.stroke();
+ ctx.fillStyle=INK;ctx.fillRect(-10,-17,19,3);ctx.fillRect(-6,-22,11,6);ctx.restore();
+}
+function draw(){
+ drawScenery();drawSpotlight();for(const h of stage.hazards)drawHazard(h);
+ ctx.fillStyle=INK;for(const o of stage.solids)ctx.fillRect(Math.floor(o.x),Math.floor(o.y),Math.ceil(o.w+.5),Math.ceil(o.h+.5));
+ // The proscenium and scenery share a fill, so hidden objects show no seams.
+ ctx.fillStyle='#583242';ctx.fillRect(8,0,8,H);ctx.fillRect(W-16,0,8,H);path([[24,0],[150,0],[111,65],[24,125]],'#583242');path([[W-24,0],[W-150,0],[W-111,65],[W-24,125]],'#583242');
+ text(`ACT ${roman[index]}  /  ${stage.caption.toUpperCase()}`,45,37,14,LIGHT);text('THE CALAMITY THEATRE',W-45,37,13,'#d9af99','right');
+ // Footlights identify the floor visually without giving away its seams.
+ for(let x=45;x<930;x+=28){const onFloor=stage.solids.some(o=>o.y===FLOOR&&x>=o.x&&x<o.x+o.w);if(onFloor){ctx.fillStyle='#a76564';ctx.beginPath();ctx.arc(x,FLOOR+16,2,0,Math.PI*2);ctx.fill()}}
+ drawMark();drawPlayer();
+ for(const q of particles){ctx.globalAlpha=Math.min(1,q.life/.2);ctx.fillStyle=q.color;ctx.fillRect(q.x-2,q.y-2,4,4)}ctx.globalAlpha=1;
+ if(applause>0&&!finished){text('BRAVO!',W/2,169,42,INK,'center','Georgia, serif',700)}
+ if(finished){ctx.fillStyle='rgba(37,27,46,.94)';ctx.fillRect(165,128,630,230);text('T H E   C A L A M I T Y   T H E A T R E',W/2,168,14,ORANGE,'center');text(cleared.size===stages.length?'The curtain falls.':'End of Act IV.',W/2,240,50,LIGHT,'center','Georgia, serif',700);text(`${flops} FLOPS  ·  CHOOSE AN ACT TO RETAKE`,W/2,293,15,PAPER,'center')}
+}
+const bindings={ArrowLeft:'left',KeyA:'left',ArrowRight:'right',KeyD:'right',ArrowUp:'jump',KeyW:'jump',Space:'jump'};
+function readInput(){const result={left:false,right:false,jump:false};const pad=navigator.getGamepads?.()[0],axis=pad?.axes?.[0]||0;result.left=axis<-.35||!!pad?.buttons[14]?.pressed;result.right=axis>.35||!!pad?.buttons[15]?.pressed;result.jump=!!pad?.buttons[0]?.pressed;for(const k in inputKeys)if(inputKeys[k])result[bindings[k]||k]=true;return result}
+window.addEventListener('keydown',e=>{if(bindings[e.code]){if(e.code==='Space'&&e.target instanceof HTMLButtonElement)return;e.preventDefault();inputKeys[e.code]=true}if(e.code==='KeyR'&&!e.repeat){e.preventDefault();reset()}});
+window.addEventListener('keyup',e=>{delete inputKeys[e.code]});window.addEventListener('blur',()=>{for(const k in inputKeys)delete inputKeys[k]});
+for(const b of document.querySelectorAll('[data-action]')){const key=b.dataset.action;b.addEventListener('pointerdown',e=>{e.preventDefault();b.setPointerCapture(e.pointerId);inputKeys[key]=true});for(const event of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(event,()=>delete inputKeys[key])}
+stages.forEach((s,i)=>{const b=document.createElement('button');b.type='button';b.className='act';b.innerHTML=`<span class="roman">${roman[i]}</span><span class="actname">${s.title}</span><span class="cleared"></span>`;b.addEventListener('click',()=>{reset(i);b.blur()});$('acts').append(b)});
+$('restart').addEventListener('click',e=>{reset();e.currentTarget.blur()});
+let last=performance.now(),acc=0;function frame(now){acc+=Math.min((now-last)/1000,.08);last=now;let keys=readInput();while(acc>=DT){step(DT,keys);acc-=DT}draw();requestAnimationFrame(frame)}
+reset();requestAnimationFrame(frame);
+</script>
+</body>
+</html>
