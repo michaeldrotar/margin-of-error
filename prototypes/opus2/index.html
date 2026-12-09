@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Please Do Not Touch</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1d1c1a; }
+  body { display: flex; align-items: center; justify-content: center; flex-direction: column; overflow: hidden; }
+  canvas { width: min(100vw, calc((100vh - 28px) * 16 / 9)); aspect-ratio: 16 / 9; box-shadow: 0 12px 40px #000a; touch-action: none; }
+  #help { color: #b9b2a6; font: 13px system-ui, sans-serif; height: 24px; line-height: 24px; }
+</style>
+</head>
+<body>
+<canvas id="c" width="960" height="540"></canvas>
+<div id="help">← → / A D move · Space / ↑ / W jump · R restart room</div>
+<script>
+'use strict';
+const W = 960, H = 540, FLOOR = 460;
+const GRAV = 1800, JUMP = 620, SPEED = 240;
+const C = { wall: '#f3efe6', floor: '#2a2826', ink: '#1d1c1a', gold: '#c9a23a', red: '#d23b2c', yellow: '#f2c230', blue: '#2758a8', label: '#fffdf8' };
+
+// Museum labels revealed by each trap. Once seen, they stay hung on the wall.
+const LABELS = {
+  floor:  { title: 'Floor, Allegedly', meta: '2026 · acrylic on nothing', line: 'The artist asks: was it ever really there?', at: [300, 360] },
+  mobile: { title: 'Mobile (Now Stationary)', meta: '2026 · steel, gravity', line: 'Kinetic sculpture. Emphasis on kinetic.', at: [40, 300] },
+  yellow: { title: 'Yellow (Wet)', meta: '2026 · oil, still drying', line: 'Please do not step on the paint.', at: [400, 250] },
+  pit:    { title: 'Pit With Spikes', meta: 'Untitled · clearly labeled', line: 'This one was honest. You still did it.', at: [40, 250] },
+  door:   { title: 'Door', meta: '2026 · oil on canvas', line: "Trompe-l'œil: French for 'that's a wall'.", at: [700, 250] },
+};
+
+// ---------- rooms ----------
+// Each room: init(r) sets solids/state, update(r, p, dt) returns a death cause, 'win', or nothing.
+const rooms = [
+  { name: 'Gallery 1 · Lobby', hint: 'Mind the velvet rope.',
+    init(r) {
+      r.solids = [ { x: 0, y: FLOOR, w: 320, h: 80 }, { x: 380, y: FLOOR, w: 580, h: 80 },
+                   { x: 384, y: FLOOR - 28, w: 32, h: 28, kind: 'rope' } ];
+      r.trapdoor = 0; // 0 closed, >0 swing angle
+      r.exit = { x: 890, y: FLOOR - 64, w: 44, h: 64 };
+    },
+    update(r, p, dt) {
+      if (p.x + p.w > 320 && p.x < 380 && p.y + p.h >= FLOOR - 2) r.trapdoor = Math.max(r.trapdoor, 0.01);
+      if (r.trapdoor) r.trapdoor = Math.min(1.4, r.trapdoor + dt * 9);
+      if (p.y > H) return 'floor';
+    },
+    draw(r, g) {
+      g.fillStyle = C.floor;
+      g.save(); g.translate(320, FLOOR); g.rotate(r.trapdoor); g.fillRect(0, 0, 60, 14); g.restore();
+      if (!r.trapdoor) g.fillRect(320, FLOOR, 60, 80);
+      else { g.fillStyle = '#0d0c0b'; g.fillRect(320, FLOOR + 14, 60, 66); }
+      // velvet rope
+      g.fillStyle = C.gold; g.fillRect(386, FLOOR - 30, 4, 30); g.fillRect(410, FLOOR - 30, 4, 30);
+      g.strokeStyle = C.red; g.lineWidth = 4; g.beginPath(); g.moveTo(388, FLOOR - 26); g.quadraticCurveTo(400, FLOOR - 12, 412, FLOOR - 26); g.stroke();
+      drawFrame(g, 520, 120, 140, 100, '#d9d3c6'); drawFrame(g, 140, 140, 90, 120, '#cfd8d6');
+    } },
+
+  { name: 'Gallery 2 · Kinetic Wing', hint: 'The exit is up there somewhere.',
+    init(r) {
+      r.solids = [ { x: 0, y: FLOOR, w: 960, h: 80 }, { x: 800, y: 340, w: 160, h: 200 } ];
+      r.balls = [300, 500, 690].map(cx => ({ cx, cy: 250, vy: 0, state: 'hang' }));
+      r.exit = { x: 890, y: 340 - 64, w: 44, h: 64 };
+    },
+    update(r, p, dt) {
+      const pc = p.x + p.w / 2;
+      for (const b of r.balls) {
+        if (b.state === 'hang' && pc > b.cx - 110) b.state = 'fall';
+        if (b.state !== 'fall') continue;
+        b.vy += 2600 * dt; b.cy += b.vy * dt;
+        if (overlap(p, { x: b.cx - 22, y: b.cy - 22, w: 44, h: 44 })) return 'mobile';
+        if (b.cy >= FLOOR - 22) { b.cy = FLOOR - 22; b.state = 'rest'; r.solids.push({ x: b.cx - 22, y: FLOOR - 44, w: 44, h: 44, kind: 'ball' }); }
+      }
+      if (p.y > H) return 'pit';
+    },
+    draw(r, g) {
+      g.fillStyle = C.floor; g.fillRect(800, 340, 160, 200);
+      g.strokeStyle = C.ink; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(250, 40); g.lineTo(740, 40); g.stroke();
+      for (const b of r.balls) {
+        if (b.state === 'hang') { g.beginPath(); g.moveTo(b.cx, 40); g.lineTo(b.cx, b.cy - 22); g.stroke(); }
+        g.fillStyle = b.cx === 500 ? C.red : C.ink;
+        g.beginPath(); g.arc(b.cx, b.cy, 22, 0, 7); g.fill();
+      }
+    } },
+
+  { name: 'Gallery 3 · Composition', hint: 'Primary colours. Primary hazards.',
+    init(r) {
+      r.solids = [ { x: 0, y: FLOOR, w: 320, h: 80 }, { x: 640, y: FLOOR, w: 320, h: 80 },
+                   { x: 420, y: 420, w: 120, h: 22, kind: C.yellow, wet: true, vy: 0, t: -1 } ];
+      r.exit = { x: 890, y: FLOOR - 64, w: 44, h: 64 };
+    },
+    update(r, p, dt) {
+      const y = r.solids.find(s => s.wet);
+      if (y.t < 0 && p.ground === y) y.t = 0;
+      if (y.t >= 0 && (y.t += dt) > 0.08) { const dy = (y.vy += 4000 * dt) * dt; y.y += dy; if (p.ground === y) p.y += dy; }
+      if (p.y + p.h > 512 && p.x + p.w > 320 && p.x < 640) return y.t >= 0 && p.x + p.w > 410 && p.x < 550 ? 'yellow' : 'pit';
+    },
+    draw(r, g) {
+      // the painting the stepping stones fell out of
+      g.strokeStyle = C.ink; g.lineWidth = 6; g.strokeRect(330, 80, 300, 170);
+      g.fillStyle = C.ink; g.fillRect(430, 80, 6, 170); g.fillRect(330, 170, 300, 6); g.fillRect(540, 170, 6, 80);
+      g.fillStyle = '#e7e1d4'; g.fillRect(336, 86, 94, 84); g.fillRect(546, 176, 81, 71); g.fillRect(436, 86, 191, 84);
+      g.fillStyle = '#0d0c0b'; g.fillRect(320, 470, 320, 70);
+      g.fillStyle = '#e8e4da';
+      for (let x = 322; x < 638; x += 16) { g.beginPath(); g.moveTo(x, 540); g.lineTo(x + 8, 512); g.lineTo(x + 16, 540); g.fill(); }
+      for (const s of r.solids) if (s.kind && s.kind[0] === '#') { g.fillStyle = s.kind; g.fillRect(s.x, s.y, s.w, s.h); g.strokeStyle = C.ink; g.lineWidth = 3; g.strokeRect(s.x, s.y, s.w, s.h); }
+      const y = r.solids.find(s => s.wet);
+      if (y.t >= 0) { g.fillStyle = C.yellow; g.fillRect(y.x + 14, 420, 6, y.y - 420); g.fillRect(y.x + 70, 420, 5, (y.y - 420) * 0.7); }
+    } },
+
+  { name: 'Gallery 4 · Exit', hint: 'Almost to the gift shop.',
+    init(r) {
+      r.solids = [ { x: 0, y: FLOOR, w: 960, h: 80 }, { x: 430, y: FLOOR - 26, w: 90, h: 26, kind: 'bench' } ];
+      r.door = { x: 880, y: FLOOR - 70, w: 46, h: 70 };
+      r.exit = { x: 590, y: 236, w: 70, h: 84 }; // the empty frame
+    },
+    update(r, p) {
+      if (overlap(p, r.door)) return 'door';
+    },
+    draw(r, g) {
+      // painted door: perfectly convincing
+      const d = r.door; g.fillStyle = '#7a5a3a'; g.fillRect(d.x, d.y, d.w, d.h);
+      g.fillStyle = C.gold; g.fillRect(d.x + 34, d.y + 36, 6, 6);
+      g.fillStyle = '#2e8b57'; g.fillRect(d.x - 4, d.y - 30, 54, 20);
+      g.fillStyle = '#fff'; g.font = 'bold 13px system-ui'; g.textAlign = 'center'; g.fillText('EXIT →', d.x + 23, d.y - 15);
+      g.fillStyle = '#8b6b4a'; g.fillRect(430, FLOOR - 26, 90, 8); g.fillRect(436, FLOOR - 18, 6, 18); g.fillRect(508, FLOOR - 18, 6, 18);
+      drawFrame(g, 140, 160, 120, 90, '#c7d0e0');
+    } },
+];
+
+function drawFrame(g, x, y, w, h, fill) {
+  g.fillStyle = C.gold; g.fillRect(x - 8, y - 8, w + 16, h + 16);
+  g.fillStyle = fill; g.fillRect(x, y, w, h);
+}
+function overlap(a, b) { return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y; }
+
+// ---------- state ----------
+const keys = {};
+const S = { room: 0, deaths: 0, seen: {}, mode: 'play', timer: 0, cause: null, r: {}, p: null, jumpHeld: false, t: 0 };
+
+function startRoom(i) {
+  S.room = i; S.r = {}; rooms[i].init(S.r);
+  S.p = { x: 40, y: FLOOR - 24, w: 24, h: 24, vx: 0, vy: 0, ground: null, coyote: 0, buffer: 0, face: 1 };
+  S.mode = 'play'; S.timer = 0; S.t = 0;
+}
+
+function die(cause) {
+  S.mode = 'dead'; S.cause = cause; S.timer = 0; S.deaths++;
+  S.seen[S.room + ':' + cause] = true;
+}
+
+function step(dt) {
+  S.t += dt;
+  if (S.mode === 'dead') { S.timer += dt; if (S.timer > 1.1) startRoom(S.room); return; }
+  if (S.mode === 'next') { S.timer += dt; if (S.timer > 0.6) { S.room + 1 < rooms.length ? startRoom(S.room + 1) : (S.mode = 'done'); } return; }
+  if (S.mode !== 'play') return;
+  const p = S.p, r = S.r;
+  const dir = (keys.right ? 1 : 0) - (keys.left ? 1 : 0);
+  p.vx = dir * SPEED; if (dir) p.face = dir;
+  if (keys.jump && !S.jumpHeld) p.buffer = 0.12;
+  S.jumpHeld = !!keys.jump;
+  p.buffer -= dt; p.coyote -= dt;
+  if (p.buffer > 0 && p.coyote > 0) { p.vy = -JUMP; p.buffer = 0; p.coyote = 0; p.ground = null; }
+  if (!keys.jump && p.vy < -200) p.vy = -200; // short hop on release
+  p.vy = Math.min(p.vy + GRAV * dt, 1100);
+
+  p.x += p.vx * dt;
+  for (const s of r.solids) if (overlap(p, s)) p.x = p.vx > 0 ? s.x - p.w : s.x + s.w;
+  p.x = Math.max(0, Math.min(W - p.w, p.x));
+  p.y += p.vy * dt; p.ground = null;
+  for (const s of r.solids) if (overlap(p, s)) {
+    if (p.vy > 0) { p.y = s.y - p.h; p.vy = 0; p.ground = s; p.coyote = 0.1; } else { p.y = s.y + s.h; p.vy = 0; }
+  }
+  const res = rooms[S.room].update(r, p, dt);
+  if (res) return die(res);
+  if (overlap(p, r.exit)) { S.mode = 'next'; S.timer = 0; }
+}
+
+// ---------- drawing ----------
+const cv = document.getElementById('c'), g = cv.getContext('2d');
+
+function drawLabel(L, x, y, alpha) {
+  g.globalAlpha = alpha;
+  g.fillStyle = C.label; g.fillRect(x, y, 230, 62);
+  g.strokeStyle = '#cfc8b8'; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, 229, 61);
+  g.textAlign = 'left'; g.fillStyle = C.ink;
+  g.font = 'italic bold 15px Georgia, serif'; g.fillText(L.title, x + 10, y + 20);
+  g.font = '11px system-ui'; g.fillStyle = '#7b756a'; g.fillText(L.meta, x + 10, y + 36);
+  g.font = '12px Georgia, serif'; g.fillStyle = C.ink; g.fillText(L.line, x + 10, y + 52);
+  g.globalAlpha = 1;
+}
+
+function draw() {
+  const r = S.r, p = S.p;
+  g.fillStyle = C.wall; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#e7e1d4'; g.fillRect(0, FLOOR - 8, W, 8); // skirting
+  if (S.mode === 'done') return drawDone();
+  rooms[S.room].draw(r, g);
+  g.fillStyle = C.floor;
+  for (const s of r.solids) if (!s.kind) g.fillRect(s.x, s.y, s.w, s.h);
+  // exit doorway (a real one, or an empty frame)
+  const e = r.exit;
+  if (S.room === 3) { drawFrame(g, e.x, e.y, e.w, e.h, '#3b3833'); g.fillStyle = '#4a463f'; g.fillRect(e.x + 6, e.y + 6, e.w - 12, e.h - 6); }
+  else { g.fillStyle = C.ink; g.fillRect(e.x, e.y, e.w, e.h); g.fillStyle = C.gold; g.fillRect(e.x + 34, e.y + 34, 5, 5); }
+  // revealed labels stay on the wall
+  for (const k in LABELS) if (S.seen[S.room + ':' + k]) drawLabel(LABELS[k], LABELS[k].at[0], LABELS[k].at[1], 1);
+  if (S.mode !== 'dead' || S.timer < 0.05) drawVisitor(p);
+  else drawSplat(p);
+  // HUD
+  g.textAlign = 'left'; g.fillStyle = C.ink; g.font = 'bold 15px Georgia, serif'; g.fillText(rooms[S.room].name, 16, 26);
+  g.font = '12px system-ui'; g.fillStyle = '#7b756a'; g.fillText(rooms[S.room].hint, 16, 44);
+  g.textAlign = 'right'; g.fillText('Visitors lost: ' + S.deaths, W - 16, 26);
+  if (S.mode === 'dead') {
+    const L = LABELS[S.cause];
+    g.fillStyle = 'rgba(29,28,26,0.35)'; g.fillRect(0, 0, W, H);
+    g.save(); g.translate(W / 2 - 170, 200); g.scale(1.48, 1.48); drawLabel(L, 0, 0, Math.min(1, S.timer * 6)); g.restore();
+  }
+  if (S.mode === 'next') { g.fillStyle = `rgba(243,239,230,${Math.min(1, S.timer / 0.5)})`; g.fillRect(0, 0, W, H); }
+}
+
+function drawVisitor(p) {
+  g.fillStyle = C.ink; g.fillRect(p.x, p.y, p.w, p.h);
+  g.fillStyle = C.red; g.fillRect(p.x + 2, p.y - 5, 18, 5); g.fillRect(p.x + 9, p.y - 8, 4, 3); // beret
+  g.fillStyle = '#fff'; const ex = p.x + (p.face > 0 ? 13 : 5);
+  g.fillRect(ex, p.y + 7, 5, 6); g.fillRect(ex - 1 + (p.face > 0 ? -7 : 9), p.y + 7, 5, 6);
+}
+function drawSplat(p) {
+  g.fillStyle = C.ink; g.beginPath(); g.ellipse(p.x + 12, Math.min(p.y + 20, H - 4), 22, 6, 0, 0, 7); g.fill();
+  g.fillStyle = C.red; g.fillRect(p.x + 20, Math.min(p.y + 10, H - 14), 18, 5);
+}
+function drawDone() {
+  g.textAlign = 'center'; g.fillStyle = C.ink;
+  g.font = 'italic bold 40px Georgia, serif'; g.fillText('Exit Through the Gift Shop', W / 2, 200);
+  drawFrame(g, W / 2 - 110, 240, 220, 120, C.label);
+  g.fillStyle = C.ink; g.font = 'bold 54px Georgia, serif'; g.fillText(S.deaths, W / 2, 315);
+  g.font = '13px system-ui'; g.fillText('visitors lost · framed souvenir · $40', W / 2, 345);
+  g.fillStyle = '#7b756a'; g.fillText('Press R to tour again', W / 2, 420);
+}
+
+// ---------- input & loop ----------
+const KEYMAP = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', KeyZ: 'jump' };
+addEventListener('keydown', e => {
+  if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); }
+  if (e.code === 'KeyR') { if (S.mode === 'done') { S.deaths = 0; S.seen = {}; startRoom(0); } else startRoom(S.room); }
+});
+addEventListener('keyup', e => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
+// touch: left third = left, right third = right, middle = jump
+cv.addEventListener('pointerdown', e => { const k = touchKey(e); keys[k] = true; cv.onpointerup = cv.onpointercancel = () => { keys[k] = false; }; });
+function touchKey(e) { const f = (e.clientX - cv.getBoundingClientRect().left) / cv.getBoundingClientRect().width; return f < 0.33 ? 'left' : f > 0.67 ? 'right' : 'jump'; }
+
+let last = 0, acc = 0;
+function frame(now) {
+  acc += Math.min(0.1, (now - (last || now)) / 1000); last = now;
+  while (acc >= 1 / 120) { step(1 / 120); acc -= 1 / 120; }
+  draw(); requestAnimationFrame(frame);
+}
+startRoom(0);
+window.MUSEUM = { S, keys, step, startRoom, rooms };
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
