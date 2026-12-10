@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TYPES, emptyLevel, sampleLevel, paintObject, paintTrigger, addLayer, nextId } from '../src/level.js';
-import { startGame, stepGame } from '../src/engine.js';
+import { PLAYER, startGame, stepGame } from '../src/engine.js';
 
 function walkSample(jumps) {
   const state = startGame(sampleLevel()); let i = 0, held = 0;
@@ -15,6 +15,7 @@ function walkSample(jumps) {
 test('the bundled page punishes obvious routes, supports learned jumps, and resets to its authored state', () => {
   const fall = walkSample([]);
   assert.equal(fall.status,'dead'); assert.equal(fall.reason,'Fell off the page.');
+  assert.ok(fall.player.y < fall.level.height && fall.player.y + fall.player.h > fall.level.height);
   const spikes = walkSample([9]);
   assert.equal(spikes.status,'dead'); assert.equal(spikes.reason,'Point taken.');
   const win = walkSample([10,19.4]);
@@ -22,6 +23,30 @@ test('the bundled page punishes obvious routes, supports learned jumps, and rese
   const retry = startGame(win.level);
   assert.equal(retry.fired.size,0);
   for(const object of retry.objects.values()) assert.equal(object.motion,undefined);
+});
+
+test('crossing any page edge ends the attempt on that tick', () => {
+  const level = emptyLevel(12, 8);
+  const [terrain] = level.layers;
+  paintObject(level, terrain.id, TYPES.SPAWN, 4, 3);
+  paintObject(level, terrain.id, TYPES.EXIT, 7, 5);
+
+  const cases = [
+    { name: 'left', pose: { x: 0, y: 3 }, input: { left: true } },
+    { name: 'right', pose: { x: level.width - PLAYER.w, y: 3 }, input: { right: true } },
+    { name: 'top', pose: { y: 0, vy: -4 } },
+    { name: 'bottom', pose: { y: level.height - PLAYER.h } },
+  ];
+  for (const { name, pose, input } of cases) {
+    const game = startGame(level);
+    Object.assign(game.player, pose);
+    stepGame(game, input);
+    assert.equal(game.status, 'dead', name);
+  }
+  const touching = startGame(level);
+  touching.player.x = 0;
+  stepGame(touching);
+  assert.equal(touching.status, 'playing');
 });
 
 function triggerTestLevel(repeat = false) {

@@ -42,6 +42,16 @@ function finish(state, status, cause = null) {
   state.events.push({ type: status, reason });
 }
 
+function checkPageEdge(state) {
+  const { player, level } = state;
+  if (player.y + player.h > level.height + EPS) {
+    finish(state, 'dead', DEATH_CAUSE.FALL);
+  } else if (player.x < -EPS || player.x + player.w > level.width + EPS || player.y < -EPS) {
+    finish(state, 'dead', DEATH_CAUSE.EDGE);
+  }
+  return state.status === 'dead';
+}
+
 function assignMotion(state, target, speed) {
   const object = state.objects.get(target.id);
   if (object.motion?.x === target.x && object.motion?.y === target.y) return;
@@ -140,7 +150,7 @@ function advanceObjects(state) {
     if (best.axis === 'x') p.vx = 0;
     else { p.vy = 0; if (p.y + p.h <= b.y + EPS) p.grounded = true; }
   }
-  if (p.x < -EPS || p.x + p.w > state.level.width + EPS || solidObjects(state).some(o => overlaps(p, tileRect(o)))) finish(state, 'dead', DEATH_CAUSE.CRUSH);
+  if (!checkPageEdge(state) && solidObjects(state).some(o => overlaps(p, tileRect(o)))) finish(state, 'dead', DEATH_CAUSE.CRUSH);
   return entries;
 }
 
@@ -173,8 +183,6 @@ function movePlayer(state, input) {
   if (!input.jump && p.vy < -7) p.vy = approach(p.vy, -7, 65 * STEP);
   p.vy = Math.min(MAX_FALL, p.vy + GRAVITY * STEP);
   if (moveAxis(p, 'x', p.vx * STEP, solids)) p.vx = 0;
-  const clamped = Math.max(0, Math.min(state.level.width - p.w, p.x));
-  if (clamped !== p.x) { p.x = clamped; p.vx = 0; }
   p.grounded = false;
   if (moveAxis(p, 'y', p.vy * STEP, solids)) { p.grounded = p.vy > 0; p.vy = 0; }
 }
@@ -207,11 +215,11 @@ export function stepGame(state, input = {}) {
   if (state.status !== 'playing') return state;
   advanceSequences(state);
   movePlayer(state, input);
+  if (checkPageEdge(state)) return state;
   const key = centerCell(state.player);
   if (key !== state.previousCell) { state.previousCell = key; entries.push({ key, source: SOURCES.PLAYER }); }
   activateEntries(state, entries);
   const p = state.player;
-  if (p.y > state.level.height + .8) { finish(state, 'dead', DEATH_CAUSE.FALL); return state; }
   if (solidObjects(state).some(o => overlaps(p, tileRect(o)))) { finish(state, 'dead', DEATH_CAUSE.CRUSH); return state; }
   for (const object of state.objects.values()) {
     if (isSpike(object.type) && spikeHits(p, object)) { finish(state, 'dead', DEATH_CAUSE.SPIKE); return state; }
