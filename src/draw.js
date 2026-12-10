@@ -1,4 +1,4 @@
-import { TYPES, isSpike, objectKey, triggerKey, destination } from './level.js';
+import { TYPES, SOURCES, STUDIO_VERSION, isSpike, objectKey, triggerKey, destination, triggers } from './level.js';
 import { spikeVertices } from './engine.js';
 
 export const CELL = 30;
@@ -114,11 +114,14 @@ function cellOutline(ctx, x, y, color, dashed = false) {
   ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.setLineDash(dashed ? [4, 3] : []); ctx.strokeRect(x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2); ctx.restore();
 }
 
-function triggerIcon(ctx, x, y, active) {
+function triggerIcon(ctx, x, y, active, label, source) {
+  const color = source === SOURCES.OBJECT ? '#546b99' : source === SOURCES.EITHER ? '#617b48' : RED;
   ctx.save(); ctx.translate(x * CELL, y * CELL);
-  ctx.fillStyle = active ? '#bc554b30' : '#bc554b19'; ctx.fillRect(2, 2, CELL - 4, CELL - 4);
-  ctx.strokeStyle = RED; ctx.lineWidth = 1.3; ctx.setLineDash([3, 2]); ctx.strokeRect(3, 3, CELL - 6, CELL - 6); ctx.setLineDash([]);
-  pencilLine(ctx, [[14, 6], [9, 17], [16, 17], [13, 25], [23, 12], [15, 12], [18, 6]], RED, 1.4, 8); ctx.restore();
+  ctx.fillStyle = `${source === undefined ? '#bc554b' : color}${active ? '30' : '19'}`; ctx.fillRect(2, 2, CELL - 4, CELL - 4);
+  ctx.strokeStyle = color; ctx.lineWidth = 1.3; ctx.setLineDash([3, 2]); ctx.strokeRect(3, 3, CELL - 6, CELL - 6); ctx.setLineDash([]);
+  pencilLine(ctx, [[14, 6], [9, 17], [16, 17], [13, 25], [23, 12], [15, 12], [18, 6]], color, 1.4, 8);
+  if (label) { ctx.fillStyle = PAPER; ctx.fillRect(3, -10, 20, 13); lettering(ctx, label, 4, 0, 12, color); }
+  ctx.restore();
 }
 
 function movementArrow(ctx, from, to) {
@@ -159,8 +162,9 @@ function drawObjects(ctx, list, pattern, edit) {
 }
 
 export function drawPage(ctx, level, options = {}) {
-  const { mode = 'edit', game, hidden = new Set(), selected = new Set(), trigger, drag, hover, stains = [] } = options;
+  const { mode = 'edit', game, hidden = new Set(), selected = new Set(), trigger, movement = trigger, baseline, drag, hover, stains = [] } = options;
   const playing = mode === 'play', configuring = mode === 'configure';
+  const numbers = !playing && level.version === STUDIO_VERSION ? new Map(triggers(level).map((t, i) => [t.id, `T${i + 1}`])) : null;
   const w = level.width * CELL, h = level.height * CELL, scale = ctx.canvas.width / w;
   ctx.setTransform(scale, 0, 0, scale, 0, 0); ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
@@ -168,13 +172,13 @@ export function drawPage(ctx, level, options = {}) {
   for (const stain of stains) drawStain(ctx, stain);
   const pattern = graphite(ctx);
   const position = o => {
-    const staged = configuring ? destination(trigger, o) : o;
+    const staged = configuring ? destination(movement, o, baseline) : o;
     const offset = drag && selected.has(objectKey(o.group)) ? drag : { x: 0, y: 0 };
     return { ...o, x: staged.x + offset.x, y: staged.y + offset.y };
   };
   if (configuring) {
     ctx.save(); ctx.globalAlpha = .25;
-    for (const layer of level.layers) if (!hidden.has(layer.id)) drawObjects(ctx, layer.objects.filter(o => trigger.targets.some(t => t.id === o.id)), pattern, false);
+    for (const layer of level.layers) if (!hidden.has(layer.id)) drawObjects(ctx, layer.objects.filter(o => movement.targets.some(t => t.id === o.id)).map(o => ({ ...o, ...baseline?.get(o.id) })), pattern, false);
     ctx.restore();
   }
   for (const layer of level.layers) {
@@ -183,7 +187,7 @@ export function drawPage(ctx, level, options = {}) {
     drawObjects(ctx, list, pattern, !playing);
     if (!playing && !configuring) for (const t of layer.triggers) {
       const offset = drag && selected.has(triggerKey(t.id)) ? drag : { x: 0, y: 0 };
-      for (const c of t.cells) triggerIcon(ctx, c.x + offset.x, c.y + offset.y, selected.has(triggerKey(t.id)));
+      for (const c of t.cells) triggerIcon(ctx, c.x + offset.x, c.y + offset.y, selected.has(triggerKey(t.id)), numbers?.get(t.id), t.source);
     }
   }
   if (playing) {
@@ -203,12 +207,12 @@ export function drawPage(ctx, level, options = {}) {
     for (const layer of level.layers) if (!hidden.has(layer.id)) {
       for (const o of layer.objects) {
         const pos = position(o), chosen = selected.has(objectKey(o.group));
-        if (configuring && (trigger.targets.some(t => t.id === o.id) || chosen && drag)) movementArrow(ctx, o, pos);
+        if (configuring && (movement.targets.some(t => t.id === o.id) || chosen && drag)) movementArrow(ctx, baseline?.get(o.id) || o, pos);
         if (chosen) cellOutline(ctx, pos.x, pos.y, BLUE, true);
       }
       if (!configuring) for (const t of layer.triggers) if (selected.has(triggerKey(t.id))) for (const c of t.cells) cellOutline(ctx, c.x + (drag?.x || 0), c.y + (drag?.y || 0), BLUE);
     }
-    if (configuring) for (const c of trigger.cells) triggerIcon(ctx, c.x, c.y, true);
+    if (configuring) for (const c of trigger.cells) triggerIcon(ctx, c.x, c.y, true, numbers?.get(trigger.id), trigger.source);
     if (hover && !drag && !configuring) cellOutline(ctx, hover.x, hover.y, '#315a82a0');
   }
   ctx.restore();

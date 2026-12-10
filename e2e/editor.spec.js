@@ -69,3 +69,41 @@ test('author grouped terrain, destinations, layer visibility, and round-trip a c
   await expect(page.locator('#message')).toContainText('Page complete!', { timeout: 8000 }); await page.keyboard.up('ArrowRight');
   expect(errors).toEqual([]);
 });
+
+test('motion studio edits a sequence, preserves classic drafts, and plays an object-triggered chain', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  await page.goto('/?studio=1');
+  await expect(page.locator('#title')).toHaveValue('Chain reaction');
+  await expect(page.locator('.sequence-card')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Edit T1 movement 2, After previous' }).click();
+  await expect(page.locator('#config-banner')).toBeVisible();
+  await draw(page, 17, 8, 17, 9); // the current clip begins at the preceding movement's destination
+  await page.getByRole('button', { name: 'Finish movement' }).click();
+  await page.getByRole('button', { name: 'Add movement' }).click();
+  await page.getByRole('combobox', { name: 'Start movement' }).selectOption('1');
+  await page.getByRole('button', { name: 'Edit T1 movement 3, With previous' }).click();
+  await draw(page, 29, 13, 28, 13);
+  await page.getByRole('button', { name: 'Finish movement' }).click();
+  const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
+  const bytes = await readFile(await (await downloaded).path()), exported = await decodeLevel(bytes);
+  expect(exported.version).toBe(2);
+  const sequence = triggers(exported)[0];
+  expect(sequence.clips).toHaveLength(3);
+  expect(sequence.clips[1].targets.map(t => [t.x,t.y])).toEqual([[17,9],[18,9]]);
+  expect(sequence.clips[2].start).toBe(1);
+  expect(sequence.clips[2].targets.map(t => [t.x,t.y])).toEqual([[28,13]]);
+  await page.getByRole('link', { name: 'Classic editor' }).click();
+  await expect(page.locator('#title')).toHaveValue('Mind the margin');
+  await expect(page.locator('#animation-pane')).toBeHidden();
+  await page.locator('#file').setInputFiles({name:'advanced.moe',mimeType:'application/octet-stream',buffer:bytes});
+  await expect(page.locator('#message')).toContainText('Open this v2 level in Motion Studio');
+  await page.getByRole('link', { name: 'Motion Studio' }).click();
+  await expect(page.locator('.clip-row')).toHaveCount(6);
+  await page.getByRole('button', { name: 'Example' }).click();
+  await page.getByRole('button', { name: 'Play test' }).click();
+  await page.keyboard.down('ArrowRight');
+  await expect(page.locator('#motion-events')).toContainText('T2 object activated', { timeout: 5000 });
+  await page.keyboard.up('ArrowRight');
+  await expect(page.locator('#motion-events')).toContainText('T2 move 2');
+  expect(errors).toEqual([]);
+});

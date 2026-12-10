@@ -1,10 +1,11 @@
 import '@fontsource/caveat/latin-700.css';
 import './style.css';
 import {
-  TYPES, VERSION, RULES, emptyLevel, sampleLevel, cloneLevel, nextId, addLayer,
+  TYPES, VERSION, STUDIO_VERSION, SOURCES, START, emptyLevel, sampleLevel, sampleStudioLevel, cloneLevel, nextId, addLayer,
   layerById, triggers, objectAt, triggerAt, objectKey, triggerKey, inside,
   isMovable, paintObject, paintTrigger, removeSelection, moveSelection, selectedObjects,
   findTrigger, destination, moveDestinations, playabilityIssues, triggerConflicts,
+  movements, addClip, moveClip, removeClip, motionBaseline, upgradeToStudio,
 } from './level.js';
 import { validateLevel, stringifyLevel, parseLevel, encodeLevel, decodeLevel } from './format.js';
 import { startGame, stepGame, STEP } from './engine.js';
@@ -12,17 +13,23 @@ import { CELL, drawPage } from './draw.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
-const DRAFT = 'margin-of-error:page:v1';
+const studio = new URLSearchParams(location.search).get('studio') === '1';
+const edition = studio ? STUDIO_VERSION : VERSION;
+const DRAFT = `margin-of-error:page:v${edition}`;
+const exampleLevel = studio ? sampleStudioLevel : sampleLevel;
+const sourceLabels = ['Player enters', 'Moving object enters', 'Either enters'];
 const keys = new Set(), undo = [], redo = [];
 let level = loadDraft(), activeLayer = level.layers.find(l => l.name === 'Graphite')?.id ?? level.layers[0].id;
 let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), hidden = new Set();
-let configId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, stains = [], retryTime = 0, dirty = true;
+let configId = null, clipId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, stains = [], retryTime = 0, dirty = true;
+let motionLog = [];
+let sidePanel = 'animations';
 let message = 'Draw a group, select it, or play-test the example.', fileBusy = false;
 
 function loadDraft() {
-  try { const saved = localStorage.getItem(DRAFT); if (saved) return parseLevel(saved); }
+  try { const saved = localStorage.getItem(DRAFT); if (saved) { const level = parseLevel(saved); if (level.version === edition) return level; } }
   catch { /* An unsupported or damaged local draft leaves the example available. */ }
-  return sampleLevel();
+  return exampleLevel();
 }
 function storeDraft() {
   try { localStorage.setItem(DRAFT, stringifyLevel(level)); }
@@ -31,11 +38,14 @@ function storeDraft() {
 function setMessage(text) { message = text; $('message').textContent = text; }
 function invalidate() { dirty = true; }
 function currentTrigger() { return configId === null ? null : findTrigger(level, configId); }
+function activeMovement(trigger) { return trigger && (studio ? trigger.clips.find(c => c.id === clipId) || trigger.clips[0] : trigger); }
+function currentBaseline() { return studio && currentTrigger() ? motionBaseline(currentTrigger(), activeMovement(currentTrigger()).id) : undefined; }
+function triggerNumber(id) { return triggers(level).findIndex(t => t.id === id) + 1; }
 function selectedTrigger() {
   if (selection.size !== 1) return null;
   const key = [...selection][0]; return key.startsWith('t:') ? findTrigger(level, Number(key.slice(2))) : null;
 }
-function resetSelection() { selection.clear(); configId = null; mode = 'edit'; drag = null; gesture = null; hover = null; }
+function resetSelection() { selection.clear(); configId = null; clipId = null; mode = 'edit'; drag = null; gesture = null; hover = null; }
 function validLayer() {
   if (!layerById(level, activeLayer)) activeLayer = level.layers[0].id;
   hidden = new Set([...hidden].filter(id => layerById(level, id)));
@@ -110,36 +120,106 @@ function inspectorButton(text, handler, className = '') {
   const button = document.createElement('button'); button.type = 'button'; button.className = `action ${className}`; button.textContent = text; button.addEventListener('click', handler); return button;
 }
 function inspectorText(parent, text) { const p = document.createElement('p'); p.textContent = text; parent.append(p); }
-function triggerSettings(parent, trigger) {
+function selectSetting(parent, name, options, value, onChange, disabled = false) {
+  const label = document.createElement('label'); label.textContent = name;
+  const select = document.createElement('select'); select.setAttribute('aria-label', name); select.disabled = disabled;
+  for (const [id, text] of options) { const option = document.createElement('option'); option.value = id; option.textContent = text; select.append(option); }
+  select.value = value; select.addEventListener('change', () => onChange(Number(select.value)));
+  parent.append(label, select);
+}
+function triggerSettings(parent, trigger, movement = trigger) {
   const label = document.createElement('label'); label.className = 'check';
-  const repeat = document.createElement('input'); repeat.type = 'checkbox'; repeat.checked = trigger.repeat; repeat.addEventListener('change', () => change(() => { trigger.repeat = repeat.checked; }, repeat.checked ? 'Trigger repeats each time a cell is entered.' : 'Trigger fires once per attempt.'));
+  const repeat = document.createElement('input'); repeat.type = 'checkbox'; repeat.checked = trigger.repeat; repeat.addEventListener('change', () => change(() => { trigger.repeat = repeat.checked; }, repeat.checked ? (studio ? 'Sequence can run again after it completes.' : 'Trigger repeats each time a cell is entered.') : 'Trigger fires once per attempt.'));
   label.append(repeat, ' Repeatable'); parent.append(label);
-  const speedLabel = document.createElement('label'), speed = document.createElement('input'); speed.type = 'range'; speed.min = 1; speed.max = 40; speed.value = trigger.speed;
-  const value = document.createElement('b'); value.textContent = `${trigger.speed} cells/s`; speed.setAttribute('aria-label', 'Trigger movement speed');
+  if (studio) {
+    selectSetting(parent, 'Activated by', sourceLabels.map((text, id) => [id, text]), trigger.source, value => change(() => { trigger.source = value; }, 'Trigger source updated.'));
+    const index = trigger.clips.indexOf(movement);
+    selectSetting(parent, 'Start movement', index === 0 ? [[START.AFTER, 'On trigger']] : [[START.AFTER, 'After previous'], [START.WITH, 'With previous']], movement.start, value => change(() => { movement.start = value; }, 'Animation timing updated.'), index === 0);
+  }
+  const speedLabel = document.createElement('label'), speed = document.createElement('input'); speed.type = 'range'; speed.min = 1; speed.max = 40; speed.value = movement.speed;
+  const value = document.createElement('b'); value.textContent = `${movement.speed} cells/s`; speed.setAttribute('aria-label', 'Trigger movement speed');
   speedLabel.append('Movement speed', value); parent.append(speedLabel, speed);
   speed.addEventListener('input', () => { value.textContent = `${speed.value} cells/s`; });
-  speed.addEventListener('change', () => change(() => { trigger.speed = Number(speed.value); }, 'Movement speed updated.'));
-  const stat = document.createElement('div'); stat.className = 'stat'; stat.textContent = `${trigger.cells.length} trigger cell${trigger.cells.length === 1 ? '' : 's'} · ${trigger.targets.length} target${trigger.targets.length === 1 ? '' : 's'}`; parent.append(stat);
+  speed.addEventListener('change', () => change(() => { movement.speed = Number(speed.value); }, 'Movement speed updated.'));
+  const stat = document.createElement('div'); stat.className = 'stat'; stat.textContent = `${trigger.cells.length} trigger cell${trigger.cells.length === 1 ? '' : 's'} · ${movement.targets.length} target${movement.targets.length === 1 ? '' : 's'}`; parent.append(stat);
+}
+
+function selectSequence(trigger, clip) {
+  mode = 'edit'; configId = null; selection = new Set([triggerKey(trigger.id)]);
+  sidePanel = 'animations';
+  clipId = (clip || trigger.clips[0]).id; tool = 'select'; drag = null; gesture = null;
+  const layer = level.layers.find(l => l.triggers.includes(trigger));
+  if (layer) { activeLayer = layer.id; hidden.delete(layer.id); }
+  message = `Selected T${triggerNumber(trigger.id)}. Choose a movement to edit its path.`; refresh();
+}
+
+function appendMovement(trigger) {
+  change(() => {
+    const clip = addClip(level, trigger);
+    if (clip) { mode = 'edit'; configId = null; clipId = clip.id; selection = new Set([triggerKey(trigger.id)]); }
+  }, 'Movement added after the previous animation.');
+}
+
+function refreshAnimationPane() {
+  if (!studio) return;
+  const pane = $('sequence-list'), chosen = currentTrigger() || selectedTrigger(), scroll = pane.scrollTop; pane.replaceChildren();
+  const all = triggers(level);
+  if (!all.length) { inspectorText(pane, 'Draw a Trigger on the page to start an animation sequence.'); return; }
+  for (const [number, trigger] of all.entries()) {
+    const active = chosen?.id === trigger.id, selected = activeMovement(trigger);
+    const card = document.createElement('div'); card.className = `sequence-card${active ? ' active' : ''}`;
+    const head = document.createElement('button'); head.type = 'button'; head.className = 'sequence-head'; head.setAttribute('aria-label', `Select trigger T${number + 1}`);
+    const id = document.createElement('span'); id.className = 'identifier'; id.textContent = `ϟ T${number + 1}`;
+    const source = document.createElement('span'); source.className = 'source'; source.textContent = sourceLabels[trigger.source];
+    head.append(id, source); head.addEventListener('click', () => selectSequence(trigger)); card.append(head);
+    const list = document.createElement('div'); list.className = 'clip-list';
+    for (const [index, clip] of trigger.clips.entries()) {
+      const row = document.createElement('button'); row.type = 'button'; row.className = `clip-row${active && selected.id === clip.id ? ' active' : ''}${index && clip.start === START.WITH ? ' parallel' : ''}`;
+      const number = document.createElement('span'); number.className = 'clip-index'; number.textContent = String(index + 1).padStart(2, '0');
+      const label = document.createElement('span'); label.className = 'clip-label'; label.textContent = clip.targets.length ? `Move ${clip.targets.length} ${clip.targets.length === 1 ? 'tile' : 'tiles'}` : 'Choose targets';
+      const detail = document.createElement('small'); detail.textContent = `${clip.speed} cells/s`; label.append(detail);
+      const timing = document.createElement('span'); timing.className = 'clip-timing'; timing.textContent = index === 0 ? 'On trigger' : clip.start === START.WITH ? 'With previous' : 'After previous';
+      row.setAttribute('aria-label', `Edit T${all.indexOf(trigger) + 1} movement ${index + 1}, ${timing.textContent}`);
+      row.append(number, label, timing); row.addEventListener('click', () => { selectSequence(trigger, clip); beginConfigure(trigger.id, clip.id); }); list.append(row);
+    }
+    card.append(list);
+    if (active) { const add = inspectorButton('＋ Add movement', () => appendMovement(trigger), 'add-step'); add.disabled = trigger.clips.length >= 64; card.append(add); }
+    pane.append(card);
+  }
+  pane.scrollTop = scroll;
+}
+
+function clipControls(parent, trigger, movement) {
+  const index = trigger.clips.indexOf(movement), row = document.createElement('div'); row.className = 'clip-actions';
+  const earlier = inspectorButton('↑ Earlier', () => change(() => moveClip(trigger, movement.id, -1), 'Animation moved earlier.'));
+  const later = inspectorButton('↓ Later', () => change(() => moveClip(trigger, movement.id, 1), 'Animation moved later.'));
+  const remove = inspectorButton('Remove', () => change(() => { if (removeClip(trigger, movement.id)) clipId = trigger.clips[Math.min(index, trigger.clips.length - 1)].id; }, 'Animation removed.'));
+  earlier.disabled = index === 0; later.disabled = index === trigger.clips.length - 1; remove.disabled = trigger.clips.length <= 1;
+  row.append(earlier, later, remove); parent.append(row);
 }
 function refreshInspector() {
   const parent = $('inspector'); parent.replaceChildren();
   if (mode === 'configure') {
     const trigger = currentTrigger();
     if (!trigger) return;
-    triggerSettings(parent, trigger);
+    const movement = activeMovement(trigger);
+    if (studio) inspectorText(parent, `T${triggerNumber(trigger.id)} · Movement ${trigger.clips.indexOf(movement) + 1}. Preview includes earlier completed movements.`);
+    triggerSettings(parent, trigger, movement);
     const selected = selectedObjects(level, selection).filter(o => isMovable(o.type));
     inspectorText(parent, selected.length ? `${selected.length} selected. Drag to reposition destinations. Hold Shift to select another group.` : 'Select a block, spike, or door. Drag it from its current position to its destination.');
-    if (selected.some(o => trigger.targets.some(t => t.id === o.id))) parent.append(inspectorButton('Clear selected destinations', () => change(() => {
-      const ids = new Set(selected.map(o => o.id)); trigger.targets = trigger.targets.filter(t => !ids.has(t.id));
+    if (selected.some(o => movement.targets.some(t => t.id === o.id))) parent.append(inspectorButton('Clear selected destinations', () => change(() => {
+      const ids = new Set(selected.map(o => o.id)); movement.targets = movement.targets.filter(t => !ids.has(t.id));
     }, 'Selected destinations cleared.')));
-    if (trigger.targets.length) parent.append(inspectorButton('Clear all destinations', () => change(() => { trigger.targets = []; }, 'All destinations cleared.'), 'danger'));
-    parent.append(inspectorButton('✓ Finish trigger', finishConfigure, 'primary')); return;
+    if (movement.targets.length) parent.append(inspectorButton('Clear all destinations', () => change(() => { movement.targets = []; }, 'All destinations cleared.'), 'danger'));
+    parent.append(inspectorButton(studio ? '✓ Finish movement' : '✓ Finish trigger', finishConfigure, 'primary')); return;
   }
   const trigger = selectedTrigger();
   if (trigger) {
-    inspectorText(parent, 'Movement trigger. The player activates it when entering a marked cell.');
-    triggerSettings(parent, trigger);
-    parent.append(inspectorButton('Set destinations →', () => beginConfigure(trigger.id), 'primary'));
+    const movement = activeMovement(trigger);
+    inspectorText(parent, studio ? `T${triggerNumber(trigger.id)} · Movement ${trigger.clips.indexOf(movement) + 1} of ${trigger.clips.length}.` : 'Movement trigger. The player activates it when entering a marked cell.');
+    triggerSettings(parent, trigger, movement);
+    if (studio) clipControls(parent, trigger, movement);
+    parent.append(inspectorButton(studio ? 'Edit motion path →' : 'Set destinations →', () => beginConfigure(trigger.id, movement.id), 'primary'));
   } else if (selection.size) {
     const tiles = selectedObjects(level, selection), selectedTriggers = [...selection].filter(key => key.startsWith('t:')).length;
     inspectorText(parent, `${selection.size} group${selection.size === 1 ? '' : 's'} selected · ${tiles.length} object${tiles.length === 1 ? '' : 's'}${selectedTriggers ? ` · ${selectedTriggers} trigger group${selectedTriggers === 1 ? '' : 's'}` : ''}. Drag to move the selection.`);
@@ -155,26 +235,31 @@ function refresh() {
   $('play-mode').textContent = mode === 'play' ? '▶ Playing' : '▶ Play test';
   const issues = playabilityIssues(level), conflicts = triggerConflicts(level);
   $('play-mode').disabled = issues.length > 0;
-  $('warnings').textContent = mode === 'play' ? '' : [...issues, ...(conflicts.length ? [`${conflicts.length} conflicting target assignment${conflicts.length === 1 ? '' : 's'}. Top layer wins.`] : []), ...(triggers(level).some(t => !t.targets.length) ? ['Some triggers have no targets.'] : [])].join(' ');
+  $('warnings').textContent = mode === 'play' ? '' : [...issues, ...(conflicts.length ? [`${conflicts.length} conflicting target assignment${conflicts.length === 1 ? '' : 's'}. ${studio ? 'Last concurrent assignment wins.' : 'Top layer wins.'}`] : []), ...(triggers(level).some(t => movements(t).some(c => !c.targets.length)) ? [studio ? 'Some movements have no targets.' : 'Some triggers have no targets.'] : [])].join(' ');
   $('config-banner').hidden = mode !== 'configure'; $('play-stats').hidden = mode !== 'play'; $('touch').hidden = mode !== 'play'; $('deaths').textContent = deaths;
+  $('motion-log').hidden = !studio || mode !== 'play'; $('animation-pane').hidden = !studio || sidePanel !== 'animations';
+  $('layer-section').hidden = studio && sidePanel !== 'layers'; $('studio-tabs').hidden = !studio;
+  $('active-layer-label').hidden = !studio || mode === 'play'; $('active-layer-label').textContent = `Layer: ${layerById(level, activeLayer).name}`;
+  for (const button of document.querySelectorAll('[data-side-panel]')) button.setAttribute('aria-pressed', String(button.dataset.sidePanel === sidePanel));
   $('coords').textContent = `${level.width} × ${level.height}`;
-  $('message').textContent = message; $('format-badge').textContent = `MOE / v${VERSION} · rules ${RULES}`;
+  $('message').textContent = message; $('format-badge').textContent = `MOE / v${level.version} · rules ${level.rules}`;
   $('undo').disabled = !undo.length || mode === 'play'; $('redo').disabled = !redo.length || mode === 'play';
   $('tool-hint').textContent = mode === 'configure' ? 'Select objects, then drag to set their final positions. Blue arrows show their movement.' : tool === 'paint' ? 'Hold and drag across the paper to draw a single group.' : tool === 'select' ? 'Click any member of a group to select it; drag to move it.' : 'Erase a whole painted group with a click or drag.';
   for (const button of document.querySelectorAll('[data-tool]')) { button.disabled = mode === 'configure'; button.classList.toggle('active', mode === 'configure' ? button.dataset.tool === 'select' : button.dataset.tool === tool); }
   for (const [type, button] of paletteButtons) { button.disabled = mode === 'configure'; button.classList.toggle('active', mode === 'edit' && tool === 'paint' && brush === type); }
   for (const id of ['new', 'example', 'import', 'export']) $(id).disabled = fileBusy || mode === 'configure';
-  if (mode !== 'play') { refreshLayers(); refreshInspector(); }
+  if (mode !== 'play') { refreshLayers(); refreshAnimationPane(); refreshInspector(); }
   invalidate();
 }
 
-function beginConfigure(id) {
+function beginConfigure(id, movementId) {
   const t = findTrigger(level, id); if (!t) return;
+  if (studio) clipId = movementId ?? t.clips[0].id;
   mode = 'configure'; configId = id; selection.clear(); gesture = null; drag = null; message = 'Select a target and drag it to its destination. Other triggers are hidden.'; refresh();
 }
 function finishConfigure() {
   const id = configId; mode = 'edit'; configId = null; selection = new Set(id === null ? [] : [triggerKey(id)]);
-  tool = 'select'; gesture = null; drag = null; message = 'Trigger destinations saved.'; refresh();
+  tool = 'select'; gesture = null; drag = null; message = studio ? 'Movement path saved.' : 'Trigger destinations saved.'; refresh();
 }
 function deleteSelection() {
   if (!selection.size || mode !== 'edit') return;
@@ -182,6 +267,7 @@ function deleteSelection() {
 }
 function setTool(next) { if (mode !== 'edit') return; tool = next; if (next !== 'select') selection.clear(); refresh(); }
 for (const b of document.querySelectorAll('[data-tool]')) b.addEventListener('click', () => setTool(b.dataset.tool));
+for (const b of document.querySelectorAll('[data-side-panel]')) b.addEventListener('click', () => { sidePanel = b.dataset.sidePanel; refresh(); });
 
 function cellFromPointer(event) {
   const r = canvas.getBoundingClientRect(); return { x: Math.floor((event.clientX - r.left) / r.width * level.width), y: Math.floor((event.clientY - r.top) / r.height * level.height) };
@@ -203,7 +289,7 @@ function paintCell(x, y) {
     if (object || trigger) removeSelection(level, new Set([object ? objectKey(object.group) : triggerKey(trigger.id)]));
   } else if (brush === 'trigger') {
     const painted = paintTrigger(level, activeLayer, x, y, gesture.group);
-    if (painted) selection = new Set([triggerKey(painted.id)]);
+    if (painted) { selection = new Set([triggerKey(painted.id)]); if (studio) { clipId = painted.clips[0].id; sidePanel = 'animations'; } }
   } else paintObject(level, activeLayer, brush, x, y, gesture.group);
   invalidate();
 }
@@ -213,8 +299,8 @@ function pick(x, y) {
   const order = active ? [active, ...layers.filter(l => l !== active)] : layers;
   for (const layer of order) {
     if (mode === 'configure') {
-      const trigger = currentTrigger();
-      const object = [...layer.objects].reverse().find(o => { const p = destination(trigger, o); return isMovable(o.type) && p.x === x && p.y === y; });
+      const movement = activeMovement(currentTrigger()), baseline = currentBaseline();
+      const object = [...layer.objects].reverse().find(o => { const p = destination(movement, o, baseline); return isMovable(o.type) && p.x === x && p.y === y; });
       if (object) return { key: objectKey(object.group), layer: layer.id };
     } else {
       const object = objectAt(layer, x, y), trigger = triggerAt(layer, x, y);
@@ -237,6 +323,7 @@ canvas.addEventListener('pointerdown', event => {
   activeLayer = hit.layer;
   const toggleOnClick = multi && selection.has(hit.key) ? hit.key : null;
   if (!multi && !selection.has(hit.key)) selection.clear();
+  if (studio && mode === 'edit' && hit.key.startsWith('t:')) sidePanel = 'animations';
   selection.add(hit.key); gesture = { kind: 'move', pointer: event.pointerId, before: cloneLevel(level), start: c, toggleOnClick }; drag = { x: 0, y: 0 }; refresh();
 });
 canvas.addEventListener('pointermove', event => {
@@ -256,7 +343,7 @@ function endGesture(event, cancelled = false) {
   if (current.kind === 'move' && drag) {
     const { x, y } = drag; drag = null;
     if (x || y) {
-      const changed = mode === 'configure' ? moveDestinations(level, currentTrigger(), selection, x, y) : moveSelection(level, selection, x, y);
+      const changed = mode === 'configure' ? moveDestinations(level, activeMovement(currentTrigger()), selection, x, y, currentBaseline()) : moveSelection(level, selection, x, y);
       if (!changed) { message = mode === 'configure' ? 'That destination is too far outside the page.' : 'Cannot move there: the cell is occupied or outside the page.'; refresh(); return; }
     } else if (current.toggleOnClick) selection.delete(current.toggleOnClick);
   }
@@ -266,8 +353,11 @@ canvas.addEventListener('pointerup', event => endGesture(event)); canvas.addEven
 canvas.addEventListener('lostpointercapture', event => { if (gesture) endGesture(event, true); });
 canvas.addEventListener('pointerleave', () => { if (!gesture) { hover = null; invalidate(); } });
 
-$('new').addEventListener('click', () => replaceLevel(emptyLevel(), 'Blank page. Draw a floor, place the ink blob and a door.'));
-$('example').addEventListener('click', () => replaceLevel(sampleLevel(), 'Example page loaded. Select a trigger to inspect it, or play-test.'));
+$('new').addEventListener('click', () => replaceLevel(emptyLevel(32, 18, 'Untitled page', edition), 'Blank page. Draw a floor, place the ink blob and a door.'));
+$('example').addEventListener('click', () => {
+  replaceLevel(exampleLevel(), 'Example page loaded. Select a trigger to inspect it, or play-test.');
+  if (studio) selectSequence(triggers(level)[0]);
+});
 $('title').addEventListener('change', () => { const name = $('title').value.trim(); if (name) change(() => { level.name = name; }, 'Page renamed.'); else refresh(); });
 $('add-layer').addEventListener('click', () => change(() => { const layer = addLayer(level, `Layer ${level.layers.length + 1}`); if (layer) activeLayer = layer.id; }, 'Layer added.'));
 function reorderLayer(delta) {
@@ -286,7 +376,14 @@ $('import').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', async () => {
   const file = $('file').files[0]; $('file').value = ''; if (!file) return;
   fileBusy = true; refresh();
-  try { if (file.size > 2 * 1024 * 1024) throw new Error('Level file exceeds the size limit.'); const loaded = await decodeLevel(await file.arrayBuffer()); replaceLevel(loaded, `Opened ${loaded.name}.`); }
+  try {
+    if (file.size > 2 * 1024 * 1024) throw new Error('Level file exceeds the size limit.');
+    let loaded = await decodeLevel(await file.arrayBuffer());
+    if (!studio && loaded.version === STUDIO_VERSION) throw new Error('Open this v2 level in Motion Studio.');
+    const upgraded = studio && loaded.version === VERSION;
+    if (upgraded) loaded = upgradeToStudio(loaded);
+    replaceLevel(loaded, upgraded ? `Opened ${loaded.name} as a Studio copy.` : `Opened ${loaded.name}.`);
+  }
   catch (error) { setMessage(`Could not open level: ${error.message}`); }
   finally { fileBusy = false; refresh(); }
 });
@@ -305,6 +402,7 @@ function enterPlay() {
   try { validateLevel(level); game = startGame(level); }
   catch (error) { setMessage(error.message); return; }
   mode = 'play'; configId = null; gesture = null; drag = null; hover = null; stains = []; deaths = 0; retryTime = 0; keys.clear();
+  resetMotionLog();
   message = 'Reach the door. ← → / A D · Space / ↑ / W jump · R retry.'; refresh(); $('play-mode').blur();
 }
 function exitPlay() {
@@ -312,11 +410,25 @@ function exitPlay() {
   if (mode !== 'play') return;
   mode = 'edit'; game = null; keys.clear(); selection.clear(); message = 'Back to the page. Your authored objects are unchanged.'; refresh(); $('edit-mode').blur();
 }
-function retry() { if (mode !== 'play') return; game = startGame(level); retryTime = 0; setMessage('Try again.'); invalidate(); }
+function resetMotionLog() { motionLog = []; $('motion-events').textContent = 'Move into a trigger to see the chain.'; }
+function logMotionEvents(events) {
+  if (!studio) return;
+  for (const event of events) {
+    if (event.type === 'trigger') motionLog.push(`T${triggerNumber(event.id)} ${event.source === SOURCES.OBJECT ? 'object activated' : 'player activated'}`);
+    if (event.type === 'motion-start') {
+      const trigger = findTrigger(level, event.triggerId), index = trigger.clips.findIndex(c => c.id === event.clipId) + 1;
+      motionLog.push(`T${triggerNumber(event.triggerId)} move ${index}`);
+    }
+    if (event.type === 'sequence-complete') motionLog.push(`T${triggerNumber(event.triggerId)} complete`);
+  }
+  motionLog = motionLog.slice(-8);
+  if (motionLog.length) $('motion-events').textContent = motionLog.join('  →  ');
+}
+function retry() { if (mode !== 'play') return; game = startGame(level); retryTime = 0; resetMotionLog(); setMessage('Try again.'); invalidate(); }
 $('play-mode').addEventListener('click', enterPlay); $('edit-mode').addEventListener('click', exitPlay); $('retry').addEventListener('click', () => { retry(); $('retry').blur(); });
 const bindings = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump' };
 window.addEventListener('keydown', event => {
-  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
   if (mode === 'play') {
     if (bindings[event.code]) { event.preventDefault(); keys.add(event.code); }
     if (event.code === 'KeyR' && !event.repeat) { event.preventDefault(); retry(); }
@@ -346,7 +458,9 @@ function frame(now) {
   if (mode === 'play' && game) {
     if (game.status === 'playing') {
       accumulator += elapsed; const current = input();
-      while (accumulator >= STEP && game.status === 'playing') { stepGame(game, current); accumulator -= STEP; }
+      const events = [];
+      while (accumulator >= STEP && game.status === 'playing') { stepGame(game, current); if (studio) events.push(...game.events); accumulator -= STEP; }
+      if (events.length) logMotionEvents(events);
       if (game.status === 'dead') {
         deaths++; retryTime = .47; $('deaths').textContent = deaths; setMessage(`${game.reason} Try again.`);
         if (game.player.y < level.height) stains.push({ x: game.player.x + game.player.w / 2, y: game.player.y + game.player.h / 2, seed: deaths + 19 });
@@ -356,8 +470,14 @@ function frame(now) {
     drawPage(ctx, level, { mode, game, stains });
   } else {
     accumulator = 0;
-    if (dirty) { drawPage(ctx, level, { mode, hidden, selected: selection, trigger: currentTrigger(), drag, hover }); dirty = false; }
+    if (dirty) { drawPage(ctx, level, { mode, hidden, selected: selection, trigger: currentTrigger(), movement: activeMovement(currentTrigger()), baseline: currentBaseline(), drag, hover }); dirty = false; }
   }
   requestAnimationFrame(frame);
+}
+if (studio) {
+  document.body.classList.add('studio'); $('edition').textContent = 'THE NOTEBOOK / MOTION STUDIO';
+  $('studio-switch').href = '?'; $('studio-switch').textContent = '← Classic editor'; $('selection-number').textContent = '04';
+  $('config-banner').querySelector('strong').textContent = 'Edit the movement path.';
+  const first = triggers(level)[0]; if (first) selectSequence(first);
 }
 refresh(); document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);

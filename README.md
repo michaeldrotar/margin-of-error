@@ -21,6 +21,17 @@ Open [the local game](http://127.0.0.1:4173). The initial page is an example wit
 
 **Controls:** A/D or left/right, Space/W/up to jump, R to retry, Escape to return to editing. Touch and gamepad movement/jump are also supported.
 
+## Motion Studio
+
+[Open Motion Studio](http://127.0.0.1:4173/?studio=1) to experiment with animation sequences. The classic editor and Studio keep independent local drafts.
+
+- Draw a trigger and choose whether the **player**, a **moving object**, or **either** activates it.
+- Add movements to the Animation pane. **On trigger** starts the sequence, **With previous** runs concurrently, and **After previous** waits for the preceding group of movements to finish.
+- Click a movement row to edit its path visually. Later paths use preceding completed destinations as their starting arrangement.
+- Use the **Chain reaction** example and play-test it to see a moving block activate another trigger that moves spikes, the door and a platform. The live motion log shows the activation order.
+
+Studio exports format v2. Opening a classic file in Studio creates an upgraded copy; classic format v1 drafts and files remain supported by the classic editor. Studio files are not silently downgraded. Repeatable sequences can reactivate after their current sequence completes.
+
 ## Level format and architecture
 
 [Foundation milestone and retained ideas](docs/foundation.html). The portable level schema and gzip envelope are implemented in [src/format.js](src/format.js). The authored model, simulation and renderer are separate modules. Neither game nor editor requires a backend for local use.
