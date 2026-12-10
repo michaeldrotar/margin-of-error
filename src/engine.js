@@ -1,4 +1,4 @@
-import { TYPES, isSpike, cellKey, playabilityIssues } from './level.js';
+import { TYPES, SOURCES, STUDIO_VERSION, isSpike, cellKey, playabilityIssues, motionBatches } from './level.js';
 import { validateLevel } from './format.js';
 
 export const STEP = 1 / 120;
@@ -17,12 +17,15 @@ export function startGame(level) {
   const all = level.layers.flatMap(layer => layer.objects.map(o => ({ ...o, layer: layer.id })));
   const spawn = all.find(o => o.type === TYPES.SPAWN);
   const player = { x: spawn.x + (1 - PLAYER.w) / 2, y: spawn.y + 1 - PLAYER.h, ...PLAYER, vx: 0, vy: 0, grounded: false, coyote: 0, facing: 1, jumpHeld: false, jumpBuffer: 0 };
-  const byCell = new Map();
-  for (const layer of level.layers) for (const trigger of layer.triggers) for (const c of trigger.cells) {
-    const key = cellKey(c.x, c.y), existing = byCell.get(key) || [];
-    existing.push(trigger); byCell.set(key, existing);
+  const byCell = new Map(), triggerOrder = new Map();
+  for (const layer of level.layers) for (const trigger of layer.triggers) {
+    triggerOrder.set(trigger.id, triggerOrder.size);
+    for (const c of trigger.cells) {
+      const key = cellKey(c.x, c.y), existing = byCell.get(key) || [];
+      existing.push(trigger); byCell.set(key, existing);
+    }
   }
-  return { level, objects: new Map(all.map(o => [o.id, o])), player, byCell, previousCell: centerCell(player), fired: new Set(), status: 'playing', reason: '', events: [] };
+  return { level, objects: new Map(all.map(o => [o.id, o])), player, byCell, triggerOrder, sequences: new Map(), previousCell: centerCell(player), fired: new Set(), status: 'playing', reason: '', events: [] };
 }
 
 function finish(state, status, reason) {
@@ -30,37 +33,82 @@ function finish(state, status, reason) {
   state.status = status; state.reason = reason; state.events.push({ type: status, reason });
 }
 
-function enterCell(state) {
-  const key = centerCell(state.player);
-  if (key === state.previousCell) return;
-  state.previousCell = key;
-  for (const trigger of state.byCell.get(key) || []) {
-    if (!trigger.repeat && state.fired.has(trigger.id)) continue;
-    if (!trigger.repeat) state.fired.add(trigger.id);
-    state.events.push({ type: 'trigger', id: trigger.id });
-    for (const target of trigger.targets) {
-      const object = state.objects.get(target.id);
-      if (object.motion?.x === target.x && object.motion?.y === target.y) continue;
-      if (Math.abs(object.x - target.x) < EPS && Math.abs(object.y - target.y) < EPS) {
-        delete object.motion; continue;
+function assignMotion(state, target, speed) {
+  const object = state.objects.get(target.id);
+  if (object.motion?.x === target.x && object.motion?.y === target.y) return;
+  if (Math.abs(object.x - target.x) < EPS && Math.abs(object.y - target.y) < EPS) {
+    delete object.motion; return;
+  }
+  object.motion = { x: target.x, y: target.y, speed };
+}
+
+function startBatch(state, sequence) {
+  sequence.targets = new Map();
+  for (const clip of sequence.batches[sequence.index]) {
+    state.events.push({ type: 'motion-start', triggerId: sequence.id, clipId: clip.id });
+    for (const target of clip.targets) {
+      assignMotion(state, target, clip.speed);
+      sequence.targets.set(target.id, target);
+    }
+  }
+}
+
+function advanceSequences(state) {
+  for (const sequence of state.sequences.values()) {
+    // An overridden destination counts as interrupted, not something to wait for forever.
+    const moving = () => [...sequence.targets.values()].some(t => {
+      const motion = state.objects.get(t.id).motion;
+      return motion && motion.x === t.x && motion.y === t.y;
+    });
+    while (!moving()) {
+      if (++sequence.index >= sequence.batches.length) {
+        state.sequences.delete(sequence.id);
+        state.events.push({ type: 'sequence-complete', triggerId: sequence.id });
+        break;
       }
-      object.motion = { x: target.x, y: target.y, speed: trigger.speed };
+      startBatch(state, sequence);
+    }
+  }
+}
+
+function activateEntries(state, entries) {
+  const candidates = new Map();
+  for (const entry of entries) for (const trigger of state.byCell.get(entry.key) || []) {
+    const source = trigger.source ?? SOURCES.PLAYER;
+    if (source !== SOURCES.EITHER && source !== entry.source) continue;
+    if (!candidates.has(trigger.id)) candidates.set(trigger.id, { trigger, entry });
+  }
+  // Same-tick activations respect layer order even if multiple objects enter different cells.
+  for (const { trigger, entry } of [...candidates.values()].sort((a, b) => state.triggerOrder.get(a.trigger.id) - state.triggerOrder.get(b.trigger.id))) {
+    if ((!trigger.repeat && state.fired.has(trigger.id)) || state.sequences.has(trigger.id)) continue;
+    if (!trigger.repeat) state.fired.add(trigger.id);
+    state.events.push({ type: 'trigger', id: trigger.id, source: entry.source, actorId: entry.actorId });
+    if (!trigger.clips) {
+      for (const target of trigger.targets) assignMotion(state, target, trigger.speed);
+    } else {
+      const sequence = { id: trigger.id, batches: motionBatches(trigger), index: 0, targets: new Map() };
+      state.sequences.set(trigger.id, sequence);
+      startBatch(state, sequence);
     }
   }
 }
 
 // Tile movement ignores other tiles. A player can ride a platform, be pushed, or be crushed.
 function advanceObjects(state) {
-  const p = state.player, moved = [];
+  const p = state.player, moved = [], entries = [];
   for (const object of state.objects.values()) {
     if (!object.motion) continue;
     const { x, y, speed } = object.motion, old = tileRect(object);
     const dx = x - object.x, dy = y - object.y, distance = Math.hypot(dx, dy), travel = speed * STEP;
     if (distance <= travel) { object.x = x; object.y = y; delete object.motion; }
     else { object.x += dx * travel / distance; object.y += dy * travel / distance; }
+    if (state.level.version === STUDIO_VERSION) {
+      const before = centerCell(old), after = centerCell(tileRect(object));
+      if (before !== after) entries.push({ key: after, source: SOURCES.OBJECT, actorId: object.id });
+    }
     if (object.type === TYPES.BLOCK) moved.push({ object, old, dx: object.x - old.x, dy: object.y - old.y });
   }
-  if (!moved.length) return;
+  if (!moved.length) return entries;
   const supportedBy = b => Math.abs(p.y + p.h - b.y) < .015 && p.x < b.x + 1 - EPS && p.x + p.w > b.x + EPS;
   const movingIds = new Set(moved.map(m => m.object.id));
   const fixedSupport = solidObjects(state).some(o => !movingIds.has(o.id) && supportedBy(o));
@@ -84,6 +132,7 @@ function advanceObjects(state) {
     else { p.vy = 0; if (p.y + p.h <= b.y + EPS) p.grounded = true; }
   }
   if (p.x < -EPS || p.x + p.w > state.level.width + EPS || solidObjects(state).some(o => overlaps(p, tileRect(o)))) finish(state, 'dead', 'Pressed between the lines.');
+  return entries;
 }
 
 function moveAxis(p, axis, amount, solids) {
@@ -145,9 +194,13 @@ function spikeHits(player, spike) {
 export function stepGame(state, input = {}) {
   state.events = [];
   if (state.status !== 'playing') return state;
-  advanceObjects(state);
+  const entries = advanceObjects(state);
   if (state.status !== 'playing') return state;
-  movePlayer(state, input); enterCell(state);
+  advanceSequences(state);
+  movePlayer(state, input);
+  const key = centerCell(state.player);
+  if (key !== state.previousCell) { state.previousCell = key; entries.push({ key, source: SOURCES.PLAYER }); }
+  activateEntries(state, entries);
   const p = state.player;
   if (p.y > state.level.height + .8) { finish(state, 'dead', 'Fell off the page.'); return state; }
   if (solidObjects(state).some(o => overlaps(p, tileRect(o)))) { finish(state, 'dead', 'Pressed between the lines.'); return state; }

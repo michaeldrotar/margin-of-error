@@ -13,8 +13,8 @@ test('versioned compressed levels round-trip including group IDs and destination
 
 test('invalid or unsupported levels cannot silently load', async () => {
   const wire = toWire(sampleLevel());
-  assert.throws(() => fromWire({ ...wire, v: 2 }), /Unsupported level format/);
-  assert.throws(() => fromWire({ ...wire, r: 2 }), /Unsupported simulation rules/);
+  assert.throws(() => fromWire({ ...wire, v: 99 }), /Unsupported level format/);
+  assert.throws(() => fromWire({ ...wire, r: 99 }), /Unsupported simulation rules/);
   await assert.rejects(() => decodeLevel(new TextEncoder().encode('MOE2bad')), /Unsupported level file envelope/);
   wire.l.find(l => l[3].length)[3][0][4][0][0] = 999999;
   assert.throws(() => fromWire(wire), /invalid or duplicate target/);
