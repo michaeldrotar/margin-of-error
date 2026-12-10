@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f1e8d6"><title>Margin of Error — Notebook</title></head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="inkmark" aria-hidden="true"><i></i><i></i></span><div><h1>Margin of Error<span>.</span></h1><p>THE NOTEBOOK / FOUNDATION BUILD</p></div></div>
+    <div class="file-actions"><button id="new">New page</button><button id="example">Example</button><button id="import">Open file</button><button id="export" class="outline">Export .moe</button><input id="file" type="file" accept=".moe,.json,application/octet-stream,application/json" hidden></div>
+  </header>
+  <main class="workbench">
+    <aside id="tools" class="panel tools" aria-label="Editor tools">
+      <div class="panel-heading"><h2>Make a mark</h2><span class="number">01</span></div>
+      <div class="tool-row" aria-label="Tools"><button data-tool="paint" class="tool" aria-label="Paint (G)"><span>✎</span> Draw</button><button data-tool="select" class="tool" aria-label="Select (V)"><span>⌖</span> Select</button><button data-tool="erase" class="tool" aria-label="Erase (E)"><span>⌫</span> Erase</button></div>
+      <div class="divider"></div><h3>What to draw?</h3>
+      <div class="palette" id="palette" aria-label="Object palette"></div>
+      <div class="divider"></div>
+      <p class="hint" id="tool-hint">Hold and drag across the paper to draw a group of tiles.</p>
+      <label class="check"><input id="multi" type="checkbox"> Multi-select</label>
+      <p class="small">Shift also selects multiple groups.</p>
+      <div class="history"><button id="undo" title="Undo (⌘/Ctrl+Z)">↶ Undo</button><button id="redo" title="Redo (⌘/Ctrl+Shift+Z)">↷ Redo</button></div>
+    </aside>
+    <section class="page-area" aria-label="Page canvas">
+      <div class="page-toolbar"><div class="page-title"><span class="tiny">PAGE TITLE</span><input id="title" aria-label="Page title" maxlength="100" autocomplete="off"></div><div class="mode-group"><button id="edit-mode" class="mode">✎ Edit</button><button id="play-mode" class="mode play-cta">▶ Play test</button></div></div>
+      <div id="config-banner" class="config-banner" hidden><div><strong>Draw the destination.</strong><span> Select objects or groups, then drag them where they should go.</span></div><button id="finish-config">✓ Done</button></div>
+      <div class="paper-wrap"><canvas id="page" aria-label="Level canvas. Draw or select grid cells in editor; use arrows and space when playing."></canvas></div>
+      <div class="page-footer"><div id="message" role="status" aria-live="polite">Ready.</div><div id="play-stats" hidden>Ink blots: <b id="deaths">0</b> <button id="retry">↻ Retry</button></div><div id="coords" class="small">32 × 18</div></div>
+      <div class="touch-controls" id="touch" hidden><div><button data-input="left" aria-label="Move left">←</button><button data-input="right" aria-label="Move right">→</button></div><button data-input="jump" aria-label="Jump">↑ Jump</button></div>
+      <p class="canvas-help" id="warnings"></p>
+      <div class="page-caption"><span>Not every mark is what it seems.</span><span id="format-badge">MOE / v1</span></div>
+    </section>
+    <aside id="layers-panel" class="panel layers" aria-label="Layers and selection">
+      <div class="panel-heading"><h2>Layers</h2><span class="number">02</span></div>
+      <div class="layer-controls"><button id="add-layer" title="Add layer" aria-label="Add layer">＋ Add</button><button id="layer-up" title="Move layer up" aria-label="Move layer up">↑</button><button id="layer-down" title="Move layer down" aria-label="Move layer down">↓</button><button id="remove-layer" title="Delete layer" aria-label="Delete layer">−</button></div>
+      <div id="layer-list" class="layer-list"></div>
+      <div class="layer-name"><label for="layer-name" class="tiny">LAYER NAME</label><input id="layer-name" maxlength="60" autocomplete="off"></div>
+      <div class="divider"></div>
+      <div class="panel-heading"><h2>Selection</h2><span class="number">03</span></div>
+      <div id="inspector" class="inspector"></div>
+    </aside>
+  </main>
+  <footer class="bottom"><span>Built from paper, pencil and a little bad intent.</span><span>Drafts are saved on this device.</span></footer>
+  <script type="module" src="/src/main.js"></script>
+</body></html>

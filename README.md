@@ -1,5 +1,44 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+# Margin of Error
 
-# level-devil-clone
+A hand-drawn, notebook-themed trick platformer and level editor.
 
-Created in [T3 Code](https://t3.codes).
+## Run locally
+
+```sh
+npm install
+npm run dev -- --port 4173
+```
+
+Open [the local game](http://127.0.0.1:4173). The initial page is an example with two concealed traps. The four concept prototypes remain in `prototypes/` for reference.
+
+## Make a page
+
+1. Choose **New page**, select a layer, and draw a floor. A continuous brush stroke makes one selectable group.
+2. Place the **Ink blob** and **Door**. Use an additional layer for anything that should overlap terrain.
+3. Draw a **Trigger** on a layer. In Selection, choose **Set destinations**, select an object or group, and drag it to its new position. Shift or Multi-select combines groups. Each destination is absolute; it does not change the starting arrangement.
+4. Set movement speed and repeatability, finish the trigger, then **Play test**. The editor is unchanged by gameplay.
+5. Return to editing or export a compressed `.moe` file. Open it to restore the layer order, groups, movement settings and exact destinations. Drafts also save locally on the device.
+
+**Controls:** A/D or left/right, Space/W/up to jump, R to retry, Escape to return to editing. Touch and gamepad movement/jump are also supported.
+
+## Level format and architecture
+
+[Foundation milestone and retained ideas](docs/foundation.html). The portable level schema and gzip envelope are implemented in [src/format.js](src/format.js). The authored model, simulation and renderer are separate modules. Neither game nor editor requires a backend for local use.
+
+## Tests
+
+```sh
+npm test
+npm run build
+```
+
+For browser-based authoring and gameplay tests, install the Chromium test browser and run Playwright. On macOS/Linux, use a project-local browser cache:
+
+```sh
+PLAYWRIGHT_BROWSERS_PATH=.pw-browsers npx playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH=.pw-browsers npm run test:e2e
+```
+
+The browser tests reuse the local development server on port 4173 when it is already running.
+
+Handwritten lettering uses [Caveat](https://fontsource.org/fonts/caveat/about), distributed under the [SIL Open Font License](public/licenses/caveat.txt).

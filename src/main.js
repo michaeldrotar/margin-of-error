@@ -1,0 +1,363 @@
+import '@fontsource/caveat/latin-700.css';
+import './style.css';
+import {
+  TYPES, VERSION, RULES, emptyLevel, sampleLevel, cloneLevel, nextId, addLayer,
+  layerById, triggers, objectAt, triggerAt, objectKey, triggerKey, inside,
+  isMovable, paintObject, paintTrigger, removeSelection, moveSelection, selectedObjects,
+  findTrigger, destination, moveDestinations, playabilityIssues, triggerConflicts,
+} from './level.js';
+import { validateLevel, stringifyLevel, parseLevel, encodeLevel, decodeLevel } from './format.js';
+import { startGame, stepGame, STEP } from './engine.js';
+import { CELL, drawPage } from './draw.js';
+
+const $ = id => document.getElementById(id);
+const canvas = $('page'), ctx = canvas.getContext('2d');
+const DRAFT = 'margin-of-error:page:v1';
+const keys = new Set(), undo = [], redo = [];
+let level = loadDraft(), activeLayer = level.layers.find(l => l.name === 'Graphite')?.id ?? level.layers[0].id;
+let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), hidden = new Set();
+let configId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, stains = [], retryTime = 0, dirty = true;
+let message = 'Draw a group, select it, or play-test the example.', fileBusy = false;
+
+function loadDraft() {
+  try { const saved = localStorage.getItem(DRAFT); if (saved) return parseLevel(saved); }
+  catch { /* An unsupported or damaged local draft leaves the example available. */ }
+  return sampleLevel();
+}
+function storeDraft() {
+  try { localStorage.setItem(DRAFT, stringifyLevel(level)); }
+  catch { message = 'Could not save this draft on the device. Export a file to keep it.'; }
+}
+function setMessage(text) { message = text; $('message').textContent = text; }
+function invalidate() { dirty = true; }
+function currentTrigger() { return configId === null ? null : findTrigger(level, configId); }
+function selectedTrigger() {
+  if (selection.size !== 1) return null;
+  const key = [...selection][0]; return key.startsWith('t:') ? findTrigger(level, Number(key.slice(2))) : null;
+}
+function resetSelection() { selection.clear(); configId = null; mode = 'edit'; drag = null; gesture = null; hover = null; }
+function validLayer() {
+  if (!layerById(level, activeLayer)) activeLayer = level.layers[0].id;
+  hidden = new Set([...hidden].filter(id => layerById(level, id)));
+}
+function resizeCanvas() {
+  const dpr = Math.min(2, window.devicePixelRatio || 1), w = level.width * CELL * dpr, h = level.height * CELL * dpr;
+  if (canvas.width !== Math.round(w) || canvas.height !== Math.round(h)) { canvas.width = Math.round(w); canvas.height = Math.round(h); }
+  canvas.style.aspectRatio = `${level.width} / ${level.height}`;
+  invalidate();
+}
+function recordChange(before, text) {
+  if (JSON.stringify(before) === JSON.stringify(level)) return false;
+  undo.push(before); if (undo.length > 80) undo.shift(); redo.length = 0;
+  if (text) message = text;
+  storeDraft(); refresh(); return true;
+}
+function change(action, resultMessage) {
+  const before = cloneLevel(level); action(); return recordChange(before, resultMessage);
+}
+function replaceLevel(next, text) {
+  const before = cloneLevel(level); level = next; resetSelection(); hidden.clear(); validLayer();
+  if (!recordChange(before, text)) { message = text; refresh(); }
+}
+function restoreHistory(source, target) {
+  if (!source.length || mode === 'play') return;
+  target.push(cloneLevel(level)); level = source.pop(); resetSelection(); validLayer();
+  message = source === undo ? 'Undone.' : 'Redone.'; storeDraft(); refresh();
+}
+
+const palette = [
+  [TYPES.BLOCK, 'Block', '', 'block'], [TYPES.SPIKE_UP, 'Up spike', '▲', ''],
+  [TYPES.SPIKE_LEFT, 'Left spike', '◀', ''], [TYPES.SPIKE_RIGHT, 'Right spike', '▶', ''],
+  [TYPES.SPIKE_DOWN, 'Down spike', '▼', ''], [TYPES.EXIT, 'Door', '▯', 'door'],
+  [TYPES.SPAWN, 'Ink blob', '●', 'ink'], ['trigger', 'Trigger', 'ϟ', 'trigger'],
+];
+const paletteButtons = new Map();
+for (const [value, label, glyph, name] of palette) {
+  const button = document.createElement('button'); button.type = 'button';
+  const icon = document.createElement('span'); icon.className = `glyph ${name}`; icon.textContent = glyph; icon.setAttribute('aria-hidden', 'true');
+  const text = document.createElement('span'); text.textContent = label; button.append(icon, text);
+  button.addEventListener('click', () => { brush = value; tool = 'paint'; selection.clear(); message = value === 'trigger' ? 'Draw trigger cells on the active layer. Select the group to set destinations.' : `Draw ${label.toLowerCase()} on the active layer.`; refresh(); });
+  $('palette').append(button); paletteButtons.set(value, button);
+}
+
+function refreshLayers() {
+  const list = $('layer-list'); list.replaceChildren();
+  for (const layer of [...level.layers].reverse()) {
+    const row = document.createElement('div'); row.className = `layer-row${layer.id === activeLayer ? ' active' : ''}${hidden.has(layer.id) ? ' dim' : ''}`;
+    const eye = document.createElement('button'); eye.type = 'button'; eye.className = 'visible'; eye.textContent = hidden.has(layer.id) ? '◌' : '◉';
+    eye.title = hidden.has(layer.id) ? `Show ${layer.name}` : `Hide ${layer.name}`; eye.setAttribute('aria-label', eye.title);
+    eye.addEventListener('click', () => {
+      if (hidden.has(layer.id)) hidden.delete(layer.id); else {
+        hidden.add(layer.id); for (const o of layer.objects) selection.delete(objectKey(o.group)); for (const t of layer.triggers) selection.delete(triggerKey(t.id));
+      }
+      message = hidden.has(layer.id) ? 'Layer hidden in the editor only.' : 'Layer shown.'; refresh();
+    });
+    const select = document.createElement('button'); select.type = 'button'; select.className = 'layer-select'; select.setAttribute('aria-pressed', String(layer.id === activeLayer));
+    const name = document.createElement('span'); name.className = 'name'; name.textContent = layer.name;
+    const count = document.createElement('span'); count.className = 'count'; count.textContent = String(layer.objects.length + layer.triggers.reduce((n, t) => n + t.cells.length, 0));
+    select.append(name, count); select.addEventListener('click', () => { activeLayer = layer.id; message = `Active layer: ${layer.name}.`; refresh(); });
+    row.append(eye, select); list.append(row);
+  }
+  const index = level.layers.findIndex(l => l.id === activeLayer);
+  $('layer-name').value = level.layers[index].name;
+  $('layer-up').disabled = index === level.layers.length - 1;
+  $('layer-down').disabled = index === 0;
+  $('remove-layer').disabled = level.layers.length <= 1 || mode === 'configure';
+  $('add-layer').disabled = level.layers.length >= 32;
+}
+
+function inspectorButton(text, handler, className = '') {
+  const button = document.createElement('button'); button.type = 'button'; button.className = `action ${className}`; button.textContent = text; button.addEventListener('click', handler); return button;
+}
+function inspectorText(parent, text) { const p = document.createElement('p'); p.textContent = text; parent.append(p); }
+function triggerSettings(parent, trigger) {
+  const label = document.createElement('label'); label.className = 'check';
+  const repeat = document.createElement('input'); repeat.type = 'checkbox'; repeat.checked = trigger.repeat; repeat.addEventListener('change', () => change(() => { trigger.repeat = repeat.checked; }, repeat.checked ? 'Trigger repeats each time a cell is entered.' : 'Trigger fires once per attempt.'));
+  label.append(repeat, ' Repeatable'); parent.append(label);
+  const speedLabel = document.createElement('label'), speed = document.createElement('input'); speed.type = 'range'; speed.min = 1; speed.max = 40; speed.value = trigger.speed;
+  const value = document.createElement('b'); value.textContent = `${trigger.speed} cells/s`; speed.setAttribute('aria-label', 'Trigger movement speed');
+  speedLabel.append('Movement speed', value); parent.append(speedLabel, speed);
+  speed.addEventListener('input', () => { value.textContent = `${speed.value} cells/s`; });
+  speed.addEventListener('change', () => change(() => { trigger.speed = Number(speed.value); }, 'Movement speed updated.'));
+  const stat = document.createElement('div'); stat.className = 'stat'; stat.textContent = `${trigger.cells.length} trigger cell${trigger.cells.length === 1 ? '' : 's'} · ${trigger.targets.length} target${trigger.targets.length === 1 ? '' : 's'}`; parent.append(stat);
+}
+function refreshInspector() {
+  const parent = $('inspector'); parent.replaceChildren();
+  if (mode === 'configure') {
+    const trigger = currentTrigger();
+    if (!trigger) return;
+    triggerSettings(parent, trigger);
+    const selected = selectedObjects(level, selection).filter(o => isMovable(o.type));
+    inspectorText(parent, selected.length ? `${selected.length} selected. Drag to reposition destinations. Hold Shift to select another group.` : 'Select a block, spike, or door. Drag it from its current position to its destination.');
+    if (selected.some(o => trigger.targets.some(t => t.id === o.id))) parent.append(inspectorButton('Clear selected destinations', () => change(() => {
+      const ids = new Set(selected.map(o => o.id)); trigger.targets = trigger.targets.filter(t => !ids.has(t.id));
+    }, 'Selected destinations cleared.')));
+    if (trigger.targets.length) parent.append(inspectorButton('Clear all destinations', () => change(() => { trigger.targets = []; }, 'All destinations cleared.'), 'danger'));
+    parent.append(inspectorButton('✓ Finish trigger', finishConfigure, 'primary')); return;
+  }
+  const trigger = selectedTrigger();
+  if (trigger) {
+    inspectorText(parent, 'Movement trigger. The player activates it when entering a marked cell.');
+    triggerSettings(parent, trigger);
+    parent.append(inspectorButton('Set destinations →', () => beginConfigure(trigger.id), 'primary'));
+  } else if (selection.size) {
+    const tiles = selectedObjects(level, selection), selectedTriggers = [...selection].filter(key => key.startsWith('t:')).length;
+    inspectorText(parent, `${selection.size} group${selection.size === 1 ? '' : 's'} selected · ${tiles.length} object${tiles.length === 1 ? '' : 's'}${selectedTriggers ? ` · ${selectedTriggers} trigger group${selectedTriggers === 1 ? '' : 's'}` : ''}. Drag to move the selection.`);
+  } else inspectorText(parent, 'Select a drawn group to move it. Select a trigger to configure where its targets go.');
+  if (selection.size) parent.append(inspectorButton('Delete selection', deleteSelection, 'danger'));
+}
+function refresh() {
+  validLayer(); resizeCanvas();
+  document.body.classList.toggle('playing', mode === 'play');
+  $('title').value = level.name; $('title').readOnly = mode === 'play';
+  $('edit-mode').classList.toggle('active', mode !== 'play'); $('edit-mode').setAttribute('aria-pressed', String(mode !== 'play'));
+  $('play-mode').classList.toggle('active', mode === 'play'); $('play-mode').setAttribute('aria-pressed', String(mode === 'play'));
+  $('play-mode').textContent = mode === 'play' ? '▶ Playing' : '▶ Play test';
+  const issues = playabilityIssues(level), conflicts = triggerConflicts(level);
+  $('play-mode').disabled = issues.length > 0;
+  $('warnings').textContent = mode === 'play' ? '' : [...issues, ...(conflicts.length ? [`${conflicts.length} conflicting target assignment${conflicts.length === 1 ? '' : 's'}. Top layer wins.`] : []), ...(triggers(level).some(t => !t.targets.length) ? ['Some triggers have no targets.'] : [])].join(' ');
+  $('config-banner').hidden = mode !== 'configure'; $('play-stats').hidden = mode !== 'play'; $('touch').hidden = mode !== 'play'; $('deaths').textContent = deaths;
+  $('coords').textContent = `${level.width} × ${level.height}`;
+  $('message').textContent = message; $('format-badge').textContent = `MOE / v${VERSION} · rules ${RULES}`;
+  $('undo').disabled = !undo.length || mode === 'play'; $('redo').disabled = !redo.length || mode === 'play';
+  $('tool-hint').textContent = mode === 'configure' ? 'Select objects, then drag to set their final positions. Blue arrows show their movement.' : tool === 'paint' ? 'Hold and drag across the paper to draw a single group.' : tool === 'select' ? 'Click any member of a group to select it; drag to move it.' : 'Erase a whole painted group with a click or drag.';
+  for (const button of document.querySelectorAll('[data-tool]')) { button.disabled = mode === 'configure'; button.classList.toggle('active', mode === 'configure' ? button.dataset.tool === 'select' : button.dataset.tool === tool); }
+  for (const [type, button] of paletteButtons) { button.disabled = mode === 'configure'; button.classList.toggle('active', mode === 'edit' && tool === 'paint' && brush === type); }
+  for (const id of ['new', 'example', 'import', 'export']) $(id).disabled = fileBusy || mode === 'configure';
+  if (mode !== 'play') { refreshLayers(); refreshInspector(); }
+  invalidate();
+}
+
+function beginConfigure(id) {
+  const t = findTrigger(level, id); if (!t) return;
+  mode = 'configure'; configId = id; selection.clear(); gesture = null; drag = null; message = 'Select a target and drag it to its destination. Other triggers are hidden.'; refresh();
+}
+function finishConfigure() {
+  const id = configId; mode = 'edit'; configId = null; selection = new Set(id === null ? [] : [triggerKey(id)]);
+  tool = 'select'; gesture = null; drag = null; message = 'Trigger destinations saved.'; refresh();
+}
+function deleteSelection() {
+  if (!selection.size || mode !== 'edit') return;
+  change(() => { removeSelection(level, selection); selection.clear(); }, 'Selection removed.');
+}
+function setTool(next) { if (mode !== 'edit') return; tool = next; if (next !== 'select') selection.clear(); refresh(); }
+for (const b of document.querySelectorAll('[data-tool]')) b.addEventListener('click', () => setTool(b.dataset.tool));
+
+function cellFromPointer(event) {
+  const r = canvas.getBoundingClientRect(); return { x: Math.floor((event.clientX - r.left) / r.width * level.width), y: Math.floor((event.clientY - r.top) / r.height * level.height) };
+}
+function cellsAlong(from, to, visit) {
+  let x = from.x, y = from.y; const dx = Math.abs(to.x - x), dy = -Math.abs(to.y - y), sx = x < to.x ? 1 : -1, sy = y < to.y ? 1 : -1;
+  let error = dx + dy;
+  // Cap the work if pointer capture takes the cursor far outside the page.
+  for (let n = 0; n < 256; n++) {
+    visit(x, y); if (x === to.x && y === to.y) break;
+    const e = 2 * error; if (e >= dy) { error += dy; x += sx; } if (e <= dx) { error += dx; y += sy; }
+  }
+}
+function paintCell(x, y) {
+  if (!inside(level, x, y)) return;
+  const layer = layerById(level, activeLayer); if (!layer || hidden.has(layer.id)) return;
+  if (gesture.kind === 'erase') {
+    const object = objectAt(layer, x, y), trigger = triggerAt(layer, x, y);
+    if (object || trigger) removeSelection(level, new Set([object ? objectKey(object.group) : triggerKey(trigger.id)]));
+  } else if (brush === 'trigger') {
+    const painted = paintTrigger(level, activeLayer, x, y, gesture.group);
+    if (painted) selection = new Set([triggerKey(painted.id)]);
+  } else paintObject(level, activeLayer, brush, x, y, gesture.group);
+  invalidate();
+}
+function pick(x, y) {
+  const layers = [...level.layers].reverse().filter(l => !hidden.has(l.id));
+  const active = layers.find(l => l.id === activeLayer);
+  const order = active ? [active, ...layers.filter(l => l !== active)] : layers;
+  for (const layer of order) {
+    if (mode === 'configure') {
+      const trigger = currentTrigger();
+      const object = [...layer.objects].reverse().find(o => { const p = destination(trigger, o); return isMovable(o.type) && p.x === x && p.y === y; });
+      if (object) return { key: objectKey(object.group), layer: layer.id };
+    } else {
+      const object = objectAt(layer, x, y), trigger = triggerAt(layer, x, y);
+      if (object || trigger) return { key: object ? objectKey(object.group) : triggerKey(trigger.id), layer: layer.id };
+    }
+  }
+  return null;
+}
+canvas.addEventListener('pointerdown', event => {
+  if (mode === 'play' || event.button !== 0 || gesture) return;
+  event.preventDefault(); const c = cellFromPointer(event); if (!inside(level, c.x, c.y)) return;
+  canvas.setPointerCapture(event.pointerId);
+  if (mode === 'edit' && tool !== 'select') {
+    if (hidden.has(activeLayer)) { setMessage('Show the active layer before drawing on it.'); return; }
+    selection.clear(); gesture = { kind: tool, pointer: event.pointerId, before: cloneLevel(level), group: nextId(level), last: c };
+    paintCell(c.x, c.y); return;
+  }
+  const hit = pick(c.x, c.y), multi = event.shiftKey || $('multi').checked;
+  if (!hit) { if (!multi) selection.clear(); refresh(); return; }
+  activeLayer = hit.layer;
+  const toggleOnClick = multi && selection.has(hit.key) ? hit.key : null;
+  if (!multi && !selection.has(hit.key)) selection.clear();
+  selection.add(hit.key); gesture = { kind: 'move', pointer: event.pointerId, before: cloneLevel(level), start: c, toggleOnClick }; drag = { x: 0, y: 0 }; refresh();
+});
+canvas.addEventListener('pointermove', event => {
+  if (mode === 'play') return;
+  const c = cellFromPointer(event); hover = inside(level, c.x, c.y) ? c : null;
+  if (gesture?.pointer === event.pointerId) {
+    if (gesture.kind === 'move') drag = { x: c.x - gesture.start.x, y: c.y - gesture.start.y };
+    else { cellsAlong(gesture.last, c, paintCell); gesture.last = c; }
+  }
+  $('coords').textContent = hover ? `${hover.x + 1}, ${hover.y + 1} · ${level.width} × ${level.height}` : `${level.width} × ${level.height}`;
+  invalidate();
+});
+function endGesture(event, cancelled = false) {
+  if (!gesture || gesture.pointer !== event.pointerId) return;
+  const current = gesture; gesture = null;
+  if (cancelled) { level = current.before; drag = null; selection.clear(); refresh(); return; }
+  if (current.kind === 'move' && drag) {
+    const { x, y } = drag; drag = null;
+    if (x || y) {
+      const changed = mode === 'configure' ? moveDestinations(level, currentTrigger(), selection, x, y) : moveSelection(level, selection, x, y);
+      if (!changed) { message = mode === 'configure' ? 'That destination is too far outside the page.' : 'Cannot move there: the cell is occupied or outside the page.'; refresh(); return; }
+    } else if (current.toggleOnClick) selection.delete(current.toggleOnClick);
+  }
+  if (!recordChange(current.before, mode === 'configure' ? 'Destinations updated.' : current.kind === 'erase' ? 'Group erased.' : current.kind === 'paint' ? 'Group drawn.' : 'Selection moved.')) refresh();
+}
+canvas.addEventListener('pointerup', event => endGesture(event)); canvas.addEventListener('pointercancel', event => endGesture(event, true));
+canvas.addEventListener('lostpointercapture', event => { if (gesture) endGesture(event, true); });
+canvas.addEventListener('pointerleave', () => { if (!gesture) { hover = null; invalidate(); } });
+
+$('new').addEventListener('click', () => replaceLevel(emptyLevel(), 'Blank page. Draw a floor, place the ink blob and a door.'));
+$('example').addEventListener('click', () => replaceLevel(sampleLevel(), 'Example page loaded. Select a trigger to inspect it, or play-test.'));
+$('title').addEventListener('change', () => { const name = $('title').value.trim(); if (name) change(() => { level.name = name; }, 'Page renamed.'); else refresh(); });
+$('add-layer').addEventListener('click', () => change(() => { const layer = addLayer(level, `Layer ${level.layers.length + 1}`); if (layer) activeLayer = layer.id; }, 'Layer added.'));
+function reorderLayer(delta) {
+  change(() => { const i = level.layers.findIndex(l => l.id === activeLayer), j = i + delta; if (j < 0 || j >= level.layers.length) return; const layers = level.layers; [layers[i], layers[j]] = [layers[j], layers[i]]; }, 'Layer order updated.');
+}
+$('layer-up').addEventListener('click', () => reorderLayer(1)); $('layer-down').addEventListener('click', () => reorderLayer(-1));
+$('layer-name').addEventListener('change', () => { const name = $('layer-name').value.trim(); if (name) change(() => { layerById(level, activeLayer).name = name; }, 'Layer renamed.'); else refresh(); });
+$('remove-layer').addEventListener('click', () => {
+  const layer = layerById(level, activeLayer); if (!layer || level.layers.length <= 1 || mode !== 'edit') return;
+  if ((layer.objects.length || layer.triggers.length) && !confirm(`Remove “${layer.name}” and its contents? You can undo this.`)) return;
+  change(() => { const keys = new Set([...layer.objects.map(o => objectKey(o.group)), ...layer.triggers.map(t => triggerKey(t.id))]); removeSelection(level, keys); level.layers = level.layers.filter(l => l !== layer); activeLayer = level.layers[0].id; selection.clear(); }, 'Layer removed.');
+});
+$('undo').addEventListener('click', () => restoreHistory(undo, redo)); $('redo').addEventListener('click', () => restoreHistory(redo, undo));
+$('finish-config').addEventListener('click', finishConfigure);
+$('import').addEventListener('click', () => $('file').click());
+$('file').addEventListener('change', async () => {
+  const file = $('file').files[0]; $('file').value = ''; if (!file) return;
+  fileBusy = true; refresh();
+  try { if (file.size > 2 * 1024 * 1024) throw new Error('Level file exceeds the size limit.'); const loaded = await decodeLevel(await file.arrayBuffer()); replaceLevel(loaded, `Opened ${loaded.name}.`); }
+  catch (error) { setMessage(`Could not open level: ${error.message}`); }
+  finally { fileBusy = false; refresh(); }
+});
+$('export').addEventListener('click', async () => {
+  fileBusy = true; refresh();
+  try {
+    const bytes = await encodeLevel(level), url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+    const link = document.createElement('a'); link.href = url; link.download = `${level.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page'}.moe`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 3000);
+    setMessage(`Exported compressed level · ${bytes.length.toLocaleString()} bytes.`);
+  } catch (error) { setMessage(`Could not export level: ${error.message}`); }
+  finally { fileBusy = false; refresh(); }
+});
+
+function enterPlay() {
+  if (mode === 'play') return;
+  try { validateLevel(level); game = startGame(level); }
+  catch (error) { setMessage(error.message); return; }
+  mode = 'play'; configId = null; gesture = null; drag = null; hover = null; stains = []; deaths = 0; retryTime = 0; keys.clear();
+  message = 'Reach the door. ← → / A D · Space / ↑ / W jump · R retry.'; refresh(); $('play-mode').blur();
+}
+function exitPlay() {
+  if (mode === 'configure') { finishConfigure(); return; }
+  if (mode !== 'play') return;
+  mode = 'edit'; game = null; keys.clear(); selection.clear(); message = 'Back to the page. Your authored objects are unchanged.'; refresh(); $('edit-mode').blur();
+}
+function retry() { if (mode !== 'play') return; game = startGame(level); retryTime = 0; setMessage('Try again.'); invalidate(); }
+$('play-mode').addEventListener('click', enterPlay); $('edit-mode').addEventListener('click', exitPlay); $('retry').addEventListener('click', () => { retry(); $('retry').blur(); });
+const bindings = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump' };
+window.addEventListener('keydown', event => {
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement) return;
+  if (mode === 'play') {
+    if (bindings[event.code]) { event.preventDefault(); keys.add(event.code); }
+    if (event.code === 'KeyR' && !event.repeat) { event.preventDefault(); retry(); }
+    if (event.code === 'Escape') exitPlay(); return;
+  }
+  if ((event.metaKey || event.ctrlKey) && event.code === 'KeyZ') { event.preventDefault(); event.shiftKey ? restoreHistory(redo, undo) : restoreHistory(undo, redo); return; }
+  if ((event.metaKey || event.ctrlKey) && event.code === 'KeyY') { event.preventDefault(); restoreHistory(redo, undo); return; }
+  if (event.code === 'Escape') { if (mode === 'configure') finishConfigure(); else { selection.clear(); refresh(); } }
+  if (event.code === 'Delete' || event.code === 'Backspace') { if (mode === 'edit' && selection.size) { event.preventDefault(); deleteSelection(); } }
+  if (event.code === 'KeyG') setTool('paint'); if (event.code === 'KeyV') setTool('select'); if (event.code === 'KeyE') setTool('erase');
+});
+window.addEventListener('keyup', event => keys.delete(event.code)); window.addEventListener('blur', () => keys.clear());
+for (const button of document.querySelectorAll('[data-input]')) {
+  const input = button.dataset.input;
+  button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); keys.add(input); });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, () => keys.delete(input));
+}
+function input() {
+  let pad; try { pad = navigator.getGamepads?.()[0]; } catch { /* Some WebViews deny gamepad access. */ }
+  const axis = pad?.axes[0] || 0, result = { left: axis < -.3 || !!pad?.buttons[14]?.pressed, right: axis > .3 || !!pad?.buttons[15]?.pressed, jump: !!pad?.buttons[0]?.pressed };
+  for (const key of keys) result[bindings[key] || key] = true;
+  return result;
+}
+let last = performance.now(), accumulator = 0;
+function frame(now) {
+  const elapsed = Math.min(.08, Math.max(0, (now - last) / 1000)); last = now;
+  if (mode === 'play' && game) {
+    if (game.status === 'playing') {
+      accumulator += elapsed; const current = input();
+      while (accumulator >= STEP && game.status === 'playing') { stepGame(game, current); accumulator -= STEP; }
+      if (game.status === 'dead') {
+        deaths++; retryTime = .47; $('deaths').textContent = deaths; setMessage(`${game.reason} Try again.`);
+        if (game.player.y < level.height) stains.push({ x: game.player.x + game.player.w / 2, y: game.player.y + game.player.h / 2, seed: deaths + 19 });
+        if (stains.length > 50) stains.shift();
+      } else if (game.status === 'won') { setMessage('Page complete! Retry or go back to editing.'); }
+    } else if (game.status === 'dead' && (retryTime -= elapsed) <= 0) { accumulator = 0; retry(); }
+    drawPage(ctx, level, { mode, game, stains });
+  } else {
+    accumulator = 0;
+    if (dirty) { drawPage(ctx, level, { mode, hidden, selected: selection, trigger: currentTrigger(), drag, hover }); dirty = false; }
+  }
+  requestAnimationFrame(frame);
+}
+refresh(); document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);
