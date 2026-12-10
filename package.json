@@ -1,0 +1,19 @@
+{
+  "name": "margin-of-error",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
+    "test": "node --test test/*.test.js",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "vite": "^8.4.2"
+  },
+  "dependencies": {
+    "@fontsource/caveat": "^5.3.1"
+  }
+}

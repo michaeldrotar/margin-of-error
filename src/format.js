@@ -1,0 +1,137 @@
+import { VERSION, RULES, MAX_DIMENSION, MAX_LAYERS, TYPES, objects, triggers, inside, validDestination, cellKey, isMovable } from './level.js';
+
+const MAGIC = new TextEncoder().encode('MOE1');
+const MAX_COMPRESSED = 2 * 1024 * 1024;
+const MAX_JSON = 4 * 1024 * 1024;
+const validId = id => Number.isSafeInteger(id) && id > 0 && id <= 2 ** 31 - 1;
+const fail = message => { throw new Error(message); };
+const require = (condition, message) => { if (!condition) fail(message); };
+const string = (value, max) => typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const tuple = (value, length) => Array.isArray(value) && value.length === length;
+
+// Structural validation also accepts drafts without a spawn or exit.
+export function validateLevel(level) {
+  require(record(level), 'The level is not a record.');
+  require(level.version === VERSION, `Unsupported level format version: ${level.version}.`);
+  require(level.rules === RULES, `Unsupported simulation rules version: ${level.rules}.`);
+  require(string(level.name, 100), 'Give the page a name (1–100 characters).');
+  require(Number.isInteger(level.width) && Number.isInteger(level.height) && level.width >= 8 && level.height >= 6 && level.width <= MAX_DIMENSION && level.height <= MAX_DIMENSION, 'Invalid page dimensions.');
+  require(Array.isArray(level.layers) && level.layers.length > 0 && level.layers.length <= MAX_LAYERS, 'Invalid number of layers.');
+  const ids = new Set(), groups = new Map(), byId = new Map(), uniqueTypes = new Set();
+  const claim = id => { require(validId(id) && !ids.has(id), 'Duplicate or invalid entity ID.'); ids.add(id); };
+  for (const layer of level.layers) {
+    require(record(layer) && string(layer.name, 60) && Array.isArray(layer.objects) && Array.isArray(layer.triggers), 'Invalid layer.');
+    claim(layer.id);
+    const cells = new Set();
+    const claimCell = cell => {
+      require(record(cell) && inside(level, cell.x, cell.y), 'A cell is outside the page.');
+      const key = cellKey(cell.x, cell.y);
+      require(!cells.has(key), 'Two things occupy the same cell on a layer.');
+      cells.add(key);
+    };
+    for (const object of layer.objects) {
+      require(record(object) && Number.isInteger(object.type) && object.type >= TYPES.BLOCK && object.type <= TYPES.SPAWN && validId(object.group), 'Invalid object.');
+      claim(object.id); claimCell(object); byId.set(object.id, object);
+      const group = groups.get(object.group);
+      require(!group || (group.layerId === layer.id && group.type === object.type), 'A group must contain one type on one layer.');
+      groups.set(object.group, { layerId: layer.id, type: object.type });
+      if ([TYPES.SPAWN, TYPES.EXIT].includes(object.type)) {
+        require(!uniqueTypes.has(object.type), 'Only one spawn and one exit are allowed.'); uniqueTypes.add(object.type);
+      }
+    }
+    for (const trigger of layer.triggers) {
+      require(record(trigger) && typeof trigger.repeat === 'boolean' && Number.isInteger(trigger.speed) && trigger.speed >= 1 && trigger.speed <= 40 && Array.isArray(trigger.cells) && trigger.cells.length && Array.isArray(trigger.targets), 'Invalid trigger.');
+      claim(trigger.id);
+      for (const cell of trigger.cells) claimCell(cell);
+    }
+  }
+  for (const trigger of triggers(level)) {
+    const targeted = new Set();
+    for (const target of trigger.targets) {
+      require(record(target) && byId.has(target.id) && isMovable(byId.get(target.id).type) && !targeted.has(target.id), 'A trigger has an invalid or duplicate target.');
+      require(validDestination(level, target.x, target.y), 'A trigger destination is too far outside the page.');
+      targeted.add(target.id);
+    }
+  }
+  return level;
+}
+
+// Compact schema; layer order and entity IDs are preserved exactly.
+export function toWire(level) {
+  validateLevel(level);
+  const index = c => c.y * level.width + c.x;
+  return { v: VERSION, r: RULES, n: level.name, s: [level.width, level.height], l: level.layers.map(layer => [
+    layer.id, layer.name,
+    layer.objects.map(o => [o.id, o.type, index(o), o.group]),
+    layer.triggers.map(t => [t.id, Number(t.repeat), t.speed, t.cells.map(index), t.targets.map(o => [o.id, o.x, o.y])]),
+  ]) };
+}
+
+export function fromWire(wire) {
+  require(record(wire), 'Invalid level data.');
+  require(wire.v === VERSION, `Unsupported level format version: ${wire.v}.`);
+  require(wire.r === RULES, `Unsupported simulation rules version: ${wire.r}.`);
+  require(tuple(wire.s, 2) && Number.isInteger(wire.s[0]) && Number.isInteger(wire.s[1]) && wire.s[0] >= 8 && wire.s[0] <= MAX_DIMENSION && wire.s[1] >= 6 && wire.s[1] <= MAX_DIMENSION && Array.isArray(wire.l) && wire.l.length <= MAX_LAYERS, 'Invalid page data.');
+  const [width, height] = wire.s;
+  const cell = index => {
+    require(Number.isInteger(index) && index >= 0 && index < width * height, 'Invalid grid position.');
+    return { x: index % width, y: Math.floor(index / width) };
+  };
+  const layers = wire.l.map(row => {
+    require(tuple(row, 4) && Array.isArray(row[2]) && Array.isArray(row[3]), 'Invalid layer tuple.');
+    return { id: row[0], name: row[1], objects: row[2].map(o => {
+      require(tuple(o, 4), 'Invalid object tuple.'); return { id: o[0], type: o[1], ...cell(o[2]), group: o[3] };
+    }), triggers: row[3].map(t => {
+      require(tuple(t, 5) && (t[1] === 0 || t[1] === 1) && Array.isArray(t[3]) && Array.isArray(t[4]), 'Invalid trigger tuple.');
+      return { id: t[0], repeat: !!t[1], speed: t[2], cells: t[3].map(cell), targets: t[4].map(o => {
+        require(tuple(o, 3), 'Invalid target tuple.'); return { id: o[0], x: o[1], y: o[2] };
+      }) };
+    }) };
+  });
+  return validateLevel({ version: wire.v, rules: wire.r, name: wire.n, width, height, layers });
+}
+
+export const stringifyLevel = level => JSON.stringify(toWire(level));
+export function parseLevel(text) {
+  require(typeof text === 'string' && text.length <= MAX_JSON, 'Level data is too large.');
+  try { return fromWire(JSON.parse(text)); }
+  catch (error) { if (error instanceof SyntaxError) fail('The level JSON is invalid.'); throw error; }
+}
+
+async function collect(stream, limit) {
+  const reader = stream.getReader(), chunks = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      require(size <= limit, 'Level data exceeds the size limit.'); chunks.push(value);
+    }
+  } catch (error) { await reader.cancel().catch(() => {}); throw error; }
+  finally { reader.releaseLock(); }
+  const result = new Uint8Array(size); let offset = 0;
+  for (const chunk of chunks) { result.set(chunk, offset); offset += chunk.byteLength; }
+  return result;
+}
+
+export async function encodeLevel(level) {
+  const bytes = new TextEncoder().encode(stringifyLevel(level));
+  require(bytes.length <= MAX_JSON, 'Level data is too large.');
+  const zipped = await collect(new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')), MAX_COMPRESSED - MAGIC.length);
+  const result = new Uint8Array(MAGIC.length + zipped.length);
+  result.set(MAGIC); result.set(zipped, MAGIC.length);
+  return result;
+}
+
+export async function decodeLevel(input) {
+  const bytes = new Uint8Array(input);
+  require(bytes.length <= MAX_COMPRESSED, 'Level file is too large.');
+  if (MAGIC.every((b, i) => bytes[i] === b)) {
+    const data = await collect(new Blob([bytes.slice(MAGIC.length)]).stream().pipeThrough(new DecompressionStream('gzip')), MAX_JSON);
+    return parseLevel(new TextDecoder('utf-8', { fatal: true }).decode(data));
+  }
+  if (bytes[0] === 77 && bytes[1] === 79 && bytes[2] === 69) fail('Unsupported level file envelope.');
+  return parseLevel(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+}
