@@ -38,6 +38,14 @@ export const objectAt = (layer, x, y) => layer.objects.find(o => o.x === x && o.
 export const triggerAt = (layer, x, y) => layer.triggers.find(t => t.cells.some(c => c.x === x && c.y === y));
 export const occupied = (layer, x, y) => objectAt(layer, x, y) || triggerAt(layer, x, y);
 
+export function layerSummary(layer) {
+  const counts = new Map();
+  const count = name => counts.set(name, (counts.get(name) || 0) + 1);
+  for (const object of layer.objects) count(isSpike(object.type) ? 'spike' : TYPE_NAMES[object.type].toLowerCase());
+  for (const trigger of layer.triggers) for (const cell of trigger.cells) count('trigger cell');
+  return [...counts].map(([name, total]) => `${total} ${name}${total === 1 ? '' : 's'}`).join(' · ') || 'Empty sheet';
+}
+
 export function emptyLevel(width = 32, height = 18, name = 'Untitled page', version = VERSION) {
   return { version, rules: version === STUDIO_VERSION ? STUDIO_RULES : RULES, name, width, height, layers: [
     { id: 1, name: 'Graphite', objects: [], triggers: [] },

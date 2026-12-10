@@ -19,7 +19,11 @@ Open [the local game](http://127.0.0.1:4173). The initial page is an example wit
 4. Set movement speed and repeatability, finish the trigger, then **Play test**. The editor is unchanged by gameplay.
 5. Return to editing or export a compressed `.moe` file. Open it to restore the layer order, groups, movement settings and exact destinations. Drafts also save locally on the device.
 
+The **Layer view** controls are available in both editors. **Stack** shows the usual order, **Light table** overlays tinted transparent sheets, and **Solo** isolates the selected layer. Each layer lists its contents and shows a thumbnail. Viewing modes do not change the level or its export.
+
 **Controls:** A/D or left/right, Space/W/up to jump, R to retry, Escape to return to editing. Touch and gamepad movement/jump are also supported.
+
+In playtest, a death leaves a brief splat on the discarded sheet, then the next attempt starts on clean paper. Finishing the page replays the attempts together as translucent ghosts, revealing each splat at the end of its run. Use **Watch all runs** to replay or **Show final splats** to see the finished stack. Attempts stay in the current playtest session, not in the level file.
 
 ## Motion Studio
 

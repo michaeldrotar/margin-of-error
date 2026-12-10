@@ -1,7 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { decodeLevel } from '../src/format.js';
-import { TYPES, objects, triggers } from '../src/level.js';
+import { createHash } from 'node:crypto';
+import { decodeLevel, encodeLevel } from '../src/format.js';
+import { TYPES, objects, triggers, emptyLevel, paintObject, paintTrigger, addLayer, nextId } from '../src/level.js';
 
 async function cell(page, x, y) {
   const box = await page.locator('#page').boundingBox();
@@ -105,5 +106,89 @@ test('motion studio edits a sequence, preserves classic drafts, and plays an obj
   await expect(page.locator('#motion-events')).toContainText('T2 object activated', { timeout: 5000 });
   await page.keyboard.up('ArrowRight');
   await expect(page.locator('#motion-events')).toContainText('T2 move 2');
+  expect(errors).toEqual([]);
+});
+
+test('layer thumbnails, light table and solo are available in both editors', async ({ page }) => {
+  for (const studio of [false, true]) {
+    await page.goto(studio ? '/?studio=1' : '/');
+    if (studio) await page.getByRole('button', { name: 'Layers', exact: true }).click();
+    const hazard = layer(page, studio ? 'Hidden ink teeth' : 'Hidden spikes');
+    await expect(hazard).toContainText('3 spikes');
+    await expect(hazard.locator('.layer-thumbnail')).toBeVisible();
+    await page.getByRole('button', { name: 'Light table' }).click();
+    await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'light');
+    await hazard.click();
+    await page.getByRole('button', { name: 'Solo', exact: true }).click();
+    await expect(page.locator('#layer-view-note')).toContainText(studio ? 'Hidden ink teeth' : 'Hidden spikes');
+    // The spike is visible, while the neighboring floor on another layer is absent.
+    await expect.poll(async () => page.locator('#page').evaluate((c, x) => {
+      const ctx = c.getContext('2d'), px = tile => ctx.getImageData(Math.floor(tile * c.width / 32), Math.floor(14.65 * c.height / 18), 1, 1).data[0];
+      return px(x - 1) - px(x);
+    }, studio ? 19.5 : 21.5)).toBeGreaterThan(100);
+    await page.getByRole('button', { name: 'Stack', exact: true }).click();
+    await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'stack');
+  }
+});
+
+test('a failed sheet tears away cleanly and its ink and traps return in the completion replay', async ({ page }) => {
+  const errors = []; page.on('pageerror', e => errors.push(e.message));
+  const puzzle = emptyLevel(32, 18, 'Fresh sheet'), [terrain, triggersLayer] = puzzle.layers, group = nextId(puzzle);
+  for (let x = 0; x < 32; x++) paintObject(puzzle, terrain.id, TYPES.BLOCK, x, 14, group);
+  paintObject(puzzle, terrain.id, TYPES.SPAWN, 4, 13);
+  paintObject(puzzle, terrain.id, TYPES.SPIKE_UP, 1, 13);
+  paintObject(puzzle, terrain.id, TYPES.EXIT, 8, 13);
+  const hazards = addLayer(puzzle, 'Hidden spikes');
+  puzzle.layers.unshift(puzzle.layers.pop());
+  const floor = terrain.objects.find(o => o.x === 12 && o.y === 14);
+  const spikes = paintObject(puzzle, hazards.id, TYPES.SPIKE_UP, 10, 14);
+  const trap = paintTrigger(puzzle, triggersLayer.id, 3, 13);
+  trap.speed = 20;
+  trap.targets = [{ id: floor.id, x: 12, y: 16 }, { id: spikes.id, x: 10, y: 13 }];
+  await page.goto('/');
+  await page.locator('#file').setInputFiles({ name: 'fresh-sheet.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(puzzle)) });
+  await expect(page.locator('#title')).toHaveValue('Fresh sheet');
+  await page.evaluate(() => document.fonts.ready);
+  await page.getByRole('button', { name: 'Play test' }).click();
+  const canvas = page.locator('#page');
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  const stainArea = async () => {
+    const pixels = await canvas.evaluate(c => {
+      const cell = c.width / 32;
+      const ctx = c.getContext('2d');
+      return Array.from(ctx.getImageData(1.5 * cell, 12.7 * cell, 1.25 * cell, 1.25 * cell).data);
+    });
+    return createHash('sha256').update(Buffer.from(pixels)).digest('hex');
+  };
+  const trapPixels = () => canvas.evaluate(c => {
+    const ctx = c.getContext('2d');
+    return [[12.5, 16.5], [10.5, 13.65]].map(([x, y]) => (
+      ctx.getImageData(Math.floor(x * c.width / 32), Math.floor(y * c.height / 18), 1, 1).data[1]
+    ));
+  });
+  const clean = await stainArea();
+  const cleanPixels = await trapPixels();
+  await page.locator('#discarded-page').evaluate(c => c.addEventListener('animationstart', () => { c.dataset.tearObserved = 'true'; }, { once: true }));
+  await page.keyboard.down('ArrowLeft');
+  await expect(page.locator('#deaths')).toHaveText('1');
+  await page.keyboard.up('ArrowLeft');
+  await expect(page.locator('#discarded-page')).toHaveAttribute('data-tear-observed', 'true');
+  await expect(page.locator('#message')).toContainText('Fresh page');
+  await expect(page.locator('#discarded-page')).toBeHidden();
+  await expect(page.locator('#replay-panel')).toBeHidden();
+  await expect.poll(stainArea).toBe(clean);
+  await expect.poll(trapPixels).toEqual(cleanPixels);
+  await page.keyboard.down('ArrowRight');
+  await expect(page.locator('#message')).toContainText('Page complete');
+  await page.keyboard.up('ArrowRight');
+  await expect(page.locator('#replay-panel')).toBeVisible();
+  await page.getByRole('button', { name: 'Watch all runs' }).click();
+  await expect(page.locator('#replay-status')).toContainText('Playing 2 runs together');
+  await page.getByRole('button', { name: 'Show final splats' }).click();
+  await expect(page.locator('#replay-status')).toContainText('2 runs layered together · 1 ink splat revealed');
+  await expect.poll(async () => Math.min(...(await trapPixels()).map((value, index) => cleanPixels[index] - value))).toBeGreaterThan(32);
+  await page.getByRole('button', { name: 'Retry' }).click();
+  await expect(page.locator('#replay-panel')).toBeHidden();
+  await expect(page.locator('#deaths')).toHaveText('0');
   expect(errors).toEqual([]);
 });

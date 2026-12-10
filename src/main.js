@@ -5,14 +5,17 @@ import {
   layerById, triggers, objectAt, triggerAt, objectKey, triggerKey, inside,
   isMovable, paintObject, paintTrigger, removeSelection, moveSelection, selectedObjects,
   findTrigger, destination, moveDestinations, playabilityIssues, triggerConflicts,
-  movements, addClip, moveClip, removeClip, motionBaseline, upgradeToStudio,
+  movements, addClip, moveClip, removeClip, motionBaseline, upgradeToStudio, layerSummary,
 } from './level.js';
 import { validateLevel, stringifyLevel, parseLevel, encodeLevel, decodeLevel } from './format.js';
 import { startGame, stepGame, STEP } from './engine.js';
-import { CELL, drawPage } from './draw.js';
+import { CELL, drawPage, drawLayerThumbnail, sheetTint } from './draw.js';
+import { beginAttempt, recordAttempt, finishAttempt, replayDuration, replayFrame } from './replay.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
+const discarded = $('discarded-page'), reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const SPLASH_TIME = .17, TEAR_TIME = .28;
 const studio = new URLSearchParams(location.search).get('studio') === '1';
 const edition = studio ? STUDIO_VERSION : VERSION;
 const DRAFT = `margin-of-error:page:v${edition}`;
@@ -20,8 +23,9 @@ const exampleLevel = studio ? sampleStudioLevel : sampleLevel;
 const sourceLabels = ['Player enters', 'Moving object enters', 'Either enters'];
 const keys = new Set(), undo = [], redo = [];
 let level = loadDraft(), activeLayer = level.layers.find(l => l.name === 'Graphite')?.id ?? level.layers[0].id;
-let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), hidden = new Set();
-let configId = null, clipId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, stains = [], retryTime = 0, dirty = true;
+let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), hidden = new Set(), layerView = 'stack';
+let configId = null, clipId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, dirty = true;
+let attempt = null, attempts = [], tear = null, recap = null;
 let motionLog = [];
 let sidePanel = 'animations';
 let message = 'Draw a group, select it, or play-test the example.', fileBusy = false;
@@ -49,6 +53,9 @@ function resetSelection() { selection.clear(); configId = null; clipId = null; m
 function validLayer() {
   if (!layerById(level, activeLayer)) activeLayer = level.layers[0].id;
   hidden = new Set([...hidden].filter(id => layerById(level, id)));
+}
+function hiddenInView() {
+  return layerView === 'solo' ? new Set([...hidden, ...level.layers.filter(l => l.id !== activeLayer).map(l => l.id)]) : hidden;
 }
 function resizeCanvas() {
   const dpr = Math.min(2, window.devicePixelRatio || 1), w = level.width * CELL * dpr, h = level.height * CELL * dpr;
@@ -91,8 +98,8 @@ for (const [value, label, glyph, name] of palette) {
 }
 
 function refreshLayers() {
-  const list = $('layer-list'); list.replaceChildren();
-  for (const layer of [...level.layers].reverse()) {
+  const list = $('layer-list'), scroll = list.scrollTop; list.replaceChildren();
+  for (const [index, layer] of [...level.layers.entries()].reverse()) {
     const row = document.createElement('div'); row.className = `layer-row${layer.id === activeLayer ? ' active' : ''}${hidden.has(layer.id) ? ' dim' : ''}`;
     const eye = document.createElement('button'); eye.type = 'button'; eye.className = 'visible'; eye.textContent = hidden.has(layer.id) ? '◌' : '◉';
     eye.title = hidden.has(layer.id) ? `Show ${layer.name}` : `Hide ${layer.name}`; eye.setAttribute('aria-label', eye.title);
@@ -103,11 +110,15 @@ function refreshLayers() {
       message = hidden.has(layer.id) ? 'Layer hidden in the editor only.' : 'Layer shown.'; refresh();
     });
     const select = document.createElement('button'); select.type = 'button'; select.className = 'layer-select'; select.setAttribute('aria-pressed', String(layer.id === activeLayer));
+    const preview = document.createElement('canvas'); preview.width = 120; preview.height = 68; preview.className = 'layer-thumbnail'; preview.setAttribute('aria-hidden', 'true'); preview.style.borderColor = sheetTint(index);
+    drawLayerThumbnail(preview, level, layer, index);
+    const copy = document.createElement('span'); copy.className = 'layer-copy';
     const name = document.createElement('span'); name.className = 'name'; name.textContent = layer.name;
-    const count = document.createElement('span'); count.className = 'count'; count.textContent = String(layer.objects.length + layer.triggers.reduce((n, t) => n + t.cells.length, 0));
-    select.append(name, count); select.addEventListener('click', () => { activeLayer = layer.id; message = `Active layer: ${layer.name}.`; refresh(); });
+    const contents = document.createElement('span'); contents.className = 'layer-contents'; contents.textContent = layerSummary(layer); select.title = `${layer.name}: ${contents.textContent}`;
+    copy.append(name, contents); select.append(preview, copy); select.addEventListener('click', () => { activeLayer = layer.id; message = `Active layer: ${layer.name}.`; refresh(); });
     row.append(eye, select); list.append(row);
   }
+  list.scrollTop = scroll;
   const index = level.layers.findIndex(l => l.id === activeLayer);
   $('layer-name').value = level.layers[index].name;
   $('layer-up').disabled = index === level.layers.length - 1;
@@ -228,6 +239,11 @@ function refreshInspector() {
 }
 function refresh() {
   validLayer(); resizeCanvas();
+  const layer = layerById(level, activeLayer);
+  if (layerView === 'solo') {
+    const onSheet = new Set([...layer.objects.map(o => objectKey(o.group)), ...layer.triggers.map(t => triggerKey(t.id))]);
+    selection = new Set([...selection].filter(key => onSheet.has(key)));
+  }
   document.body.classList.toggle('playing', mode === 'play');
   $('title').value = level.name; $('title').readOnly = mode === 'play';
   $('edit-mode').classList.toggle('active', mode !== 'play'); $('edit-mode').setAttribute('aria-pressed', String(mode !== 'play'));
@@ -236,10 +252,13 @@ function refresh() {
   const issues = playabilityIssues(level), conflicts = triggerConflicts(level);
   $('play-mode').disabled = issues.length > 0;
   $('warnings').textContent = mode === 'play' ? '' : [...issues, ...(conflicts.length ? [`${conflicts.length} conflicting target assignment${conflicts.length === 1 ? '' : 's'}. ${studio ? 'Last concurrent assignment wins.' : 'Top layer wins.'}`] : []), ...(triggers(level).some(t => movements(t).some(c => !c.targets.length)) ? [studio ? 'Some movements have no targets.' : 'Some triggers have no targets.'] : [])].join(' ');
-  $('config-banner').hidden = mode !== 'configure'; $('play-stats').hidden = mode !== 'play'; $('touch').hidden = mode !== 'play'; $('deaths').textContent = deaths;
+  $('config-banner').hidden = mode !== 'configure'; $('play-stats').hidden = mode !== 'play'; $('touch').hidden = mode !== 'play' || !!recap; $('deaths').textContent = deaths;
   $('motion-log').hidden = !studio || mode !== 'play'; $('animation-pane').hidden = !studio || sidePanel !== 'animations';
+  $('layer-view').hidden = mode === 'play'; $('paper-wrap').dataset.view = mode === 'play' ? (recap ? 'light' : 'stack') : layerView;
+  for (const button of document.querySelectorAll('[data-layer-view]')) button.setAttribute('aria-pressed', String(button.dataset.layerView === layerView));
+  $('layer-view-note').textContent = layerView === 'light' ? 'See through overlapping sheets.' : layerView === 'solo' ? (hidden.has(layer.id) ? `${layer.name} is hidden.` : `Only ${layer.name}.`) : 'Normal layer order.';
   $('layer-section').hidden = studio && sidePanel !== 'layers'; $('studio-tabs').hidden = !studio;
-  $('active-layer-label').hidden = !studio || mode === 'play'; $('active-layer-label').textContent = `Layer: ${layerById(level, activeLayer).name}`;
+  $('active-layer-label').hidden = !studio || mode === 'play'; $('active-layer-label').textContent = `Layer: ${layer.name}`;
   for (const button of document.querySelectorAll('[data-side-panel]')) button.setAttribute('aria-pressed', String(button.dataset.sidePanel === sidePanel));
   $('coords').textContent = `${level.width} × ${level.height}`;
   $('message').textContent = message; $('format-badge').textContent = `MOE / v${level.version} · rules ${level.rules}`;
@@ -249,6 +268,7 @@ function refresh() {
   for (const [type, button] of paletteButtons) { button.disabled = mode === 'configure'; button.classList.toggle('active', mode === 'edit' && tool === 'paint' && brush === type); }
   for (const id of ['new', 'example', 'import', 'export']) $(id).disabled = fileBusy || mode === 'configure';
   if (mode !== 'play') { refreshLayers(); refreshAnimationPane(); refreshInspector(); }
+  refreshRecap();
   invalidate();
 }
 
@@ -268,6 +288,7 @@ function deleteSelection() {
 function setTool(next) { if (mode !== 'edit') return; tool = next; if (next !== 'select') selection.clear(); refresh(); }
 for (const b of document.querySelectorAll('[data-tool]')) b.addEventListener('click', () => setTool(b.dataset.tool));
 for (const b of document.querySelectorAll('[data-side-panel]')) b.addEventListener('click', () => { sidePanel = b.dataset.sidePanel; refresh(); });
+for (const b of document.querySelectorAll('[data-layer-view]')) b.addEventListener('click', () => { layerView = b.dataset.layerView; refresh(); });
 
 function cellFromPointer(event) {
   const r = canvas.getBoundingClientRect(); return { x: Math.floor((event.clientX - r.left) / r.width * level.width), y: Math.floor((event.clientY - r.top) / r.height * level.height) };
@@ -294,7 +315,8 @@ function paintCell(x, y) {
   invalidate();
 }
 function pick(x, y) {
-  const layers = [...level.layers].reverse().filter(l => !hidden.has(l.id));
+  const excluded = hiddenInView();
+  const layers = [...level.layers].reverse().filter(l => !excluded.has(l.id));
   const active = layers.find(l => l.id === activeLayer);
   const order = active ? [active, ...layers.filter(l => l !== active)] : layers;
   for (const layer of order) {
@@ -401,14 +423,16 @@ function enterPlay() {
   if (mode === 'play') return;
   try { validateLevel(level); game = startGame(level); }
   catch (error) { setMessage(error.message); return; }
-  mode = 'play'; configId = null; gesture = null; drag = null; hover = null; stains = []; deaths = 0; retryTime = 0; keys.clear();
+  mode = 'play'; configId = null; gesture = null; drag = null; hover = null; deaths = 0; keys.clear();
+  attempts = []; attempt = beginAttempt(game); recap = null; tear = null; discarded.hidden = true;
   resetMotionLog();
   message = 'Reach the door. ← → / A D · Space / ↑ / W jump · R retry.'; refresh(); $('play-mode').blur();
 }
 function exitPlay() {
   if (mode === 'configure') { finishConfigure(); return; }
   if (mode !== 'play') return;
-  mode = 'edit'; game = null; keys.clear(); selection.clear(); message = 'Back to the page. Your authored objects are unchanged.'; refresh(); $('edit-mode').blur();
+  mode = 'edit'; game = null; attempt = null; attempts = []; recap = null; tear = null; discarded.hidden = true;
+  keys.clear(); selection.clear(); message = 'Back to the page. Your authored objects are unchanged.'; refresh(); $('edit-mode').blur();
 }
 function resetMotionLog() { motionLog = []; $('motion-events').textContent = 'Move into a trigger to see the chain.'; }
 function logMotionEvents(events) {
@@ -424,7 +448,44 @@ function logMotionEvents(events) {
   motionLog = motionLog.slice(-8);
   if (motionLog.length) $('motion-events').textContent = motionLog.join('  →  ');
 }
-function retry() { if (mode !== 'play') return; game = startGame(level); retryTime = 0; resetMotionLog(); setMessage('Try again.'); invalidate(); }
+function endAttempt(outcome) {
+  const run = finishAttempt(attempt, game, outcome, attempts.length);
+  attempts.push(run); attempt = null; return run;
+}
+function freshPage() {
+  game = startGame(level); attempt = beginAttempt(game); accumulator = 0;
+  resetMotionLog();
+}
+function retry() {
+  if (mode !== 'play') return;
+  if (recap) { recap = null; attempts = []; deaths = 0; }
+  else if (attempt?.ticks) endAttempt('aborted');
+  tear = null; discarded.hidden = true; freshPage();
+  message = 'Try again.'; refresh();
+}
+function refreshRecap() {
+  $('replay-panel').hidden = mode !== 'play' || !recap;
+  if (!recap) return;
+  const runs = `${attempts.length} run${attempts.length === 1 ? '' : 's'}`;
+  const splats = `${deaths} ink splat${deaths === 1 ? '' : 's'}`;
+  $('replay-status').textContent = recap.active ? `Playing ${runs} together on transparent sheets.` : `${runs} layered together · ${splats} revealed.`;
+  $('skip-replay').hidden = !recap.active;
+}
+function startRecap() {
+  endAttempt('won');
+  const duration = replayDuration(attempts), animate = !reducedMotion.matches && duration > 0;
+  recap = { time: animate ? 0 : duration, duration, active: animate };
+  message = 'Page complete! All runs are on the light table.'; refresh();
+}
+function showFinalSplats() {
+  if (!recap) return;
+  recap.time = recap.duration; recap.active = false; refreshRecap(); invalidate();
+}
+$('watch-replay').addEventListener('click', () => {
+  if (!recap) return;
+  recap.time = 0; recap.active = recap.duration > 0; refreshRecap(); invalidate();
+});
+$('skip-replay').addEventListener('click', showFinalSplats);
 $('play-mode').addEventListener('click', enterPlay); $('edit-mode').addEventListener('click', exitPlay); $('retry').addEventListener('click', () => { retry(); $('retry').blur(); });
 const bindings = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump' };
 window.addEventListener('keydown', event => {
@@ -453,24 +514,52 @@ function input() {
   return result;
 }
 let last = performance.now(), accumulator = 0;
+function animateTear(elapsed) {
+  tear.time += elapsed;
+  if (tear.phase === 'splash') {
+    drawPage(ctx, level, { mode, game, deathStain: tear.stain });
+    if (tear.time < SPLASH_TIME) return;
+    if (reducedMotion.matches) { tear = null; freshPage(); setMessage('Fresh page. Try again.'); }
+    else {
+      discarded.width = canvas.width; discarded.height = canvas.height;
+      discarded.getContext('2d').drawImage(canvas, 0, 0); discarded.hidden = false;
+      tear = { phase: 'paper', time: 0 }; freshPage();
+    }
+  } else if (tear.time >= TEAR_TIME) { discarded.hidden = true; tear = null; setMessage('Fresh page. Try again.'); }
+  drawPage(ctx, level, { mode, game });
+}
 function frame(now) {
   const elapsed = Math.min(.08, Math.max(0, (now - last) / 1000)); last = now;
   if (mode === 'play' && game) {
-    if (game.status === 'playing') {
+    if (recap) {
+      if (recap.active || dirty) {
+        if (recap.active) {
+          recap.time += elapsed * Math.max(1, recap.duration / 12);
+          if (recap.time >= recap.duration) showFinalSplats();
+        }
+        drawPage(ctx, level, { mode, game, recap: replayFrame(attempts, recap.time) });
+        dirty = false;
+      }
+    } else if (tear) animateTear(elapsed);
+    else if (game.status === 'playing') {
       accumulator += elapsed; const current = input();
       const events = [];
-      while (accumulator >= STEP && game.status === 'playing') { stepGame(game, current); if (studio) events.push(...game.events); accumulator -= STEP; }
+      while (accumulator >= STEP && game.status === 'playing') {
+        stepGame(game, current);
+        recordAttempt(attempt, game);
+        if (studio) events.push(...game.events);
+        accumulator -= STEP;
+      }
       if (events.length) logMotionEvents(events);
       if (game.status === 'dead') {
-        deaths++; retryTime = .47; $('deaths').textContent = deaths; setMessage(`${game.reason} Try again.`);
-        if (game.player.y < level.height) stains.push({ x: game.player.x + game.player.w / 2, y: game.player.y + game.player.h / 2, seed: deaths + 19 });
-        if (stains.length > 50) stains.shift();
-      } else if (game.status === 'won') { setMessage('Page complete! Retry or go back to editing.'); }
-    } else if (game.status === 'dead' && (retryTime -= elapsed) <= 0) { accumulator = 0; retry(); }
-    drawPage(ctx, level, { mode, game, stains });
+        deaths++; tear = { phase: 'splash', time: 0, stain: endAttempt('dead').stain };
+        $('deaths').textContent = deaths; setMessage(game.reason);
+      } else if (game.status === 'won') startRecap();
+      drawPage(ctx, level, { mode, game, deathStain: tear?.stain, recap: recap && replayFrame(attempts, recap.time) });
+    }
   } else {
     accumulator = 0;
-    if (dirty) { drawPage(ctx, level, { mode, hidden, selected: selection, trigger: currentTrigger(), movement: activeMovement(currentTrigger()), baseline: currentBaseline(), drag, hover }); dirty = false; }
+    if (dirty) { drawPage(ctx, level, { mode, hidden: hiddenInView(), activeLayer, layerView, selected: selection, trigger: currentTrigger(), movement: activeMovement(currentTrigger()), baseline: currentBaseline(), drag, hover }); dirty = false; }
   }
   requestAnimationFrame(frame);
 }
