@@ -4,7 +4,8 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="inkmark" aria-hidden="true"><i></i><i></i></span><div><h1>Margin of Error<span>.</span></h1><p id="edition">THE NOTEBOOK / FOUNDATION BUILD</p></div></div>
-    <div class="file-actions"><a id="studio-switch" class="switch" href="?studio=1">Motion Studio ↗</a><button id="new">New page</button><button id="example">Example</button><button id="import">Open file</button><button id="export" class="outline">Export .moe</button><input id="file" type="file" accept=".moe,.json,application/octet-stream,application/json" hidden></div>
+    <div class="file-actions"><a id="game-link" class="switch" href="?play=1">Play game</a><a id="studio-switch" class="switch" href="?studio=1">Motion Studio ↗</a><button id="new">New page</button><button id="example">Example</button><button id="import">Open file</button><button id="export" class="outline">Export .moe</button><input id="file" type="file" accept=".moe,.json,application/octet-stream,application/json" hidden></div>
+    <a id="editor-link" class="switch" href="./" hidden>Level editor</a>
   </header>
   <main class="workbench">
     <aside id="tools" class="panel tools" aria-label="Editor tools">
@@ -22,10 +23,19 @@
       <div class="page-toolbar"><div class="page-title"><span class="tiny">PAGE TITLE</span><input id="title" aria-label="Page title" maxlength="100" autocomplete="off"></div><div class="mode-group"><button id="edit-mode" class="mode">✎ Edit</button><button id="play-mode" class="mode play-cta">▶ Play test</button></div></div>
       <div id="layer-view" class="layer-view" aria-label="Layer viewing mode"><span class="tiny">LAYER VIEW</span><div class="view-buttons"><button data-layer-view="stack">Stack</button><button data-layer-view="light">Light table</button><button data-layer-view="solo">Solo</button></div><span id="layer-view-note" class="small"></span></div>
       <div id="config-banner" class="config-banner" hidden><div><strong>Draw the destination.</strong><span> Select objects or groups, then drag them where they should go.</span></div><button id="finish-config">✓ Done</button></div>
-      <div id="paper-wrap" class="paper-wrap"><canvas id="page" aria-label="Level canvas. Draw or select grid cells in editor; use arrows and space when playing."></canvas><canvas id="discarded-page" class="discarded-page" aria-hidden="true" hidden></canvas></div>
-      <div class="page-footer"><div id="message" role="status" aria-live="polite">Ready.</div><div id="play-stats" hidden>Ink blots: <b id="deaths">0</b> <button id="retry">↻ Retry</button></div><div id="active-layer-label" class="small" hidden></div><div id="coords" class="small">32 × 18</div></div>
+      <div id="paper-wrap" class="paper-wrap" role="group" aria-label="Game screen">
+        <div class="paper-sheet">
+          <canvas id="page" aria-label="Level canvas. Draw or select grid cells in editor; use arrows and space when playing."></canvas><canvas id="discarded-page" class="discarded-page" aria-hidden="true" hidden></canvas>
+          <section id="ending-actions" class="ending-actions" aria-label="Attempt replay" hidden>
+            <p id="replay-status" class="sr-only" role="status"></p>
+            <button id="skip-replay" type="button" aria-label="Skip to final sheet" aria-keyshortcuts="Space Enter"></button>
+            <button id="watch-replay" type="button" aria-label="Replay ending"></button>
+            <button id="retry-level" type="button" aria-label="Try again" aria-keyshortcuts="R"></button>
+          </section>
+        </div>
+      </div>
+      <div id="page-footer" class="page-footer"><div id="message" role="status" aria-live="polite">Ready.</div><div id="play-stats" hidden>Ink blots: <b id="deaths">0</b> <button id="retry">↻ Retry</button></div><div id="active-layer-label" class="small" hidden></div><div id="coords" class="small">32 × 18</div></div>
       <section id="motion-log" class="motion-log" hidden><span class="tiny">LIVE MOTION EVENTS</span><div id="motion-events">Move into a trigger to see the chain.</div></section>
-      <section id="replay-panel" class="replay-panel" aria-label="Attempt replay" hidden><div><span class="tiny">LIGHT TABLE / COMPLETED PAGE</span><p id="replay-status"></p></div><div class="replay-actions"><button id="watch-replay">↻ Watch all runs</button><button id="skip-replay">Show final splats</button></div></section>
       <div class="touch-controls" id="touch" hidden><div><button data-input="left" aria-label="Move left">←</button><button data-input="right" aria-label="Move right">→</button></div><button data-input="jump" aria-label="Jump">↑ Jump</button></div>
       <p class="canvas-help" id="warnings"></p>
       <div class="page-caption"><span>Not every mark is what it seems.</span><span id="format-badge">MOE / v1</span></div>

@@ -1,5 +1,6 @@
 import { TYPES, SOURCES, STUDIO_VERSION, isSpike, objectKey, triggerKey, destination, triggers } from './level.js';
-import { spikeVertices } from './engine.js';
+import { overlaps, spikeVertices } from './engine.js';
+import { drawHandwriting, layoutHandwriting } from './handwriting.js';
 
 export const CELL = 30;
 const PAPER = '#f7f0db', GRAPHITE = '#514c51', INK = '#1e1923', RED = '#b6524c', BLUE = '#365f8d';
@@ -223,13 +224,182 @@ function drawReplayLayer(ctx, objects, pattern, recap) {
   });
 }
 
+function drawReaction(ctx, { cause, x, y, writing, inkTime, index }, width, height, occupied) {
+  const scale = cause ? 1.6 : 1.45;
+  const wordWidth = writing.width * scale;
+  const anchor = x * CELL;
+  const sides = [anchor + 17, anchor - wordWidth - 17];
+  if (anchor + wordWidth + 32 >= width) sides.reverse();
+  const candidates = [0, -48, 48, -96, 96].flatMap(offset => sides.map(beside => {
+    const left = Math.max(14, Math.min(width - wordWidth - 14, beside));
+    const baseline = Math.max(42, Math.min(height - 19, y * CELL - 19 + offset));
+    const box = { x: left - 4, y: baseline - 40, w: wordWidth + 8, h: 54 };
+    return { left, baseline, box };
+  }));
+  const { left, baseline, box } = candidates.find(option => !occupied.some(other => overlaps(other, option.box))) ?? candidates[0];
+  occupied.push(box);
+  ctx.save();
+  ctx.translate(left, baseline);
+  ctx.rotate(index % 2 ? .06 : -.09);
+  ctx.scale(scale, scale);
+  drawHandwriting(ctx, writing, inkTime, sheetTint(index), PAPER);
+  ctx.restore();
+}
+
+const ENDING_WORDS = {
+  'watch-replay': layoutHandwriting('Replay'),
+  'skip-replay': layoutHandwriting('Skip'),
+  'retry-level': layoutHandwriting('Try again'),
+};
+
+export function endingLayout(level, displayWidth) {
+  const width = level.width * CELL, height = level.height * CELL;
+  const unit = Math.min(width / 820, height / 154);
+  const touchHeight = Math.min(height * .42, 44 * width / Math.max(1, displayWidth));
+  const primary = { x: width - 221 * unit, y: 14 * unit, w: 194 * unit, h: Math.max(56 * unit, touchHeight) };
+  const secondary = { ...primary, y: primary.y + primary.h + 3 * unit, h: Math.max(47 * unit, touchHeight) };
+  const stamp = { x: width * .46 - 121 * unit, y: 17 * unit, w: 242 * unit, h: 74 * unit };
+  return {
+    width, height, unit, stamp,
+    staple: { x: 17 * unit, y: 17 * unit, w: 66 * unit, h: 32 * unit },
+    actions: { 'watch-replay': primary, 'skip-replay': primary, 'retry-level': secondary },
+  };
+}
+
+function firstTryStars(ctx, ink, progress) {
+  for (const x of [-91, 91]) {
+    const star = Array.from({ length: 11 }, (_, i) => {
+      const angle = i * Math.PI / 5 - Math.PI / 2;
+      const radius = i % 2 ? 3.5 : 8;
+      return [x + Math.cos(angle) * radius, -13 + Math.sin(angle) * radius];
+    });
+    pencilLine(ctx, star, ink, 1.85, x + 100);
+  }
+  const burst = Math.min(1, (progress - .42) / .43);
+  if (burst < 1) {
+    ctx.save();
+    ctx.globalAlpha *= 1 - burst;
+    for (const side of [-1, 1]) for (const y of [-20, 1, 22]) {
+      const x = side * (126 + 13 * burst);
+      pencilLine(ctx, [[x, y], [x + side * 10, y * 1.3]], ink, 2.4, y + 26);
+    }
+    ctx.restore();
+  }
+}
+
+function stampPage(ctx, box, unit, progress, tries) {
+  const firstTry = tries === 1, ink = firstTry ? '#98651e' : '#a6453e';
+  ctx.save();
+  ctx.translate(box.x + box.w / 2, box.y + box.h / 2);
+  ctx.scale(unit, unit);
+  ctx.rotate(-.105);
+  if (progress >= .42) {
+    const impact = Math.max(0, 1 - (progress - .42) / .22);
+    ctx.save();
+    ctx.scale(1 + .06 * impact, 1 - .1 * impact);
+    ctx.globalAlpha = .89;
+    pencilLine(ctx, [[-120,-30],[-42,-31],[49,-30],[120,-31],[119,29],[30,30],[-63,29],[-120,30],[-120,-30]], ink, 3.7, 21);
+    pencilLine(ctx, [[-114,-25],[114,-25],[113,24],[-113,24],[-114,-25]], `${ink}83`, 1.15, 87);
+    ctx.font = 'bold 25px ui-monospace, monospace';
+    ctx.textAlign = 'center'; ctx.fillStyle = ink; ctx.fillText(firstTry ? 'FIRST TRY!' : 'PAGE COMPLETE', 0, -4);
+    pencilLine(ctx, [[-105,2],[105,2]], `${ink}8a`, 1.15, 24);
+    ctx.font = 'bold 15px ui-monospace, monospace';
+    ctx.fillText(firstTry ? 'PAGE COMPLETE' : `${tries} TRIES`, 0, 19);
+    if (firstTry) firstTryStars(ctx, ink, progress);
+    const wear = random(624);
+    ctx.fillStyle = '#f7f0db70';
+    for (let i = 0; i < 150; i++) ctx.fillRect(wear() * 241 - 120, wear() * 62 - 31, .5 + wear() * 3, .7);
+    ctx.fillStyle = `${ink}58`;
+    for (let i = 0; i < 8; i++) {
+      const x = i % 2 ? -122 - wear() * 11 : 122 + wear() * 13;
+      ctx.fillRect(x, wear() * 56 - 28, 1 + wear() * 2, 1 + wear() * 1.6);
+    }
+    ctx.restore();
+  }
+  if (progress < .93) {
+    const lift = Math.max(0, (progress - .5) / .43);
+    const distance = 1 - Math.min(1, progress / .42) ** 2 + lift ** 2;
+    ctx.fillStyle = `rgba(53,34,34,${.22 * (1 - lift)})`;
+    ctx.beginPath(); ctx.ellipse(5 + distance * 26, 7 + distance * 21, 126, 31 + distance * 12, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.translate(-24 * distance, -49 * distance);
+    ctx.scale(1 + .22 * distance, 1 + .22 * distance);
+    ctx.globalAlpha = Math.min(1, .3 + 5 * progress) * (1 - lift ** 2);
+    ctx.fillStyle = '#563b39'; ctx.beginPath(); ctx.roundRect(-125, -18, 250, 53, 5); ctx.fill();
+    ctx.fillStyle = '#a47b60'; ctx.beginPath(); ctx.roundRect(-124, -24, 248, 49, 5); ctx.fill();
+    pencilLine(ctx, [[-119,18],[-39,17],[23,19],[113,17]], '#c39973', 1.8, 44);
+    ctx.fillStyle = '#503d38'; ctx.beginPath(); ctx.ellipse(0, -.5, 30, 17, 0, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = '#765949'; ctx.beginPath(); ctx.ellipse(-3, -5, 26, 14, 0, 0, 2 * Math.PI); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function staplePages(ctx, box, unit, progress) {
+  if (progress === 0) return;
+  ctx.save();
+  ctx.translate(box.x + box.w * .4, box.y + box.h / 2);
+  ctx.rotate(-.44);
+  ctx.scale(unit, unit);
+  if (progress >= .51) {
+    pencilLine(ctx, [[-14,2],[-12,0],[11,0],[14,2]], '#565557', 4.8, 672);
+    pencilLine(ctx, [[-12,-.5],[0,-1.3],[12,-.8]], '#e3e5dd', 2, 672);
+  }
+  if (progress < 1) {
+    const leave = Math.max(0, (progress - .55) / .45);
+    const distance = (1 - Math.min(1, progress / .5)) ** 2 + leave ** 2;
+    ctx.translate(-58 * distance, -29 * distance);
+    ctx.rotate(-.12 * distance);
+    ctx.globalAlpha = Math.min(1, progress * 9) * (1 - leave ** 2);
+    ctx.fillStyle = '#363840'; ctx.beginPath(); ctx.roundRect(-38, -5, 79, 14, [4, 8, 4, 4]); ctx.fill();
+    ctx.translate(0, -9 * distance);
+    ctx.fillStyle = '#43515b'; ctx.beginPath(); ctx.roundRect(-37, -17, 76, 15, [4, 9, 5, 3]); ctx.fill();
+    pencilLine(ctx, [[-29,-14],[4,-15],[28,-14]], '#829197', 1.6, 86);
+  }
+  ctx.restore();
+}
+
+function drawEndingAction(ctx, id, box, unit, progress, circle) {
+  const writing = ENDING_WORDS[id], primary = id === 'watch-replay';
+  const skip = id === 'skip-replay', color = skip ? '#4f4c52' : '#315778';
+  const scale = (skip ? 1.44 : 2.05) * unit;
+  ctx.save();
+  ctx.translate(box.x + box.w / 2, box.y + box.h / 2);
+  ctx.rotate(primary ? -.073 : -.043);
+  ctx.save();
+  ctx.translate(-writing.width * scale / 2, 8 * unit);
+  ctx.scale(scale, scale);
+  drawHandwriting(ctx, writing, progress * writing.duration, color, PAPER);
+  ctx.restore();
+  if (primary && progress === 1) {
+    const x = writing.width * scale / 2 + 13 * unit;
+    pencilLine(ctx, [[x,2*unit],[x+9*unit,2*unit],[x+13*unit,-3*unit],[x+11*unit,-10*unit],[x,-11*unit],[x+5*unit,-6*unit]], '#315778', 2 * unit, 55);
+  } else if (progress === 1) {
+    pencilLine(ctx, [[-writing.width * scale * .47,17*unit],[0,16*unit],[writing.width * scale * .51,17*unit]], color, 1.1 * unit, 85);
+  }
+  if (circle > 0) {
+    const rx = writing.width * scale / 2 + (primary ? 25 : 16) * unit;
+    const ry = (primary ? 24 : 19) * unit;
+    const points = Array.from({ length: 43 }, (_, i) => {
+      const t = i / 42 * circle, angle = -.77 + t * 6.65;
+      const ripple = 1 + .04 * Math.sin(angle * 4);
+      return [Math.cos(angle) * rx * ripple + (primary ? 8 : 0) * unit, Math.sin(angle) * ry * ripple - 3 * unit];
+    });
+    pencilLine(ctx, points, '#315778', 2.1 * unit, 99);
+  }
+  ctx.restore();
+}
+
 export function drawPage(ctx, level, options = {}) {
-  const { mode = 'edit', game, hidden = new Set(), selected = new Set(), activeLayer, layerView, trigger, movement = trigger, baseline, drag, hover, deathStain, recap } = options;
+  const { mode = 'edit', game, hidden = new Set(), selected = new Set(), activeLayer, layerView, trigger, movement = trigger, baseline, drag, hover, deathStain, recap, ending } = options;
   const playing = mode === 'play', configuring = mode === 'configure', light = !playing && layerView === 'light';
   const numbers = !playing && level.version === STUDIO_VERSION ? new Map(triggers(level).map((t, i) => [t.id, `T${i + 1}`])) : null;
   const w = level.width * CELL, h = level.height * CELL, scale = ctx.canvas.width / w;
   ctx.setTransform(scale, 0, 0, scale, 0, 0); ctx.save();
   ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+  if (ending) {
+    const thud = ending.stamp >= .42 ? Math.max(0, 1 - (ending.stamp - .42) / .29) : 0;
+    const snap = ending.staple >= .51 ? Math.max(0, 1 - (ending.staple - .51) / .22) : 0;
+    ctx.translate(0, ending.layout.unit * (2 * thud + snap));
+  }
   drawPaper(ctx, level.width, level.height);
   if (light || recap) { ctx.fillStyle = '#fffdf34d'; ctx.fillRect(0, 0, w, h); }
   const pattern = graphite(ctx);
@@ -261,17 +431,22 @@ export function drawPage(ctx, level, options = {}) {
   if (playing) {
     const p = game.player;
     if (recap) {
-      registrationMarks(ctx, w, h, recap.sheetCount);
       for (const stain of recap.stains) drawStain(ctx, stain, .52, sheetTint(stain.index));
       for (const ghost of recap.ghosts) {
         ctx.save(); ctx.globalAlpha = ghost.won ? 1 : .49;
         inkBlob(ctx, ghost.x, ghost.y, ghost.w, ghost.h, ghost.facing, ghost.vy, ghost.vx, true, ghost.won ? INK : sheetTint(ghost.index));
         ctx.restore();
       }
+      const { layout } = ending;
+      const occupied = [layout.stamp, layout.staple, layout.actions['watch-replay'], layout.actions['retry-level']];
+      for (const reaction of recap.reactions) drawReaction(ctx, reaction, w, h, occupied);
     } else if (deathStain) drawStain(ctx, deathStain, .94);
     else if (game.status !== 'dead') inkBlob(ctx, p.x, p.y, p.w, p.h, p.facing, p.vy, p.vx);
-    if (game.status === 'won') {
-      ctx.save(); ctx.translate(w / 2, recap ? 44 : h * .32); ctx.rotate(-.07); ctx.fillStyle = '#fbf5e8e8'; ctx.fillRect(-121, -27, 242, 53); pencilLine(ctx, [[-121,-27],[121,-27],[121,26],[-121,26],[-121,-27]], RED, 2.4, 81); lettering(ctx, 'PAGE COMPLETE!', 0, 9, 22, RED, 'center'); ctx.restore();
+    if (ending) {
+      const { layout, stamp, staple, actions, focused, circle, tries } = ending;
+      stampPage(ctx, layout.stamp, layout.unit, stamp, tries);
+      staplePages(ctx, layout.staple, layout.unit, staple);
+      for (const [id, progress] of actions) drawEndingAction(ctx, id, layout.actions[id], layout.unit, progress, focused === id ? circle : 0);
     }
   } else {
     if (!configuring) {

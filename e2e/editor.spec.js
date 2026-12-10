@@ -150,6 +150,7 @@ test('a failed sheet tears away cleanly and its ink and traps return in the comp
   await expect(page.locator('#title')).toHaveValue('Fresh sheet');
   await page.evaluate(() => document.fonts.ready);
   await page.getByRole('button', { name: 'Play test' }).click();
+  await page.mouse.move(0, 0);
   const canvas = page.locator('#page');
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
   const stainArea = async () => {
@@ -166,6 +167,15 @@ test('a failed sheet tears away cleanly and its ink and traps return in the comp
       ctx.getImageData(Math.floor(x * c.width / 32), Math.floor(y * c.height / 18), 1, 1).data[1]
     ));
   });
+  const noteInk = () => canvas.evaluate(c => {
+    const cell = c.width / 32;
+    const { data } = c.getContext('2d').getImageData(2 * cell, 11.4 * cell, 4 * cell, 1.6 * cell);
+    let pixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i] - data[i + 1] > 65 && data[i] - data[i + 2] > 55) pixels++;
+    }
+    return pixels;
+  });
   const clean = await stainArea();
   const cleanPixels = await trapPixels();
   await page.locator('#discarded-page').evaluate(c => c.addEventListener('animationstart', () => { c.dataset.tearObserved = 'true'; }, { once: true }));
@@ -175,20 +185,106 @@ test('a failed sheet tears away cleanly and its ink and traps return in the comp
   await expect(page.locator('#discarded-page')).toHaveAttribute('data-tear-observed', 'true');
   await expect(page.locator('#message')).toContainText('Fresh page');
   await expect(page.locator('#discarded-page')).toBeHidden();
-  await expect(page.locator('#replay-panel')).toBeHidden();
+  await expect(page.locator('#ending-actions')).toBeHidden();
+  const replayControls = page.getByRole('group', { name: 'Game screen' }).getByRole('region', { name: 'Attempt replay' });
+  const replayButton = replayControls.getByRole('button', { name: 'Replay ending' });
+  await expect(replayButton).toBeHidden();
   await expect.poll(stainArea).toBe(clean);
   await expect.poll(trapPixels).toEqual(cleanPixels);
   await page.keyboard.down('ArrowRight');
   await expect(page.locator('#message')).toContainText('Page complete');
   await page.keyboard.up('ArrowRight');
-  await expect(page.locator('#replay-panel')).toBeVisible();
-  await page.getByRole('button', { name: 'Watch all runs' }).click();
-  await expect(page.locator('#replay-status')).toContainText('Playing 2 runs together');
-  await page.getByRole('button', { name: 'Show final splats' }).click();
-  await expect(page.locator('#replay-status')).toContainText('2 runs layered together · 1 ink splat revealed');
+  await expect(replayControls).toBeVisible();
+  const replayStatus = page.locator('#replay-status');
+  const finalStatus = '2 runs layered together · 1 ink splat revealed.';
+  const initialInk = await noteInk();
+  await expect(replayStatus).toHaveText(finalStatus);
+  const finalInk = await noteInk();
+  expect(finalInk).toBeGreaterThan(initialInk + 15);
+  await expect(page.locator('#paper-wrap')).toHaveAttribute('data-ending', 'bound');
+  const circleInk = () => canvas.evaluate(c => {
+    const canvasBox = c.getBoundingClientRect();
+    const target = document.getElementById('watch-replay').getBoundingClientRect();
+    const scale = c.width / canvasBox.width;
+    const x = (target.left - canvasBox.left) * scale, y = (target.top - canvasBox.top) * scale;
+    const { data } = c.getContext('2d').getImageData(x, y, target.width * scale, target.height * scale);
+    let pixels = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 2] - data[i] > 40) pixels++;
+    }
+    return pixels;
+  });
+  const unmarked = await circleInk();
+  await replayButton.hover();
+  await expect.poll(circleInk).toBeGreaterThan(unmarked + 15);
+  await replayButton.press('Space');
+  await expect(replayStatus).toContainText('Playing 2 runs together');
+  await expect.poll(noteInk).toBeLessThan(finalInk);
+  await replayControls.getByRole('button', { name: 'Skip to final sheet' }).click();
+  await expect(replayStatus).toHaveText(finalStatus);
+  await expect.poll(noteInk).toBe(finalInk);
   await expect.poll(async () => Math.min(...(await trapPixels()).map((value, index) => cleanPixels[index] - value))).toBeGreaterThan(32);
-  await page.getByRole('button', { name: 'Retry' }).click();
-  await expect(page.locator('#replay-panel')).toBeHidden();
+  await replayControls.getByRole('button', { name: 'Try again' }).click();
+  await expect(replayControls).toBeHidden();
   await expect(page.locator('#deaths')).toHaveText('0');
   expect(errors).toEqual([]);
+});
+
+test('the standalone game opens the bundled page and replays inside the game screen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const now = new Date('2026-01-01T12:00:00Z');
+  await page.clock.install({ time: now });
+  await page.clock.pauseAt(now.getTime() + 1000);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await page.getByRole('link', { name: 'Play game' }).click();
+  await expect(page).toHaveURL(/\?play=1$/);
+  await expect(page.getByRole('button', { name: 'Play test' })).toBeHidden();
+  await expect(page.getByRole('link', { name: 'Level editor' })).toBeVisible();
+  const screen = page.getByRole('group', { name: 'Game screen' });
+  const replay = screen.getByRole('region', { name: 'Attempt replay' });
+  await expect(replay).toBeHidden();
+  await expect(screen.getByLabel('Level playfield')).toBeVisible();
+
+  await page.keyboard.down('ArrowRight');
+  await page.clock.runFor(910);
+  await page.keyboard.down('Space');
+  await page.clock.runFor(840);
+  await page.keyboard.up('Space');
+  await page.clock.runFor(225);
+  await page.keyboard.down('Space');
+  await page.clock.runFor(1100);
+  await page.keyboard.up('ArrowRight');
+  await page.keyboard.up('Space');
+  await expect(replay).toContainText('Page complete in one try');
+  await page.clock.runFor(430);
+  await expect(replay).toContainText('Replaying your run.');
+  await replay.getByRole('button', { name: 'Skip to final sheet' }).click();
+  await page.clock.runFor(600);
+  await expect(replay).toContainText('First try! 1 run replayed');
+  const ink = await screen.getByLabel('Level playfield').evaluate(canvas => {
+    const { width, height } = canvas;
+    const ctx = canvas.getContext('2d');
+    const count = (x, y, w, h, isInk) => {
+      const { data } = ctx.getImageData(x, y, w, h);
+      let pixels = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        if (isInk(data[i], data[i + 1], data[i + 2])) pixels++;
+      }
+      return pixels;
+    };
+    return {
+      gold: count(width * .3, 0, width * .32, height * .19, (r, g, b) => r - g > 30 && g - b > 35),
+      corner: count(width - 24, 7, 18, 19, (r, g) => r - g > 22),
+    };
+  });
+  expect(ink.gold).toBeGreaterThan(120);
+  expect(ink.corner).toBe(0);
+  const replayButton = replay.getByRole('button', { name: 'Replay ending' });
+  expect((await replayButton.boundingBox()).height).toBeGreaterThanOrEqual(43);
+  expect((await screen.boundingBox()).height).toBeLessThan((await screen.getByLabel('Level playfield').boundingBox()).height + 3);
+  await replayButton.click();
+  await expect(replay).toContainText('Replaying your run.');
+  await page.getByRole('link', { name: 'Level editor' }).click();
+  await expect(page.getByRole('textbox', { name: 'Page title' })).toHaveValue('Untitled page');
 });

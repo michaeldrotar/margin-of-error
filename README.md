@@ -9,7 +9,7 @@ npm install
 npm run dev -- --port 4173
 ```
 
-Open [the local game](http://127.0.0.1:4173). The initial page is an example with two concealed traps. The four concept prototypes remain in `prototypes/` for reference.
+Open [the standalone game](http://127.0.0.1:4173/?play=1) to play the bundled page with two concealed traps. Open [the level editor](http://127.0.0.1:4173/) to make or play-test your own page.
 
 ## Make a page
 
@@ -21,9 +21,9 @@ Open [the local game](http://127.0.0.1:4173). The initial page is an example wit
 
 The **Layer view** controls are available in both editors. **Stack** shows the usual order, **Light table** overlays tinted transparent sheets, and **Solo** isolates the selected layer. Each layer lists its contents and shows a thumbnail. Viewing modes do not change the level or its export.
 
-**Controls:** A/D or left/right, Space/W/up to jump, R to retry, Escape to return to editing. Touch and gamepad movement/jump are also supported.
+Use A/D or left/right to move, Space/W/up to jump, and R to retry. Escape returns to editing from a playtest. Touch and gamepad movement and jumping are also supported.
 
-In playtest, a death leaves a brief splat on the discarded sheet, then the next attempt starts on clean paper. Finishing the page replays the attempts together as translucent ghosts, revealing each splat at the end of its run. Use **Watch all runs** to replay or **Show final splats** to see the finished stack. Attempts stay in the current playtest session, not in the level file.
+A death leaves a brief splat on the discarded sheet, then the next attempt starts on clean paper. Finishing the page stamps it and replays the attempts as translucent ghosts with moving traps and handwritten reactions. Multiple attempts are stapled together. Select **Replay** to watch the ending, **Try again** to restart the level, or **Skip** during the replay to see the finished page. Attempts stay in the current play session.
 
 ## Motion Studio
 

@@ -3,6 +3,13 @@ import { validateLevel } from './format.js';
 
 export const STEP = 1 / 120;
 export const PLAYER = Object.freeze({ w: .72, h: .76 });
+export const DEATH_CAUSE = Object.freeze({ FALL: 'fall', EDGE: 'edge', CRUSH: 'crush', SPIKE: 'spike' });
+const DEATH_MESSAGE = {
+  [DEATH_CAUSE.FALL]: 'Fell off the page.',
+  [DEATH_CAUSE.EDGE]: 'Went off the page.',
+  [DEATH_CAUSE.CRUSH]: 'Pressed between the lines.',
+  [DEATH_CAUSE.SPIKE]: 'Point taken.',
+};
 const SPEED = 8.8, GRAVITY = 46, JUMP = 17.8, MAX_FALL = 27, EPS = 1e-6;
 const approach = (value, target, delta) => value < target ? Math.min(target, value + delta) : Math.max(target, value - delta);
 export const overlaps = (a, b) => a.x + a.w > b.x + EPS && a.x < b.x + b.w - EPS && a.y + a.h > b.y + EPS && a.y < b.y + b.h - EPS;
@@ -25,12 +32,14 @@ export function startGame(level) {
       existing.push(trigger); byCell.set(key, existing);
     }
   }
-  return { level, objects: new Map(all.map(o => [o.id, o])), player, byCell, triggerOrder, sequences: new Map(), previousCell: centerCell(player), fired: new Set(), status: 'playing', reason: '', events: [] };
+  return { level, objects: new Map(all.map(o => [o.id, o])), player, byCell, triggerOrder, sequences: new Map(), previousCell: centerCell(player), fired: new Set(), status: 'playing', reason: '', deathCause: null, events: [] };
 }
 
-function finish(state, status, reason) {
+function finish(state, status, cause = null) {
   if (state.status !== 'playing') return;
-  state.status = status; state.reason = reason; state.events.push({ type: status, reason });
+  const reason = cause ? DEATH_MESSAGE[cause] : 'Page complete!';
+  state.status = status; state.reason = reason; state.deathCause = cause;
+  state.events.push({ type: status, reason });
 }
 
 function assignMotion(state, target, speed) {
@@ -131,7 +140,7 @@ function advanceObjects(state) {
     if (best.axis === 'x') p.vx = 0;
     else { p.vy = 0; if (p.y + p.h <= b.y + EPS) p.grounded = true; }
   }
-  if (p.x < -EPS || p.x + p.w > state.level.width + EPS || solidObjects(state).some(o => overlaps(p, tileRect(o)))) finish(state, 'dead', 'Pressed between the lines.');
+  if (p.x < -EPS || p.x + p.w > state.level.width + EPS || solidObjects(state).some(o => overlaps(p, tileRect(o)))) finish(state, 'dead', DEATH_CAUSE.CRUSH);
   return entries;
 }
 
@@ -202,12 +211,12 @@ export function stepGame(state, input = {}) {
   if (key !== state.previousCell) { state.previousCell = key; entries.push({ key, source: SOURCES.PLAYER }); }
   activateEntries(state, entries);
   const p = state.player;
-  if (p.y > state.level.height + .8) { finish(state, 'dead', 'Fell off the page.'); return state; }
-  if (solidObjects(state).some(o => overlaps(p, tileRect(o)))) { finish(state, 'dead', 'Pressed between the lines.'); return state; }
+  if (p.y > state.level.height + .8) { finish(state, 'dead', DEATH_CAUSE.FALL); return state; }
+  if (solidObjects(state).some(o => overlaps(p, tileRect(o)))) { finish(state, 'dead', DEATH_CAUSE.CRUSH); return state; }
   for (const object of state.objects.values()) {
-    if (isSpike(object.type) && spikeHits(p, object)) { finish(state, 'dead', 'Point taken.'); return state; }
+    if (isSpike(object.type) && spikeHits(p, object)) { finish(state, 'dead', DEATH_CAUSE.SPIKE); return state; }
   }
   const exit = [...state.objects.values()].find(o => o.type === TYPES.EXIT);
-  if (!exit.motion && overlaps(p, { x: exit.x + .15, y: exit.y + .03, w: .7, h: .97 })) finish(state, 'won', 'Page complete!');
+  if (!exit.motion && overlaps(p, { x: exit.x + .15, y: exit.y + .03, w: .7, h: .97 })) finish(state, 'won');
   return state;
 }

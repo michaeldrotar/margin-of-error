@@ -9,20 +9,26 @@ import {
 } from './level.js';
 import { validateLevel, stringifyLevel, parseLevel, encodeLevel, decodeLevel } from './format.js';
 import { startGame, stepGame, STEP } from './engine.js';
-import { CELL, drawPage, drawLayerThumbnail, sheetTint } from './draw.js';
-import { beginAttempt, recordAttempt, finishAttempt, replayDuration, replayFrame } from './replay.js';
+import { CELL, drawPage, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
+import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } from './replay.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
-const discarded = $('discarded-page'), reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const discarded = $('discarded-page'), reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'), canHover = matchMedia('(hover: hover)');
 const SPLASH_TIME = .17, TEAR_TIME = .28;
-const studio = new URLSearchParams(location.search).get('studio') === '1';
+const STAMP_TIME = .4, STAPLE_TIME = .38, WRITE_TIME = .18, SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
+const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level');
+const endingButtons = [skipEnding, watchEnding, retryLevel];
+const params = new URLSearchParams(location.search);
+const studio = params.get('studio') === '1', standalone = params.get('play') === '1';
+const motionDebug = studio && !standalone;
 const edition = studio ? STUDIO_VERSION : VERSION;
 const DRAFT = `margin-of-error:page:v${edition}`;
 const exampleLevel = studio ? sampleStudioLevel : sampleLevel;
 const sourceLabels = ['Player enters', 'Moving object enters', 'Either enters'];
 const keys = new Set(), undo = [], redo = [];
-let level = loadDraft(), activeLayer = level.layers.find(l => l.name === 'Graphite')?.id ?? level.layers[0].id;
+let level = standalone ? exampleLevel() : loadDraft();
+let activeLayer = level.layers.find(l => l.name === 'Graphite')?.id ?? level.layers[0].id;
 let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), hidden = new Set(), layerView = 'stack';
 let configId = null, clipId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, dirty = true;
 let attempt = null, attempts = [], tear = null, recap = null;
@@ -245,6 +251,7 @@ function refresh() {
     selection = new Set([...selection].filter(key => onSheet.has(key)));
   }
   document.body.classList.toggle('playing', mode === 'play');
+  canvas.setAttribute('aria-label', mode === 'play' ? 'Level playfield' : 'Level canvas. Draw or select grid cells.');
   $('title').value = level.name; $('title').readOnly = mode === 'play';
   $('edit-mode').classList.toggle('active', mode !== 'play'); $('edit-mode').setAttribute('aria-pressed', String(mode !== 'play'));
   $('play-mode').classList.toggle('active', mode === 'play'); $('play-mode').setAttribute('aria-pressed', String(mode === 'play'));
@@ -253,7 +260,7 @@ function refresh() {
   $('play-mode').disabled = issues.length > 0;
   $('warnings').textContent = mode === 'play' ? '' : [...issues, ...(conflicts.length ? [`${conflicts.length} conflicting target assignment${conflicts.length === 1 ? '' : 's'}. ${studio ? 'Last concurrent assignment wins.' : 'Top layer wins.'}`] : []), ...(triggers(level).some(t => movements(t).some(c => !c.targets.length)) ? [studio ? 'Some movements have no targets.' : 'Some triggers have no targets.'] : [])].join(' ');
   $('config-banner').hidden = mode !== 'configure'; $('play-stats').hidden = mode !== 'play'; $('touch').hidden = mode !== 'play' || !!recap; $('deaths').textContent = deaths;
-  $('motion-log').hidden = !studio || mode !== 'play'; $('animation-pane').hidden = !studio || sidePanel !== 'animations';
+  $('motion-log').hidden = !motionDebug || mode !== 'play' || !!recap; $('animation-pane').hidden = !studio || sidePanel !== 'animations';
   $('layer-view').hidden = mode === 'play'; $('paper-wrap').dataset.view = mode === 'play' ? (recap ? 'light' : 'stack') : layerView;
   for (const button of document.querySelectorAll('[data-layer-view]')) button.setAttribute('aria-pressed', String(button.dataset.layerView === layerView));
   $('layer-view-note').textContent = layerView === 'light' ? 'See through overlapping sheets.' : layerView === 'solo' ? (hidden.has(layer.id) ? `${layer.name} is hidden.` : `Only ${layer.name}.`) : 'Normal layer order.';
@@ -429,6 +436,7 @@ function enterPlay() {
   message = 'Reach the door. ← → / A D · Space / ↑ / W jump · R retry.'; refresh(); $('play-mode').blur();
 }
 function exitPlay() {
+  if (standalone) return;
   if (mode === 'configure') { finishConfigure(); return; }
   if (mode !== 'play') return;
   mode = 'edit'; game = null; attempt = null; attempts = []; recap = null; tear = null; discarded.hidden = true;
@@ -436,7 +444,6 @@ function exitPlay() {
 }
 function resetMotionLog() { motionLog = []; $('motion-events').textContent = 'Move into a trigger to see the chain.'; }
 function logMotionEvents(events) {
-  if (!studio) return;
   for (const event of events) {
     if (event.type === 'trigger') motionLog.push(`T${triggerNumber(event.id)} ${event.source === SOURCES.OBJECT ? 'object activated' : 'player activated'}`);
     if (event.type === 'motion-start') {
@@ -458,40 +465,121 @@ function freshPage() {
 }
 function retry() {
   if (mode !== 'play') return;
+  if (recap && !reducedMotion.matches) discardPage();
+  else { tear = null; discarded.hidden = true; }
   if (recap) { recap = null; attempts = []; deaths = 0; }
   else if (attempt?.ticks) endAttempt('aborted');
-  tear = null; discarded.hidden = true; freshPage();
+  freshPage();
   message = 'Try again.'; refresh();
 }
 function refreshRecap() {
-  $('replay-panel').hidden = mode !== 'play' || !recap;
-  if (!recap) return;
-  const runs = `${attempts.length} run${attempts.length === 1 ? '' : 's'}`;
+  $('ending-actions').hidden = !recap;
+  $('page-footer').hidden = !!recap;
+  const paper = $('paper-wrap');
+  if (!recap) { delete paper.dataset.ending; return; }
+  const { time, intro, replayEnd, contact, total } = recap;
+  const finished = time >= total;
+  const playbackTime = time - intro;
+  paper.dataset.view = playbackTime < 0 ? 'stack' : 'light';
+  paper.dataset.ending = attempts.length > 1 && time >= contact ? 'bound' : 'loose';
+  const runs = attempts.length;
   const splats = `${deaths} ink splat${deaths === 1 ? '' : 's'}`;
-  $('replay-status').textContent = recap.active ? `Playing ${runs} together on transparent sheets.` : `${runs} layered together · ${splats} revealed.`;
-  $('skip-replay').hidden = !recap.active;
+  const result = runs === 1 ? 'First try! 1 run replayed' : `${runs} runs layered together`;
+  const playing = runs === 1 ? 'Replaying your run.' : `Playing ${runs} runs together on transparent sheets.`;
+  const ending = time < replayEnd ? ' Finishing the handwriting…' : finished ? '' : ' Finishing the page…';
+  $('replay-status').textContent = playbackTime < 0 ? `Page complete in ${runs === 1 ? 'one try' : `${runs} tries`}.`
+    : playbackTime < recap.playDuration ? playing : `${result} · ${splats} revealed.${ending}`;
+  if (time >= replayEnd && skipEnding.matches(':focus-visible')) recap.focusReplay = true;
+  watchEnding.hidden = retryLevel.hidden = !finished;
+  skipEnding.hidden = playbackTime < 0 || time >= replayEnd;
+  if (finished && recap.focusReplay) {
+    recap.focusReplay = false;
+    watchEnding.focus({ preventScroll: true });
+  }
+  updateEndingFocus();
+}
+function placeEndingButtons() {
+  if (!recap) return;
+  recap.layout = endingLayout(level, canvas.clientWidth);
+  const { width, height, actions } = recap.layout;
+  for (const button of endingButtons) {
+    const { x, y, w, h } = actions[button.id];
+    Object.assign(button.style, {
+      left: `${x / width * 100}%`, top: `${y / height * 100}%`,
+      width: `${w / width * 100}%`, height: `${h / height * 100}%`,
+    });
+  }
+  invalidate();
+}
+function updateEndingFocus() {
+  if (!recap) return;
+  const visible = endingButtons.filter(button => !button.hidden);
+  const target = visible.find(button => button.matches(':focus-visible'))
+    ?? (canHover.matches ? visible.find(button => button.matches(':hover')) : undefined);
+  const focused = target?.id;
+  if (focused === recap.focused) return;
+  recap.focused = focused;
+  recap.circle = reducedMotion.matches ? 1 : 0;
+  invalidate();
 }
 function startRecap() {
   endAttempt('won');
-  const duration = replayDuration(attempts), animate = !reducedMotion.matches && duration > 0;
-  recap = { time: animate ? 0 : duration, duration, active: animate };
+  const plan = planReplay(attempts);
+  const quiet = reducedMotion.matches;
+  const intro = quiet ? 0 : STAMP_TIME;
+  const bind = attempts.length > 1 && !quiet ? STAPLE_TIME : 0;
+  const replayEnd = intro + plan.duration, contact = replayEnd + bind * .51;
+  const bound = replayEnd + bind, total = bound + (quiet ? 0 : WRITE_TIME);
+  const beats = [intro, intro + plan.playDuration, replayEnd, contact, total];
+  recap = { ...plan, time: quiet ? total : 0, intro, replayEnd, contact, bound, total, beats, circle: 0 };
+  placeEndingButtons();
   message = 'Page complete! All runs are on the light table.'; refresh();
 }
-function showFinalSplats() {
-  if (!recap) return;
-  recap.time = recap.duration; recap.active = false; refreshRecap(); invalidate();
+function drawRecap() {
+  const { time, intro, replayEnd, bound, total, layout, focused, circle } = recap;
+  const progress = (start, end) => time >= end ? 1 : time <= start ? 0 : (time - start) / (end - start);
+  const stamp = progress(0, intro);
+  const staple = attempts.length > 1 ? progress(replayEnd, bound) : 0;
+  const actions = [];
+  if (time >= bound) {
+    const writing = total - bound;
+    actions.push([watchEnding.id, progress(bound, bound + .68 * writing)], [retryLevel.id, progress(bound + .32 * writing, total)]);
+  } else if (time >= intro && time < replayEnd) {
+    actions.push([skipEnding.id, progress(intro, Math.min(replayEnd, intro + SKIP_WRITE_TIME))]);
+  }
+  drawPage(ctx, level, {
+    mode, game, recap: time >= intro ? replayFrame(attempts, time - intro, recap) : null,
+    ending: { layout, stamp, staple, actions, focused, circle, tries: attempts.length },
+  });
 }
-$('watch-replay').addEventListener('click', () => {
+watchEnding.addEventListener('click', () => {
   if (!recap) return;
-  recap.time = 0; recap.active = recap.duration > 0; refreshRecap(); invalidate();
+  const transferFocus = watchEnding.matches(':focus-visible');
+  recap.time = recap.intro; refreshRecap(); invalidate();
+  if (transferFocus) skipEnding.focus({ preventScroll: true });
 });
-$('skip-replay').addEventListener('click', showFinalSplats);
+function showFinalSheet() {
+  if (!recap || skipEnding.hidden) return;
+  recap.time = recap.replayEnd; refreshRecap(); invalidate();
+}
+skipEnding.addEventListener('click', showFinalSheet);
+retryLevel.addEventListener('click', retry);
+for (const button of endingButtons) {
+  for (const event of ['pointerenter', 'pointerleave', 'focus', 'blur']) {
+    button.addEventListener(event, () => queueMicrotask(updateEndingFocus));
+  }
+}
+window.addEventListener('resize', placeEndingButtons);
 $('play-mode').addEventListener('click', enterPlay); $('edit-mode').addEventListener('click', exitPlay); $('retry').addEventListener('click', () => { retry(); $('retry').blur(); });
 const bindings = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump' };
 window.addEventListener('keydown', event => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
   if (mode === 'play') {
-    if (bindings[event.code]) { event.preventDefault(); keys.add(event.code); }
+    if (!recap && bindings[event.code]) { event.preventDefault(); keys.add(event.code); }
+    if (recap && event.target === document.body && (event.code === 'Space' || event.code === 'Enter')) {
+      event.preventDefault();
+      if (!event.repeat) showFinalSheet();
+    }
     if (event.code === 'KeyR' && !event.repeat) { event.preventDefault(); retry(); }
     if (event.code === 'Escape') exitPlay(); return;
   }
@@ -514,17 +602,18 @@ function input() {
   return result;
 }
 let last = performance.now(), accumulator = 0;
+function discardPage() {
+  discarded.width = canvas.width; discarded.height = canvas.height;
+  discarded.getContext('2d').drawImage(canvas, 0, 0); discarded.hidden = false;
+  tear = { phase: 'paper', time: 0 };
+}
 function animateTear(elapsed) {
   tear.time += elapsed;
   if (tear.phase === 'splash') {
     drawPage(ctx, level, { mode, game, deathStain: tear.stain });
     if (tear.time < SPLASH_TIME) return;
     if (reducedMotion.matches) { tear = null; freshPage(); setMessage('Fresh page. Try again.'); }
-    else {
-      discarded.width = canvas.width; discarded.height = canvas.height;
-      discarded.getContext('2d').drawImage(canvas, 0, 0); discarded.hidden = false;
-      tear = { phase: 'paper', time: 0 }; freshPage();
-    }
+    else { discardPage(); freshPage(); }
   } else if (tear.time >= TEAR_TIME) { discarded.hidden = true; tear = null; setMessage('Fresh page. Try again.'); }
   drawPage(ctx, level, { mode, game });
 }
@@ -532,12 +621,13 @@ function frame(now) {
   const elapsed = Math.min(.08, Math.max(0, (now - last) / 1000)); last = now;
   if (mode === 'play' && game) {
     if (recap) {
-      if (recap.active || dirty) {
-        if (recap.active) {
-          recap.time += elapsed * Math.max(1, recap.duration / 12);
-          if (recap.time >= recap.duration) showFinalSplats();
-        }
-        drawPage(ctx, level, { mode, game, recap: replayFrame(attempts, recap.time) });
+      const circling = recap.focused && recap.circle < 1;
+      if (recap.time < recap.total || circling || dirty) {
+        const previous = recap.time;
+        recap.time = Math.min(recap.total, previous + elapsed);
+        if (recap.beats.some(boundary => previous < boundary && recap.time >= boundary)) refreshRecap();
+        if (circling) recap.circle = Math.min(1, recap.circle + elapsed / CIRCLE_TIME);
+        drawRecap();
         dirty = false;
       }
     } else if (tear) animateTear(elapsed);
@@ -547,7 +637,7 @@ function frame(now) {
       while (accumulator >= STEP && game.status === 'playing') {
         stepGame(game, current);
         recordAttempt(attempt, game);
-        if (studio) events.push(...game.events);
+        if (motionDebug) events.push(...game.events);
         accumulator -= STEP;
       }
       if (events.length) logMotionEvents(events);
@@ -555,7 +645,8 @@ function frame(now) {
         deaths++; tear = { phase: 'splash', time: 0, stain: endAttempt('dead').stain };
         $('deaths').textContent = deaths; setMessage(game.reason);
       } else if (game.status === 'won') startRecap();
-      drawPage(ctx, level, { mode, game, deathStain: tear?.stain, recap: recap && replayFrame(attempts, recap.time) });
+      if (recap) drawRecap();
+      else drawPage(ctx, level, { mode, game, deathStain: tear?.stain });
     }
   } else {
     accumulator = 0;
@@ -565,8 +656,15 @@ function frame(now) {
 }
 if (studio) {
   document.body.classList.add('studio'); $('edition').textContent = 'THE NOTEBOOK / MOTION STUDIO';
+  $('game-link').href = '?studio=1&play=1'; $('editor-link').href = '?studio=1';
   $('studio-switch').href = '?'; $('studio-switch').textContent = '← Classic editor'; $('selection-number').textContent = '04';
   $('config-banner').querySelector('strong').textContent = 'Edit the movement path.';
-  const first = triggers(level)[0]; if (first) selectSequence(first);
+  const first = triggers(level)[0]; if (first && !standalone) selectSequence(first);
 }
-refresh(); document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);
+if (standalone) {
+  document.body.classList.add('standalone');
+  $('edition').textContent = level.name;
+  $('editor-link').hidden = false;
+  enterPlay();
+} else refresh();
+document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);
