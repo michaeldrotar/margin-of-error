@@ -19,6 +19,7 @@ test('example playtest, quick failure, and return to the unchanged editor', asyn
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('/');
   await expect(page.locator('#title')).toHaveValue('Mind the margin');
+  await expect(page.getByRole('textbox', { name: 'Page note' })).toHaveValue("Walk to the door. That's it. Promise.");
   await expect(page.locator('#play-mode')).toBeEnabled();
   await page.getByRole('button', { name: 'Play test' }).click();
   await page.keyboard.down('ArrowRight');
@@ -34,6 +35,11 @@ test('author grouped terrain, destinations, layer visibility, and round-trip a c
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('/'); await page.getByRole('button', { name: 'New page' }).click();
   await page.locator('#title').fill('Browser-created page'); await page.locator('#title').press('Tab');
+  const note = page.getByRole('textbox', { name: 'Page note' });
+  await expect(note).toHaveValue('');
+  await note.fill('This floor is completely trustworthy.'); await note.press('Tab');
+  await page.reload();
+  await expect(note).toHaveValue('This floor is completely trustworthy.');
   await layer(page, 'Graphite').click(); await palette(page, 'Block').click(); await draw(page, 0, 14, 31, 14);
   await palette(page, 'Ink blob').click(); await draw(page, 2, 13);
   await palette(page, 'Door').click(); await draw(page, 28, 13);
@@ -60,13 +66,17 @@ test('author grouped terrain, destinations, layer visibility, and round-trip a c
   const download = await downloaded, bytes = await readFile(await download.path());
   const saved = await decodeLevel(bytes);
   expect(saved.name).toBe('Browser-created page');
+  expect(saved.note).toBe('This floor is completely trustworthy.');
   expect(objects(saved).filter(o => o.type === TYPES.BLOCK)).toHaveLength(35);
   const trigger = triggers(saved)[0]; expect(trigger.cells).toHaveLength(2); expect(trigger.repeat).toBe(true);
   expect(trigger.targets.map(t => [t.x,t.y])).toEqual([[12,11],[13,11],[14,11]]);
   await page.getByRole('button', { name: 'New page' }).click(); await expect(page.locator('#play-mode')).toBeDisabled();
   await page.locator('#file').setInputFiles({name:'page.moe',mimeType:'application/octet-stream',buffer:bytes});
   await expect(page.locator('#title')).toHaveValue('Browser-created page'); await expect(page.locator('#play-mode')).toBeEnabled();
-  await page.getByRole('button', { name: 'Play test' }).click(); await page.keyboard.down('ArrowRight');
+  await expect(note).toHaveValue('This floor is completely trustworthy.');
+  await page.getByRole('button', { name: 'Play test' }).click();
+  await expect(page.getByLabel('Level playfield')).toHaveAccessibleDescription(/This floor is completely trustworthy\./);
+  await page.keyboard.down('ArrowRight');
   await expect(page.locator('#message')).toContainText('Page complete!', { timeout: 8000 }); await page.keyboard.up('ArrowRight');
   expect(errors).toEqual([]);
 });

@@ -1,4 +1,4 @@
-import { VERSION, RULES, STUDIO_VERSION, STUDIO_RULES, SOURCES, START, MAX_DIMENSION, MAX_LAYERS, TYPES, movements, triggers, inside, validDestination, cellKey, isMovable } from './level.js';
+import { VERSION, RULES, STUDIO_VERSION, STUDIO_RULES, SOURCES, START, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NOTE, TYPES, movements, triggers, inside, validDestination, cellKey, isMovable } from './level.js';
 
 const MAGIC = new TextEncoder().encode('MOE1');
 const MAX_COMPRESSED = 2 * 1024 * 1024;
@@ -20,6 +20,7 @@ export function validateLevel(level) {
   require(record(level), 'The level is not a record.');
   requireVersions(level.version, level.rules);
   require(string(level.name, 100), 'Give the page a name (1–100 characters).');
+  if (Object.hasOwn(level, 'note')) require(string(level.note, MAX_PAGE_NOTE), `Use up to ${MAX_PAGE_NOTE} characters for the page note.`);
   require(Number.isInteger(level.width) && Number.isInteger(level.height) && level.width >= 8 && level.height >= 6 && level.width <= MAX_DIMENSION && level.height <= MAX_DIMENSION, 'Invalid page dimensions.');
   require(Array.isArray(level.layers) && level.layers.length > 0 && level.layers.length <= MAX_LAYERS, 'Invalid number of layers.');
   const ids = new Set(), groups = new Map(), byId = new Map(), uniqueTypes = new Set();
@@ -74,7 +75,7 @@ export function toWire(level) {
   validateLevel(level);
   const index = c => c.y * level.width + c.x;
   const targets = movement => movement.targets.map(o => [o.id, o.x, o.y]);
-  return { v: level.version, r: level.rules, n: level.name, s: [level.width, level.height], l: level.layers.map(layer => [
+  return { v: level.version, r: level.rules, n: level.name, ...(level.note ? { t: level.note } : {}), s: [level.width, level.height], l: level.layers.map(layer => [
     layer.id, layer.name,
     layer.objects.map(o => [o.id, o.type, index(o), o.group]),
     layer.triggers.map(t => level.version === STUDIO_VERSION
@@ -109,7 +110,9 @@ export function fromWire(wire) {
       return { ...base, speed: t[2], targets: targets(t[4]) };
     }) };
   });
-  return validateLevel({ version: wire.v, rules: wire.r, name: wire.n, width, height, layers });
+  const level = { version: wire.v, rules: wire.r, name: wire.n, width, height, layers };
+  if (Object.hasOwn(wire, 't')) level.note = wire.t;
+  return validateLevel(level);
 }
 
 export const stringifyLevel = level => JSON.stringify(toWire(level));

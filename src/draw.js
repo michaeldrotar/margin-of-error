@@ -7,6 +7,7 @@ const PAPER = '#f7f0db', GRAPHITE = '#514c51', INK = '#1e1923', RED = '#b6524c',
 const SHEET_TINTS = ['#ad5363', '#3c718a', '#98652d', '#716293', '#42796a', '#9e5840'];
 export const sheetTint = index => SHEET_TINTS[index % SHEET_TINTS.length];
 const FONT = '"Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
+const handFont = size => `700 ${size}px ${FONT}`;
 const patterns = new WeakMap();
 let paperCache;
 const random = seed => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
@@ -35,7 +36,36 @@ function pencilLine(ctx, points, color = GRAPHITE, width = 1.5, seed = 1) {
 }
 
 function lettering(ctx, text, x, y, size = 13, color = GRAPHITE, align = 'left') {
-  ctx.font = `700 ${size}px ${FONT}`; ctx.textAlign = align; ctx.fillStyle = color; ctx.fillText(text, x, y);
+  ctx.font = handFont(size); ctx.textAlign = align; ctx.fillStyle = color; ctx.fillText(text, x, y);
+}
+
+function drawPageHeading(ctx, { name, note }, width, height) {
+  const unit = Math.min(width / 960, height / 315);
+  const left = Math.max(58, 64 * unit), available = width - left - 20 * unit;
+  let baseline = 43 * unit;
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = PAPER; ctx.lineWidth = 4 * unit; ctx.lineJoin = 'round';
+  for (const [text, size, color] of [[name, 40, BLUE], [note, 33, '#485d73']]) {
+    if (!text) continue;
+    ctx.font = handFont(size * unit); ctx.fillStyle = color;
+    const lines = [];
+    let line = '';
+    for (const word of text.trim().split(/\s+/)) {
+      const next = line ? `${line} ${word}` : word;
+      if (line && ctx.measureText(next).width > available) {
+        lines.push(line);
+        line = word;
+      } else line = next;
+    }
+    lines.push(line);
+    for (const row of lines) {
+      ctx.strokeText(row, left, baseline, available);
+      ctx.fillText(row, left, baseline, available);
+      baseline += size * .88 * unit;
+    }
+  }
+  ctx.restore();
 }
 
 function drawPaper(ctx, width, height) {
@@ -428,6 +458,7 @@ export function drawPage(ctx, level, options = {}) {
       for (const c of t.cells) triggerIcon(ctx, c.x + offset.x, c.y + offset.y, selected.has(triggerKey(t.id)), numbers?.get(t.id), t.source);
     }
   }
+  if (!ending) drawPageHeading(ctx, level, w, h);
   if (playing) {
     const p = game.player;
     if (recap) {

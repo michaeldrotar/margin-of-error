@@ -3,18 +3,22 @@ import assert from 'node:assert/strict';
 import { TYPES, emptyLevel, sampleLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, removeSelection, moveSelection, moveDestinations, nextId, triggerConflicts } from '../src/level.js';
 import { encodeLevel, decodeLevel, stringifyLevel, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
 
-test('versioned compressed levels round-trip including group IDs and destinations', async () => {
+test('versioned compressed levels round-trip notes, group IDs and destinations', async () => {
   const level = sampleLevel(), bytes = await encodeLevel(level);
   assert.equal(new TextDecoder().decode(bytes.slice(0, 4)), 'MOE1');
   assert.ok(bytes.length < new TextEncoder().encode(stringifyLevel(level)).length);
   assert.deepEqual(await decodeLevel(bytes), level);
   assert.deepEqual(parseLevel(stringifyLevel(level)), level);
+  const { t, ...withoutNote } = toWire(level);
+  assert.equal(t, level.note);
+  assert.equal(fromWire(withoutNote).note, undefined);
 });
 
 test('invalid or unsupported levels cannot silently load', async () => {
   const wire = toWire(sampleLevel());
   assert.throws(() => fromWire({ ...wire, v: 99 }), /Unsupported level format/);
   assert.throws(() => fromWire({ ...wire, r: 99 }), /Unsupported simulation rules/);
+  assert.throws(() => fromWire({ ...wire, t: 42 }), /page note/);
   await assert.rejects(() => decodeLevel(new TextEncoder().encode('MOE2bad')), /Unsupported level file envelope/);
   wire.l.find(l => l[3].length)[3][0][4][0][0] = 999999;
   assert.throws(() => fromWire(wire), /invalid or duplicate target/);

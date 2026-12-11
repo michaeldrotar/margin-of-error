@@ -20,11 +20,15 @@
       <div class="history"><button id="undo" title="Undo (⌘/Ctrl+Z)">↶ Undo</button><button id="redo" title="Redo (⌘/Ctrl+Shift+Z)">↷ Redo</button></div>
     </aside>
     <section class="page-area" aria-label="Page canvas">
-      <div class="page-toolbar"><div class="page-title"><span class="tiny">PAGE TITLE</span><input id="title" aria-label="Page title" maxlength="100" autocomplete="off"></div><div class="mode-group"><button id="edit-mode" class="mode">✎ Edit</button><button id="play-mode" class="mode play-cta">▶ Play test</button></div></div>
+      <div class="page-toolbar"><div class="page-title">
+        <label><span class="tiny">PAGE TITLE</span><input id="title" aria-label="Page title" maxlength="100" autocomplete="off"></label>
+        <label><span class="tiny">PAGE NOTE</span><input id="page-note" aria-label="Page note" placeholder="A hint or a taunt…" autocomplete="off"></label>
+      </div><div class="mode-group"><button id="edit-mode" class="mode">✎ Edit</button><button id="play-mode" class="mode play-cta">▶ Play test</button></div></div>
       <div id="layer-view" class="layer-view" aria-label="Layer viewing mode"><span class="tiny">LAYER VIEW</span><div class="view-buttons"><button data-layer-view="stack">Stack</button><button data-layer-view="light">Light table</button><button data-layer-view="solo">Solo</button></div><span id="layer-view-note" class="small"></span></div>
       <div id="config-banner" class="config-banner" hidden><div><strong>Draw the destination.</strong><span> Select objects or groups, then drag them where they should go.</span></div><button id="finish-config">✓ Done</button></div>
       <div id="paper-wrap" class="paper-wrap" role="group" aria-label="Game screen">
         <div class="paper-sheet">
+          <p id="page-heading" class="sr-only" hidden></p>
           <canvas id="page" aria-label="Level canvas. Draw or select grid cells in editor; use arrows and space when playing."></canvas><canvas id="discarded-page" class="discarded-page" aria-hidden="true" hidden></canvas>
           <section id="ending-actions" class="ending-actions" aria-label="Attempt replay" hidden>
             <p id="replay-status" class="sr-only" role="status"></p>

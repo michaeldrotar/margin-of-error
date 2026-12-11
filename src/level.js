@@ -4,6 +4,7 @@ export const STUDIO_VERSION = 2;
 export const STUDIO_RULES = 2;
 export const MAX_DIMENSION = 64;
 export const MAX_LAYERS = 32;
+export const MAX_PAGE_NOTE = 120;
 export const TYPES = Object.freeze({ BLOCK: 0, SPIKE_UP: 1, SPIKE_RIGHT: 2, SPIKE_DOWN: 3, SPIKE_LEFT: 4, EXIT: 5, SPAWN: 6 });
 export const TYPE_NAMES = ['Block', 'Up spike', 'Right spike', 'Down spike', 'Left spike', 'Door', 'Ink blob'];
 export const DEFAULT_SPEED = 12;
@@ -223,6 +224,7 @@ function paintRectangle(level, layer, type, x1, x2, y1, y2) {
 
 export function sampleStudioLevel() {
   const level = emptyLevel(32, 18, 'Chain reaction', STUDIO_VERSION);
+  level.note = 'Just walk under it. What could go wrong?';
   const [terrain, events] = level.layers;
   const hazards = { id: nextId(level), name: 'Hidden ink teeth', objects: [], triggers: [] };
   level.layers.unshift(hazards);
@@ -264,6 +266,7 @@ export function playabilityIssues(level) {
 
 export function sampleLevel() {
   const level = emptyLevel(32, 18, 'Mind the margin');
+  level.note = "Walk to the door. That's it. Promise.";
   const terrain = level.layers[0], events = level.layers[1];
   const hazards = { id: nextId(level), name: 'Hidden spikes', objects: [], triggers: [] };
   level.layers.unshift(hazards);

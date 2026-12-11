@@ -19,6 +19,8 @@ Open [the standalone game](http://127.0.0.1:4173/?play=1) to play the bundled pa
 4. Set movement speed and repeatability, finish the trigger, then **Play test**. The editor is unchanged by gameplay.
 5. Return to editing or export a compressed `.moe` file. Open it to restore the layer order, groups, movement settings and exact destinations. Drafts also save locally on the device.
 
+Set a **Page title** and an optional **Page note** to write a hint or taunt across the top of the level.
+
 The **Layer view** controls are available in both editors. **Stack** shows the usual order, **Light table** overlays tinted transparent sheets, and **Solo** isolates the selected layer. Each layer lists its contents and shows a thumbnail. Viewing modes do not change the level or its export.
 
 Use A/D or left/right to move, Space/W/up to jump, and R to retry. Escape returns to editing from a playtest. Touch and gamepad movement and jumping are also supported.

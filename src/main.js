@@ -1,7 +1,7 @@
 import '@fontsource/caveat/latin-700.css';
 import './style.css';
 import {
-  TYPES, VERSION, STUDIO_VERSION, SOURCES, START, emptyLevel, sampleLevel, sampleStudioLevel, cloneLevel, nextId, addLayer,
+  TYPES, VERSION, STUDIO_VERSION, SOURCES, START, MAX_PAGE_NOTE, emptyLevel, sampleLevel, sampleStudioLevel, cloneLevel, nextId, addLayer,
   layerById, triggers, objectAt, triggerAt, objectKey, triggerKey, inside,
   isMovable, paintObject, paintTrigger, removeSelection, moveSelection, selectedObjects,
   findTrigger, destination, moveDestinations, playabilityIssues, triggerConflicts,
@@ -14,6 +14,8 @@ import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } f
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
+const pageNote = $('page-note');
+pageNote.maxLength = MAX_PAGE_NOTE;
 const discarded = $('discarded-page'), reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'), canHover = matchMedia('(hover: hover)');
 const SPLASH_TIME = .17, TEAR_TIME = .28;
 const STAMP_TIME = .4, STAPLE_TIME = .38, WRITE_TIME = .18, SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
@@ -252,7 +254,15 @@ function refresh() {
   }
   document.body.classList.toggle('playing', mode === 'play');
   canvas.setAttribute('aria-label', mode === 'play' ? 'Level playfield' : 'Level canvas. Draw or select grid cells.');
-  $('title').value = level.name; $('title').readOnly = mode === 'play';
+  $('title').value = level.name;
+  pageNote.value = level.note ?? '';
+  const heading = $('page-heading');
+  heading.hidden = mode !== 'play';
+  if (heading.hidden) canvas.removeAttribute('aria-describedby');
+  else {
+    heading.textContent = level.note ? `${level.name}\n${level.note}` : level.name;
+    canvas.setAttribute('aria-describedby', heading.id);
+  }
   $('edit-mode').classList.toggle('active', mode !== 'play'); $('edit-mode').setAttribute('aria-pressed', String(mode !== 'play'));
   $('play-mode').classList.toggle('active', mode === 'play'); $('play-mode').setAttribute('aria-pressed', String(mode === 'play'));
   $('play-mode').textContent = mode === 'play' ? '▶ Playing' : '▶ Play test';
@@ -388,6 +398,14 @@ $('example').addEventListener('click', () => {
   if (studio) selectSequence(triggers(level)[0]);
 });
 $('title').addEventListener('change', () => { const name = $('title').value.trim(); if (name) change(() => { level.name = name; }, 'Page renamed.'); else refresh(); });
+pageNote.addEventListener('change', () => {
+  const note = pageNote.value.trim();
+  pageNote.value = note;
+  change(() => {
+    if (note) level.note = note;
+    else delete level.note;
+  }, 'Page note updated.');
+});
 $('add-layer').addEventListener('click', () => change(() => { const layer = addLayer(level, `Layer ${level.layers.length + 1}`); if (layer) activeLayer = layer.id; }, 'Layer added.'));
 function reorderLayer(delta) {
   change(() => { const i = level.layers.findIndex(l => l.id === activeLayer), j = i + delta; if (j < 0 || j >= level.layers.length) return; const layers = level.layers; [layers[i], layers[j]] = [layers[j], layers[i]]; }, 'Layer order updated.');
@@ -663,7 +681,7 @@ if (studio) {
 }
 if (standalone) {
   document.body.classList.add('standalone');
-  $('edition').textContent = level.name;
+  $('edition').hidden = true;
   $('editor-link').hidden = false;
   enterPlay();
 } else refresh();
