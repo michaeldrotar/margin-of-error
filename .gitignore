@@ -6,3 +6,5 @@ dist-offline/
 .test-tmp/
 test-results/
 playwright-report/
+.vercel
+.env*
