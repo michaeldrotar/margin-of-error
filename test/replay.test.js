@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEATH_CAUSE, PLAYER, STEP, startGame, stepGame } from '../src/engine.js';
-import { sampleLevel, triggers } from '../src/level.js';
+import { TYPES, paintObject, sampleLevel, triggers } from '../src/level.js';
 import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayDuration, replayFrame } from '../src/replay.js';
+import { decodeReplay, decodeReplayCode, encodeReplay, replayCode } from '../src/replay-format.js';
 
 const page = { width: 32, height: 18 };
 function run(outcome, ticks, direction, index, y = 12, x = 4, deathCause = DEATH_CAUSE.FALL) {
@@ -13,14 +14,20 @@ function run(outcome, ticks, direction, index, y = 12, x = 4, deathCause = DEATH
   return finishAttempt(attempt, game, outcome, index);
 }
 
-test('attempts replay together, and failed ghosts become stains only at their own death time', () => {
-  const first = run('dead', 11, -1, 0), second = run('dead', 23, -1, 1, 19), winner = run('won', 41, 1, 2);
+test('all ghosts appear at once and start moving 10 ms apart with the winner first', () => {
+  const first = run('dead', 54, -1, 0), second = run('dead', 66, -1, 1, 19), winner = run('won', 100, 1, 2);
   const runs = [first, second, winner];
-  const start = replayFrame(runs, 0);
+  const plan = planReplay(runs), [firstTiming, secondTiming, winningTiming] = plan.timings;
+  const start = replayFrame(runs, 0, plan);
   assert.deepEqual(start.ghosts.map(p => p.x), [4, 4, 4]); assert.equal(start.stains.length, 0);
-  const early = replayFrame(runs, 5 * STEP);
-  assert.ok(early.ghosts[0].x < 4 && early.ghosts[2].x > 4, 'the paths advance concurrently');
-  const middle = replayFrame(runs, 16 * STEP);
+  assert.deepEqual([winningTiming.start, firstTiming.start, secondTiming.start], [0, .01, .02]);
+  const early = replayFrame(runs, .005, plan);
+  assert.deepEqual(early.ghosts.slice(0, 2), start.ghosts.slice(0, 2));
+  assert.ok(early.ghosts[2].x > 4);
+  const released = replayFrame(runs, .015, plan);
+  assert.ok(released.ghosts[0].x < 4);
+  assert.deepEqual(released.ghosts[1], start.ghosts[1]);
+  const middle = replayFrame(runs, firstTiming.end, plan);
   assert.deepEqual(middle.ghosts.map(p => p.index), [1, 2]); assert.deepEqual(middle.stains.map(s => s.index), [0]);
   const final = replayFrame(runs, replayDuration(runs));
   assert.deepEqual(final.stains.map(s => s.index), [0, 1]); assert.ok(final.stains[1].y < page.height, 'off-page deaths still leave a visible edge splat');
@@ -29,15 +36,52 @@ test('attempts replay together, and failed ghosts become stains only at their ow
 
 test('an interrupted run replays but leaves no death stain', () => {
   const aborted = run('aborted', 11, 1, 0), winner = run('won', 18, 1, 1);
-  assert.equal(replayFrame([aborted,winner], 0).ghosts.length, 2);
-  const final = replayFrame([aborted,winner], winner.duration);
+  const runs = [aborted, winner], plan = planReplay(runs);
+  assert.equal(replayFrame(runs, plan.timings[1].start, plan).ghosts.length, 2);
+  const final = replayFrame(runs, plan.playDuration, plan);
   assert.equal(final.ghosts.length, 1); assert.deepEqual(final.stains, []);
+});
+
+test('replay cuts stillness before and during movement while preserving a moving trap', () => {
+  const game = startGame(sampleLevel()), attempt = beginAttempt(game);
+  const trapId = triggers(game.level)[0].targets[0].id, trap = game.objects.get(trapId);
+  const startX = game.player.x, startY = trap.y;
+  const record = (ticks, action = () => {}) => {
+    for (let i = 0; i < ticks; i++) { action(); recordAttempt(attempt, game); }
+  };
+  record(120);
+  record(4, () => { game.player.x += .25; });
+  record(120);
+  record(4, () => { trap.y += .25; });
+  record(120);
+  record(4, () => { game.player.x += .25; });
+  record(120);
+  const racing = finishAttempt(attempt, game, 'aborted', 0);
+  assert.equal(racing.duration, 12 * STEP);
+  const initial = replayFrame([racing], 2 * STEP);
+  assert.ok(Math.abs(initial.ghosts[0].x - (startX + .5)) < .001);
+  const movingTrap = replayFrame([racing], 6 * STEP);
+  assert.ok(Math.abs(movingTrap.ghosts[0].x - (startX + 1)) < .001);
+  assert.equal(movingTrap.terrain.get(trapId).get(0).y, startY + .5);
+});
+
+test('a long failed attempt still finishes before the winning ghost', () => {
+  const runs = [run('dead', 160, -1, 0), run('won', 2, 1, 1, 12, 20)];
+  const plan = planReplay(runs), [failed, winner] = plan.timings;
+  assert.ok(winner.start < failed.start && failed.start < failed.end && failed.end < winner.end);
+  assert.equal(winner.end - winner.start, runs[1].duration);
+  const afterFailure = replayFrame(runs, failed.end, plan);
+  assert.deepEqual(afterFailure.stains.map(s => s.index), [0]);
+  assert.deepEqual(afterFailure.ghosts.map(ghost => ghost.index), [1]);
+  assert.ok(afterFailure.ghosts[0].x < replayFrame(runs, winner.end, plan).ghosts[0].x);
+  assert.ok(plan.notes.find(note => note.index === 0).start >= failed.end);
 });
 
 test('a fast fall earns a handwritten reaction at landing', () => {
   const player = { ...PLAYER, x: 4, y: 12, facing: 1, vx: 0, vy: 22, grounded: false };
   const game = { player, level: { ...page, layers: [] } };
   const attempt = beginAttempt(game);
+  player.y += player.vy * STEP;
   recordAttempt(attempt, game);
   Object.assign(player, { vy: 0, grounded: true });
   recordAttempt(attempt, game);
@@ -62,26 +106,28 @@ test('a replay writes one varied note per death cluster and keeps writing after 
     run('won', 60, 1, 8, 12, 28),
   ];
   const plan = planReplay(runs);
-  const [first, second] = plan.notes;
+  const [first, second, third] = plan.notes;
   assert.deepEqual(plan.notes.map(note => note.index), [0, 3, 4, 5, 6, 7, 8]);
   assert.deepEqual(plan.notes.map(note => note.text), ['Splat!', 'Ouch!', 'Poked!', 'Squish!', 'Off page!', 'Whoops!', 'Finally!']);
   assert.ok(first.writing.duration > .3 && first.writing.duration < .4);
-  assert.ok(first.start < plan.playDuration && plan.playDuration < first.start + first.writing.duration);
-  assert.ok(second.start > first.start + first.writing.duration * .75 && second.start < first.end);
-  const overlap = replayFrame(runs, (second.start + first.end) / 2, plan);
-  assert.equal(overlap.reactions.length, 2);
-  assert.ok(overlap.reactions.every(note => note.inkTime > 0 && note.inkTime < note.writing.duration));
+  assert.ok(first.start < plan.playDuration && plan.duration > plan.playDuration);
+  assert.ok(third.start > second.start + second.writing.duration * .75 && third.start < second.end);
+  const overlap = replayFrame(runs, (third.start + second.end) / 2, plan);
+  assert.deepEqual(overlap.reactions.filter(note => note.inkTime < note.writing.duration).map(note => note.index), [second.index, third.index]);
   const stopped = replayFrame(runs, plan.playDuration, plan);
   const complete = replayFrame(runs, plan.duration, plan);
   assert.deepEqual(complete.ghosts, stopped.ghosts);
   assert.deepEqual(complete.stains, stopped.stains);
   assert.equal(complete.stains.length, 8);
-  assert.ok(stopped.reactions[0].inkTime > 0 && stopped.reactions[0].inkTime < first.writing.duration);
+  const afterFinish = replayFrame(runs, Math.max(plan.playDuration, third.start) + .02, plan);
+  const writingAfterFinish = afterFinish.reactions.find(note => note.index === third.index);
+  assert.ok(writingAfterFinish.inkTime > 0 && writingAfterFinish.inkTime < third.writing.duration);
   assert.deepEqual(complete.reactions.map(note => note.inkTime), plan.notes.map(note => note.writing.duration));
 });
 
-test('each sheet reproduces its own falling floor and rising spikes at the recorded times', () => {
+test('shared replays preserve moving traps, coins, stains and handwritten reactions', async () => {
   const level = sampleLevel();
+  const coin = paintObject(level, level.layers[0].id, TYPES.COIN, 4, 13);
   const [drop, raise] = triggers(level);
   const floor = drop.targets[0].id, spike = raise.targets[0].id;
   const capture = (jumps, index, watched) => {
@@ -93,28 +139,41 @@ test('each sheet reproduces its own falling floor and rising spikes at the recor
       stepGame(game, { right: true, jump: held-- > 0 });
       recordAttempt(attempt, game);
       const y = game.objects.get(watched).y;
-      if (motionTick === undefined && y !== initialY) { motionTick = tick; movedY = y; }
+      if (motionTick === undefined && y !== initialY) { motionTick = attempt.ticks; movedY = y; }
     }
     return { run: finishAttempt(attempt, game, game.status, index), motionTick, initialY, movedY };
   };
   const fall = capture([], 0, floor);
-  const spikes = capture([9], 1, spike);
-  const win = capture([10, 19.4], 2, floor);
-  const runs = [fall.run, spikes.run, win.run];
+  const spikes = capture([9.45], 1, spike);
+  const win = capture([9.45, 20.15], 2, floor);
+  const originalRuns = [fall.run, spikes.run, win.run];
+  const bytes = await encodeReplay(level, originalRuns), code = replayCode(bytes);
+  const shared = await decodeReplayCode(` ${code.slice(0, 40)}\n${code.slice(40)} `);
+  assert.deepEqual(shared, { level, runs: originalRuns });
+  const unknownVersion = bytes.slice(); unknownVersion[3] = 57;
+  await assert.rejects(decodeReplay(unknownVersion), /Unsupported replay file format/);
+  const { runs } = shared;
   assert.equal(win.run.outcome, 'won');
   assert.ok(fall.movedY > fall.initialY && spikes.movedY < spikes.initialY);
   assert.equal(fall.run.reaction.text, 'Yikes!');
   assert.equal(fall.run.reaction.time, fall.motionTick * STEP);
-  const deathNotes = planReplay(runs).notes.filter(note => note.cause).map(note => note.text);
+  const plan = planReplay(runs);
+  const [[coinId, collectedTick]] = runs[2].coinPickups;
+  const winner = plan.timings[2], pickupTime = winner.start + (winner.end - winner.start) * collectedTick * STEP / win.run.duration;
+  assert.equal(coinId, coin.id);
+  assert.equal(replayFrame(runs, pickupTime - STEP, plan).collectedCoins.size, 0);
+  assert.deepEqual([...replayFrame(runs, pickupTime, plan).collectedCoins], [coin.id]);
+  const deathNotes = plan.notes.filter(note => note.cause).map(note => note.text);
   assert.deepEqual(deathNotes, ['Splat!', 'Ouch!']);
   for (const [attempt, index, id] of [[fall, 0, floor], [spikes, 1, spike]]) {
-    const yAt = tick => replayFrame(runs, tick * STEP).terrain.get(id).get(index).y;
-    assert.equal(yAt(attempt.motionTick - 1), attempt.initialY);
+    const { start, end } = plan.timings[index];
+    const yAt = tick => replayFrame(runs, start + (end - start) * tick * STEP / attempt.run.duration, plan).terrain.get(id).get(index).y;
+    assert.ok(Math.abs(yAt(attempt.motionTick - 1) - attempt.initialY) < .0001);
     assert.ok(Math.abs(yAt(attempt.motionTick - .5) - (attempt.initialY + attempt.movedY) / 2) < .0001);
   }
   const final = replayFrame(runs, replayDuration(runs));
   assert.equal(final.terrain.get(floor).get(0).y, drop.targets[0].y);
-  assert.equal(final.terrain.get(floor).has(1), false);
+  assert.equal(final.terrain.get(floor).get(1).y, drop.targets[0].y);
   assert.equal(final.terrain.get(spike).has(0), false);
   assert.equal(final.terrain.get(spike).get(1).y, raise.targets[0].y);
 });

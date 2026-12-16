@@ -1,12 +1,18 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { decodeLevel, encodeLevel } from '../src/format.js';
+import { decodeLevel, encodeLevel, stringifyLevel } from '../src/format.js';
 import { TYPES, objects, triggers, emptyLevel, paintObject, paintTrigger, addLayer, nextId } from '../src/level.js';
 
 async function cell(page, x, y) {
-  const box = await page.locator('#page').boundingBox();
-  return { x: box.x + (x + .5) * box.width / 32, y: box.y + (y + .5) * box.height / 18 };
+  return page.locator('#page').evaluate(async (canvas, { x, y }) => {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const box = canvas.getBoundingClientRect(), view = canvas.getContext('2d').getTransform();
+    return {
+      x: box.left + (view.e + (x + .5) * 30 * view.a) * box.width / canvas.width,
+      y: box.top + (view.f + (y + .5) * 30 * view.d) * box.height / canvas.height,
+    };
+  }, { x, y });
 }
 async function draw(page, x1, y1, x2 = x1, y2 = y1) {
   const a = await cell(page, x1, y1), b = await cell(page, x2, y2);
@@ -31,7 +37,7 @@ test('example playtest, quick failure, and return to the unchanged editor', asyn
   expect(errors).toEqual([]);
 });
 
-test('author grouped terrain, destinations, layer visibility, and round-trip a compressed file', async ({ page }) => {
+test('author grouped terrain and destinations, then round-trip a compressed file', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto('/'); await page.getByRole('button', { name: 'New page' }).click();
   await page.locator('#title').fill('Browser-created page'); await page.locator('#title').press('Tab');
@@ -40,28 +46,30 @@ test('author grouped terrain, destinations, layer visibility, and round-trip a c
   await note.fill('This floor is completely trustworthy.'); await note.press('Tab');
   await page.reload();
   await expect(note).toHaveValue('This floor is completely trustworthy.');
-  await layer(page, 'Graphite').click(); await palette(page, 'Block').click(); await draw(page, 0, 14, 31, 14);
+  await expect(page.locator('.layer-select .name')).toHaveText(['Layer 1']);
+  await palette(page, 'Block').click(); await draw(page, 0, 14, 31, 14);
   await palette(page, 'Ink blob').click(); await draw(page, 2, 13);
   await palette(page, 'Door').click(); await draw(page, 28, 13);
   await page.getByRole('button', { name: 'Add layer' }).click();
-  await page.locator('#layer-name').fill('Moving blocks'); await page.locator('#layer-name').press('Tab');
+  await page.getByRole('button', { name: 'Add layer' }).click();
+  await layer(page, 'Layer 3').dblclick();
+  await page.getByRole('textbox', { name: 'Layer name' }).fill('Moving blocks');
+  await page.getByRole('textbox', { name: 'Layer name' }).press('Enter');
   await page.getByRole('button', { name: 'Move layer down' }).click();
-  await expect(page.locator('.layer-select').first()).toContainText('Triggers');
+  await expect(page.locator('.layer-select').first()).toContainText('Layer 2');
   await page.getByRole('button', { name: 'Move layer up' }).click();
   await expect(page.locator('.layer-select').first()).toContainText('Moving blocks');
   await palette(page, 'Block').click(); await draw(page, 9, 10, 10, 10); await draw(page, 13, 10);
   await page.getByRole('button', { name: 'Undo' }).click(); await page.getByRole('button', { name: 'Redo' }).click();
-  await page.getByRole('button', { name: 'Hide Moving blocks' }).click();
-  await page.getByRole('button', { name: 'Show Moving blocks' }).click();
-  await layer(page, 'Triggers').click(); await palette(page, 'Trigger').click(); await draw(page, 5, 13, 6, 13);
-  await page.getByRole('button', { name: 'Set destinations' }).click();
+  await layer(page, 'Layer 2').click(); await palette(page, 'Trigger').click(); await draw(page, 5, 13, 6, 13);
+  await page.getByRole('button', { name: 'Edit trigger', exact: true }).click();
   await draw(page, 9, 10, 11, 10);
-  await expect(page.locator('#inspector')).toContainText('2 targets');
+  await expect(page.locator('.connection-card')).toHaveCount(1);
   await page.keyboard.down('Shift'); await draw(page, 13, 10); await page.keyboard.up('Shift');
   await draw(page, 11, 10, 12, 11);
-  await expect(page.locator('#inspector')).toContainText('3 targets');
+  await expect(page.locator('.connection-card')).toHaveCount(2);
   await page.getByRole('checkbox', { name: 'Repeatable' }).check();
-  await page.getByRole('button', { name: 'Finish trigger' }).click();
+  await page.getByRole('button', { name: /^Done/ }).click();
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
   const download = await downloaded, bytes = await readFile(await download.path());
   const saved = await decodeLevel(bytes);
@@ -89,12 +97,11 @@ test('motion studio edits a sequence, preserves classic drafts, and plays an obj
   await page.getByRole('button', { name: 'Edit T1 movement 2, After previous' }).click();
   await expect(page.locator('#config-banner')).toBeVisible();
   await draw(page, 17, 8, 17, 9); // the current clip begins at the preceding movement's destination
-  await page.getByRole('button', { name: 'Finish movement' }).click();
+  await page.getByRole('button', { name: /^Done/ }).click();
   await page.getByRole('button', { name: 'Add movement' }).click();
   await page.getByRole('combobox', { name: 'Start movement' }).selectOption('1');
-  await page.getByRole('button', { name: 'Edit T1 movement 3, With previous' }).click();
   await draw(page, 29, 13, 28, 13);
-  await page.getByRole('button', { name: 'Finish movement' }).click();
+  await page.getByRole('button', { name: /^Done/ }).click();
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
   const bytes = await readFile(await (await downloaded).path()), exported = await decodeLevel(bytes);
   expect(exported.version).toBe(2);
@@ -122,9 +129,9 @@ test('motion studio edits a sequence, preserves classic drafts, and plays an obj
 test('layer thumbnails, light table and solo are available in both editors', async ({ page }) => {
   for (const studio of [false, true]) {
     await page.goto(studio ? '/?studio=1' : '/');
-    if (studio) await page.getByRole('button', { name: 'Layers', exact: true }).click();
+    if (studio) await page.getByRole('tab', { name: 'Layers', exact: true }).click();
     const hazard = layer(page, studio ? 'Hidden ink teeth' : 'Hidden spikes');
-    await expect(hazard).toContainText('3 spikes');
+    await expect(hazard).toContainText('1 spike');
     await expect(hazard.locator('.layer-thumbnail')).toBeVisible();
     await page.getByRole('button', { name: 'Light table' }).click();
     await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'light');
@@ -135,10 +142,391 @@ test('layer thumbnails, light table and solo are available in both editors', asy
     await expect.poll(async () => page.locator('#page').evaluate((c, x) => {
       const ctx = c.getContext('2d'), px = tile => ctx.getImageData(Math.floor(tile * c.width / 32), Math.floor(14.65 * c.height / 18), 1, 1).data[0];
       return px(x - 1) - px(x);
-    }, studio ? 19.5 : 21.5)).toBeGreaterThan(100);
+    }, studio ? 20.5 : 21.5)).toBeGreaterThan(100);
     await page.getByRole('button', { name: 'Stack', exact: true }).click();
     await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'stack');
   }
+});
+
+test('selecting a covered spike reveals its shape in Stack view', async ({ page }) => {
+  const level = emptyLevel(), [below, above] = level.layers;
+  paintObject(level, below.id, TYPES.SPIKE_UP, 10, 8);
+  paintObject(level, above.id, TYPES.BLOCK, 10, 8);
+  paintObject(level, above.id, TYPES.BLOCK, 11, 8);
+  await page.goto('/');
+  await page.locator('#file').setInputFiles({ name: 'stacked.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
+  const spike = page.getByRole('button', { name: 'Select Spike 1, 1 cell' });
+  await expect(spike).toBeVisible();
+  const colors = () => page.locator('#page').evaluate(async canvas => {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const ctx = canvas.getContext('2d');
+    return [10.5, 10.12, 11.5].map(x => Array.from(ctx.getImageData(
+      Math.floor(x * canvas.width / 32), Math.floor(8.62 * canvas.height / 18), 1, 1,
+    ).data));
+  });
+  const [covered, , neighbor] = await colors();
+  await spike.click();
+  await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'stack');
+  await expect.poll(async () => (await colors())[0][2]).toBeGreaterThan(covered[2] + 60);
+  const [blade, backing, adjacent] = await colors();
+  expect(backing[0]).toBeGreaterThan(blade[0] + 30);
+  expect(adjacent).toEqual(neighbor);
+});
+
+test('ungroup and regroup a floor, preview its trigger, and copy a mixed group across layers', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  const size = page.locator('#editor-code-size');
+  await expect(size).toContainText('Fits chat');
+  const emptySize = await size.textContent();
+  await palette(page, 'Block').click();
+  const progress = page.locator('#editor-code-size + progress');
+  const initial = Number(await progress.getAttribute('value'));
+  await draw(page, 4, 13, 9, 13);
+  await expect(size).not.toHaveText(emptySize);
+  await expect.poll(async () => Number(await progress.getAttribute('value'))).toBeGreaterThan(initial);
+  await page.keyboard.press('v');
+  await draw(page, 5, 13);
+  await page.keyboard.press('g');
+  await expect(page.locator('#inspector')).toContainText('6 groups selected');
+  await draw(page, 7, 12, 9, 13);
+  await page.keyboard.press('g');
+  await expect(page.locator('#inspector')).toContainText('3 cells · Layer 1');
+  const terrain = page.locator('.layer-sheet').filter({ has: layer(page, 'Layer 1') });
+  const floor = terrain.getByRole('button', { name: 'Select Block Group 1, 3 cells', exact: true });
+  await expect(floor).toHaveAttribute('aria-pressed', 'true');
+  await expect(floor.locator('.layer-item-count')).toHaveText('3 cells');
+  await expect(terrain.getByRole('button', { name: 'Select Block 2, 1 cell' })).toBeVisible();
+  await floor.dblclick();
+  await page.getByRole('textbox', { name: 'Group name' }).fill('Trap floor');
+  await page.getByRole('textbox', { name: 'Group name' }).press('Enter');
+  await expect(terrain.getByRole('button', { name: 'Select Trap floor, 3 cells' })).toHaveAttribute('aria-pressed', 'true');
+
+  await page.getByRole('button', { name: 'Add layer' }).click();
+  await page.keyboard.press('5');
+  await draw(page, 7, 12);
+  const previewPixel = () => page.locator('#page').evaluate(canvas => {
+    const ctx = canvas.getContext('2d');
+    return ctx.getImageData(Math.floor(canvas.width * 7.25 / 32), Math.floor(canvas.height * 15.25 / 18), 1, 1).data[0];
+  });
+  const background = await previewPixel();
+  await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).dblclick();
+  await draw(page, 7, 13, 7, 15);
+  await page.getByRole('button', { name: /^Done/ }).click();
+  await expect(page.getByRole('button', { name: 'Edit connection to Trap floor' })).toBeVisible();
+  await expect.poll(previewPixel).toBeLessThan(background - 15);
+
+  await terrain.getByRole('button', { name: 'Select Trap floor, 3 cells' }).click();
+  await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).click({ modifiers: ['Shift'] });
+  await expect(page.locator('#inspector')).toContainText('2 groups selected across 2 layers');
+  await page.keyboard.press('g');
+  await expect(page.getByRole('button', { name: 'Select Trap floor, 4 cells' })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Copy selection' }).click();
+  await page.getByRole('button', { name: 'Paste selection' }).click();
+  await expect(page.locator('#message')).toHaveText('Selection pasted.');
+  await expect(page.getByRole('button', { name: 'Select Trap floor, 4 cells' })).toHaveCount(2);
+
+  await page.locator('#layer-list').evaluate(list => { list.scrollTop = 0; });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await layer(page, 'Layer 1').dragTo(layer(page, 'Layer 2'), {
+    scroll: 'none', steps: 12,
+    sourcePosition: { x: 30, y: 12 }, targetPosition: { x: 30, y: 12 },
+  });
+  await expect(page.locator('.layer-select').first()).toContainText('Layer 1');
+});
+
+test('select all targets the active layer and shift-click adds a range for grouping', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await palette(page, 'Block').click();
+  for (let x = 4; x < 9; x++) await draw(page, x, 10);
+  await page.getByRole('button', { name: 'Add layer' }).click();
+  await palette(page, 'Trigger').click();
+  await draw(page, 6, 9);
+  await layer(page, 'Layer 1').click();
+
+  const terrain = page.locator('.layer-sheet').filter({ has: layer(page, 'Layer 1') });
+  const row = number => terrain.getByRole('button', { name: `Select Block ${number}, 1 cell`, exact: true });
+  const selected = terrain.locator('.layer-item[aria-pressed=true] .layer-item-name');
+  await page.keyboard.press('Control+a');
+  await expect(selected).toHaveCount(5);
+  await expect(page.getByRole('button', { name: 'Select Trigger 1, 1 cell' })).toHaveAttribute('aria-pressed', 'false');
+
+  await row(4).click();
+  await row(2).click({ modifiers: ['Shift'] });
+  await expect(selected).toHaveText(['Block 2', 'Block 3', 'Block 4']);
+  await page.keyboard.press('g');
+  await expect(terrain.getByRole('button', { name: 'Select Block Group 1, 3 cells' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('g');
+  await expect(selected).toHaveCount(3);
+  await page.keyboard.press('Meta+a');
+  await expect(selected).toHaveCount(5);
+});
+
+test('erase removes the cells under the cursor and Delete removes the selected group', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await palette(page, 'Block').click();
+  await draw(page, 4, 10, 7, 10);
+  const group = count => page.getByRole('button', { name: `Select Block Group 1, ${count} cells` });
+  await expect(group(4)).toBeVisible();
+  await page.keyboard.press('e');
+  await draw(page, 5, 10, 6, 10);
+  await expect(group(2)).toBeVisible();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(group(4)).toBeVisible();
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await page.keyboard.press('v');
+  await draw(page, 7, 10);
+  await expect(group(2)).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Delete');
+  await expect(page.locator('.layer-item')).toHaveCount(0);
+});
+
+test('erase follows the visible stack and leaves items beneath the stroke', async ({ page }) => {
+  const level = emptyLevel(32, 18, 'Erase across layers');
+  const [terrain, events] = level.layers;
+  const marks = addLayer(level, 'Ink & exit');
+  paintObject(level, terrain.id, TYPES.BLOCK, 6, 10);
+  paintTrigger(level, events.id, 6, 10);
+  paintObject(level, marks.id, TYPES.SPAWN, 5, 10);
+  paintObject(level, marks.id, TYPES.EXIT, 8, 10);
+  await page.goto('/');
+  await page.locator('#file').setInputFiles({ name: 'erase.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
+  await expect(page.locator('#title')).toHaveValue(level.name);
+
+  const ink = page.getByRole('button', { name: 'Select Ink blob, 1 cell', exact: true });
+  const block = page.getByRole('button', { name: 'Select Block 1, 1 cell', exact: true });
+  const play = page.getByRole('button', { name: 'Play test' });
+  await page.keyboard.press('e');
+  await page.getByRole('button', { name: 'Solo', exact: true }).click();
+  await draw(page, 5, 10);
+  await expect(ink).toHaveCount(1);
+
+  await page.getByRole('button', { name: 'Stack', exact: true }).click();
+  await draw(page, 5, 10, 8, 10);
+  await expect(page.locator('.layer-item')).toHaveCount(1);
+  await expect(block).toHaveCount(1);
+  await expect(play).toBeDisabled();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.layer-item')).toHaveCount(4);
+  await expect(play).toBeEnabled();
+});
+
+test('a brush stroke joins matching groups, replaces different tiles, and can be undone in one step', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await palette(page, 'Block').click();
+  await draw(page, 5, 10, 6, 10);
+  await draw(page, 9, 10, 10, 10);
+  await page.getByRole('button', { name: 'Select Block Group 1, 2 cells', exact: true }).dblclick();
+  const name = page.getByRole('textbox', { name: 'Group name' });
+  await name.fill('Landing');
+  await name.press('Enter');
+  await palette(page, 'Spike').click();
+  await draw(page, 12, 10, 12, 11);
+  await palette(page, 'Block').click();
+  await draw(page, 3, 10, 13, 10);
+
+  const merged = page.getByRole('button', { name: 'Select Landing, 11 cells' });
+  await expect(merged).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select Spike 1, 1 cell' })).toBeVisible();
+  await expect(page.locator('.layer-item')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('button', { name: 'Select Landing, 2 cells' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select Block Group 2, 2 cells' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select Spike Group 1, 2 cells' })).toBeVisible();
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await expect(merged).toBeVisible();
+
+  await draw(page, 3, 9);
+  await palette(page, 'Trigger').click();
+  await draw(page, 5, 9, 6, 9);
+  const repeatable = page.getByRole('checkbox', { name: 'Repeatable' });
+  await page.getByRole('button', { name: 'Edit trigger', exact: true }).click();
+  await repeatable.check();
+  await page.keyboard.press('Escape');
+  await palette(page, 'Trigger').click();
+  await draw(page, 3, 9, 7, 9);
+  const zone = page.getByRole('button', { name: 'Select Trigger Group 1, 5 cells' });
+  await expect(zone).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Select Block 1, 1 cell' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit trigger', exact: true }).click();
+  await expect(repeatable).toBeChecked();
+  await page.keyboard.press('Escape');
+  await palette(page, 'Block').click(); await draw(page, 7, 9);
+  await expect(page.getByRole('button', { name: 'Select Trigger Group 1, 4 cells' })).toBeVisible();
+});
+
+test('trigger editing moves groups off the page and saves individual connection settings', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await palette(page, 'Block').click(); await draw(page, 4, 14, 5, 14);
+  await palette(page, 'Door').click(); await draw(page, 10, 13);
+  await palette(page, 'Ink blob').click(); await draw(page, 2, 13);
+  await expect(page.getByRole('button', { name: 'Select Door, 1 cell', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select Ink blob, 1 cell', exact: true })).toBeVisible();
+  await palette(page, 'Trigger').click(); await draw(page, 3, 12);
+  const at = await cell(page, 3, 12);
+  await page.mouse.dblclick(at.x, at.y);
+  await expect(page.getByRole('tab', { name: 'Layers' })).toBeHidden();
+
+  await draw(page, 4, 14, 4, 19);
+  const vertical = page.getByRole('spinbutton', { name: 'Vertical offset' });
+  await expect(vertical).toHaveValue('5');
+  await page.keyboard.press('ArrowDown');
+  await expect(vertical).toHaveValue('6');
+  await draw(page, 4, 14, 4, 19);
+  await expect(vertical).toHaveValue('5');
+  await page.keyboard.press('ArrowDown');
+  const speed = page.getByRole('spinbutton', { name: 'Speed (cells/s)' });
+  await speed.fill('27'); await speed.press('Enter');
+  await page.getByRole('combobox', { name: 'Add connection' }).selectOption({ label: 'Door' });
+  await expect(speed).toHaveValue('12');
+  await page.getByRole('button', { name: 'Remove connection to Door' }).click();
+  await expect(page.getByRole('button', { name: 'Remove connection to Door' })).toHaveCount(0);
+  await page.getByRole('combobox', { name: 'Add connection' }).selectOption({ label: 'Door' });
+  await page.getByRole('spinbutton', { name: 'Horizontal offset' }).fill('2');
+  await page.keyboard.press('Escape');
+
+  await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
+  await page.getByRole('button', { name: 'Edit connection to Block Group 1' }).click();
+  await expect(vertical).toHaveValue('6');
+  await expect(speed).toHaveValue('27');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Select Door, 1 cell', exact: true }).click();
+  await page.keyboard.press('ArrowRight');
+  const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
+  const saved = await decodeLevel(await readFile(await (await downloaded).path()));
+  expect(triggers(saved)[0].targets.map(({ x, y, speed }) => [x, y, speed])).toEqual([[4, 20, 27], [5, 20, 27], [12, 13, undefined]]);
+  expect(objects(saved).find(o => o.type === TYPES.EXIT).x).toBe(11);
+});
+
+test('dragging an unselected item moves it, and stacked items can be picked on the canvas and in trigger Layers', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await palette(page, 'Block').click(); await draw(page, 4, 10);
+  await page.getByRole('button', { name: 'Add layer' }).click();
+  await page.keyboard.press('0'); await draw(page, 4, 10);
+  await palette(page, 'Trigger').click(); await draw(page, 3, 12);
+  const saw = page.getByRole('button', { name: 'Select Buzzsaw 1, 1 cell', exact: true });
+  const block = page.getByRole('button', { name: 'Select Block 1, 1 cell', exact: true });
+
+  await page.keyboard.press('v');
+  await page.keyboard.press('Escape');
+  await page.keyboard.down('Shift'); await draw(page, 4, 10, 5, 10); await page.keyboard.up('Shift');
+  await expect(saw).toHaveAttribute('aria-pressed', 'true');
+  await expect(block).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await draw(page, 4, 10, 5, 10);
+  await expect(saw).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#message')).toHaveText('Selection moved.');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.down('Alt'); await draw(page, 4, 10); await page.keyboard.up('Alt');
+  await expect(block).toHaveAttribute('aria-pressed', 'true');
+  await expect(saw).toHaveAttribute('aria-pressed', 'false');
+  await draw(page, 4, 10, 6, 10);
+  await expect(page.locator('#message')).toHaveText('Selection moved.');
+  await page.getByRole('button', { name: 'Undo' }).click();
+
+  await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).dblclick();
+  const layers = page.getByRole('region', { name: 'Layers' });
+  await expect(layers).toBeVisible();
+  await layers.getByRole('button', { name: 'Select Block 1, 1 cell' }).click();
+  await page.keyboard.press('ArrowRight');
+  await layers.getByRole('button', { name: 'Select Buzzsaw 1, 1 cell' }).click();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+
+  const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
+  const saved = await decodeLevel(await readFile(await (await downloaded).path()));
+  const [lower, upper] = objects(saved);
+  expect([lower, upper].map(({ type, x, y }) => [type, x, y])).toEqual([[TYPES.BLOCK, 4, 10], [TYPES.BUZZSAW, 4, 10]]);
+  expect(triggers(saved)[0].targets).toEqual([{ id: lower.id, x: 5, y: 10 }, { id: upper.id, x: 4, y: 11 }]);
+});
+
+test('spike brushes and springs rotate before and after drawing', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  const spike = palette(page, 'Spike');
+  await spike.click();
+  const sample = () => page.locator('#page').evaluate(canvas => {
+    const pixel = canvas.getContext('2d').getImageData(Math.floor(canvas.width * 12.2 / 32), Math.floor(canvas.height * 10.5 / 18), 1, 1);
+    return pixel.data[0];
+  });
+  const blank = await sample();
+  await page.keyboard.press('r');
+  const at = await cell(page, 12, 10);
+  await page.mouse.move(at.x, at.y);
+  await expect.poll(sample).toBeLessThan(blank - 15);
+  await page.mouse.click(at.x, at.y);
+  await page.keyboard.press('v');
+  await draw(page, 12, 10);
+  await page.keyboard.press('r');
+  await expect(page.locator('#message')).toHaveText('Selected tiles rotated.');
+  await palette(page, 'One-way platform').click();
+  await draw(page, 14, 10);
+  await palette(page, 'Spring').click();
+  await page.getByRole('button', { name: 'Rotate (R)' }).click();
+  await draw(page, 16, 10);
+  await page.keyboard.press('8');
+  await page.keyboard.press('r');
+  await draw(page, 18, 10);
+  await page.keyboard.press('9');
+  await draw(page, 20, 10);
+  await page.keyboard.press('c');
+  await draw(page, 22, 10);
+  await page.keyboard.press('v');
+  await draw(page, 15, 9, 20, 11);
+  await page.keyboard.press('g');
+  const mixed = page.getByRole('button', { name: 'Select Group 1, 3 cells' });
+  await expect(mixed).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('r');
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export .moe' }).click();
+  const saved = await decodeLevel(await readFile(await (await downloaded).path()));
+  expect(objects(saved).map(object => object.type)).toEqual([
+    TYPES.SPIKE_DOWN, TYPES.ONE_WAY, TYPES.SPRING_DOWN, TYPES.SMALL_SPIKE_DOWN, TYPES.SPIKE_LINE_RIGHT, TYPES.COIN,
+  ]);
+});
+
+test('page tabs preserve each level, its layers and its undo history', async ({ page }) => {
+  const first = emptyLevel(32, 18, 'First route');
+  paintObject(first, first.layers[0].id, TYPES.BLOCK, 8, 10);
+  await page.addInitScript(draft => localStorage.setItem('margin-of-error:page:v1', draft), stringifyLevel(first));
+  await page.goto('/');
+  const title = page.getByRole('textbox', { name: 'Page title' });
+  const pages = page.getByRole('tab', { name: 'Pages', exact: true }), layers = page.getByRole('tab', { name: 'Layers', exact: true });
+  const pageList = page.getByRole('tabpanel', { name: 'Pages' });
+  const firstPage = pageList.getByRole('button', { name: 'First route' });
+  const secondPage = pageList.getByRole('button', { name: 'Second route' });
+  await expect(page.getByRole('button', { name: 'Select Block 1, 1 cell' })).toBeVisible();
+  await pages.click();
+  await pageList.getByRole('button', { name: 'Add page' }).click();
+  await title.fill('Second route');
+  await firstPage.click();
+  await expect(title).toHaveValue('First route');
+  await expect(firstPage).toHaveAttribute('aria-pressed', 'true');
+  await secondPage.click();
+  await layers.click();
+  await expect(page.locator('.layer-select .name')).toHaveText(['Layer 1']);
+  await expect(page.getByRole('button', { name: 'Select Block 1, 1 cell' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Add layer' }).click();
+  await pages.click();
+  await firstPage.click();
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await secondPage.click();
+  await layers.click();
+  await expect(page.locator('.layer-select .name')).toHaveText(['Layer 2', 'Layer 1']);
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('.layer-select .name')).toHaveText(['Layer 1']);
+  await page.reload();
+  await expect(title).toHaveValue('Second route');
+  await pages.click();
+  await firstPage.click();
+  await layers.click();
+  await expect(page.getByRole('button', { name: 'Select Block 1, 1 cell' })).toBeVisible();
 });
 
 test('a failed sheet tears away cleanly and its ink and traps return in the completion replay', async ({ page }) => {
@@ -257,13 +645,13 @@ test('the standalone game opens the bundled page and replays inside the game scr
   await expect(screen.getByLabel('Level playfield')).toBeVisible();
 
   await page.keyboard.down('ArrowRight');
-  await page.clock.runFor(910);
+  await page.clock.runFor(1090);
   await page.keyboard.down('Space');
-  await page.clock.runFor(840);
+  await page.clock.runFor(530);
   await page.keyboard.up('Space');
-  await page.clock.runFor(225);
+  await page.clock.runFor(1040);
   await page.keyboard.down('Space');
-  await page.clock.runFor(1100);
+  await page.clock.runFor(1400);
   await page.keyboard.up('ArrowRight');
   await page.keyboard.up('Space');
   await expect(replay).toContainText('Page complete in one try');
@@ -295,6 +683,16 @@ test('the standalone game opens the bundled page and replays inside the game scr
   expect((await screen.boundingBox()).height).toBeLessThan((await screen.getByLabel('Level playfield').boundingBox()).height + 3);
   await replayButton.click();
   await expect(replay).toContainText('Replaying your run.');
+  const reloadShortcutsAllowed = await page.evaluate(() => [
+    { ctrlKey: true }, { ctrlKey: true, shiftKey: true }, { metaKey: true },
+  ].map(modifiers => document.body.dispatchEvent(new KeyboardEvent('keydown', {
+    code: 'KeyR', key: 'r', bubbles: true, cancelable: true, ...modifiers,
+  }))));
+  expect(reloadShortcutsAllowed).toEqual([true, true, true]);
+  await expect(replay).toBeVisible();
+  await page.keyboard.press('r');
+  await expect(replay).toBeHidden();
+  await expect(page.locator('#message')).toHaveText('Try again.');
   await page.getByRole('link', { name: 'Level editor' }).click();
   await expect(page.getByRole('textbox', { name: 'Page title' })).toHaveValue('Untitled page');
 });

@@ -1,9 +1,11 @@
-import { TYPES, SOURCES, STUDIO_VERSION, isSpike, objectKey, triggerKey, destination, triggers } from './level.js';
-import { overlaps, spikeVertices } from './engine.js';
+import { TYPES, SOURCES, STUDIO_VERSION, SPRING_SURFACE, BUZZSAW_RADIUS, COIN_RADIUS, isSpike, isSpring, rotation, objectKey, triggerItemKey, destination, triggers } from './level.js';
+import { PLAYER, overlaps } from './engine.js';
+import { spikeTriangles } from './terrain.js';
 import { drawHandwriting, layoutHandwriting } from './handwriting.js';
 
 export const CELL = 30;
 const PAPER = '#f7f0db', GRAPHITE = '#514c51', INK = '#1e1923', RED = '#b6524c', BLUE = '#365f8d';
+const COIN_INK = '#8b631f';
 const SHEET_TINTS = ['#ad5363', '#3c718a', '#98652d', '#716293', '#42796a', '#9e5840'];
 export const sheetTint = index => SHEET_TINTS[index % SHEET_TINTS.length];
 const FONT = '"Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
@@ -39,13 +41,12 @@ function lettering(ctx, text, x, y, size = 13, color = GRAPHITE, align = 'left')
   ctx.font = handFont(size); ctx.textAlign = align; ctx.fillStyle = color; ctx.fillText(text, x, y);
 }
 
-function drawPageHeading(ctx, { name, note }, width, height) {
+function layoutHeading(ctx, { name, note }, width, height) {
   const unit = Math.min(width / 960, height / 315);
   const left = Math.max(58, 64 * unit), available = width - left - 20 * unit;
   let baseline = 43 * unit;
+  const rows = [];
   ctx.save();
-  ctx.textAlign = 'left';
-  ctx.strokeStyle = PAPER; ctx.lineWidth = 4 * unit; ctx.lineJoin = 'round';
   for (const [text, size, color] of [[name, 40, BLUE], [note, 33, '#485d73']]) {
     if (!text) continue;
     ctx.font = handFont(size * unit); ctx.fillStyle = color;
@@ -59,18 +60,32 @@ function drawPageHeading(ctx, { name, note }, width, height) {
       } else line = next;
     }
     lines.push(line);
-    for (const row of lines) {
-      ctx.strokeText(row, left, baseline, available);
-      ctx.fillText(row, left, baseline, available);
+    for (const text of lines) {
+      rows.push({ text, size: size * unit, color, baseline });
       baseline += size * .88 * unit;
     }
   }
   ctx.restore();
+  return { unit, left, available, rows, bottom: baseline };
 }
 
-function drawPaper(ctx, width, height) {
+function drawPageHeading(ctx, { unit, left, available, rows }) {
+  ctx.save();
+  ctx.textAlign = 'left';
+  ctx.strokeStyle = PAPER; ctx.lineWidth = 4 * unit; ctx.lineJoin = 'round';
+  for (const { text, size, color, baseline } of rows) {
+    ctx.font = handFont(size); ctx.fillStyle = color;
+    ctx.strokeText(text, left, baseline, available);
+    ctx.fillText(text, left, baseline, available);
+  }
+  ctx.restore();
+}
+
+function drawPaper(ctx, width, height, header = 0) {
   const w = width * CELL, h = height * CELL;
-  if (paperCache?.width === w && paperCache?.height === h) { ctx.drawImage(paperCache, 0, 0); return; }
+  if (paperCache?.canvas.width === w && paperCache.canvas.height === h && paperCache.header === header) {
+    ctx.drawImage(paperCache.canvas, 0, 0); return;
+  }
   const paper = document.createElement('canvas'); paper.width = w; paper.height = h;
   const output = ctx; ctx = paper.getContext('2d');
   ctx.fillStyle = PAPER; ctx.fillRect(0, 0, w, h);
@@ -78,15 +93,15 @@ function drawPaper(ctx, width, height) {
   for (let i = 0; i < Math.min(2400, w * h / 350); i++) {
     ctx.fillStyle = rng() < .5 ? '#74644b0a' : '#fffdf549'; ctx.fillRect(rng() * w, rng() * h, 1 + rng() * 2, .8);
   }
-  for (let y = CELL; y < h; y += CELL) {
+  for (let y = Math.max(CELL, header); y < h; y += CELL) {
     ctx.strokeStyle = '#8fa9be4d'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y + .35); ctx.lineTo(w, y + .35); ctx.stroke();
   }
-  pencilLine(ctx, [[46, 0], [46.4, h * .32], [45.8, h * .71], [46, h]], '#d3908769', 1.35, 17);
+  if (header < h) pencilLine(ctx, [[46, header], [46.4, header + (h - header) * .32], [45.8, header + (h - header) * .71], [46, h]], '#d3908769', 1.35, 17);
   for (const y of [h * .16, h * .5, h * .84]) {
     ctx.fillStyle = '#b2a58955'; ctx.beginPath(); ctx.ellipse(13.5, y, 5.4, 5.9, -.1, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#8e816b2b'; ctx.lineWidth = 1; ctx.stroke();
   }
-  paperCache = paper; output.drawImage(paper, 0, 0);
+  paperCache = { canvas: paper, header }; output.drawImage(paper, 0, 0);
 }
 
 export function drawLayerThumbnail(canvas, level, layer, index) {
@@ -94,10 +109,11 @@ export function drawLayerThumbnail(canvas, level, layer, index) {
   ctx.fillStyle = PAPER; ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.scale(canvas.width / level.width, canvas.height / level.height);
   for (const o of layer.objects) {
-    if (isSpike(o.type)) {
-      ctx.fillStyle = RED; ctx.beginPath();
-      spikeVertices(o.type, o.x, o.y).forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
-      ctx.closePath(); ctx.fill();
+    if (isSpike(o.type)) drawSpike(ctx, o, RED, null, 1);
+    else if (o.type === TYPES.BUZZSAW || o.type === TYPES.COIN) {
+      const coin = o.type === TYPES.COIN;
+      ctx.fillStyle = coin ? COIN_INK : RED; ctx.beginPath();
+      ctx.arc(o.x + .5, o.y + .5, coin ? COIN_RADIUS : BUZZSAW_RADIUS, 0, 2 * Math.PI); ctx.fill();
     } else {
       const mark = o.type !== TYPES.BLOCK;
       ctx.fillStyle = o.type === TYPES.SPAWN ? INK : o.type === TYPES.EXIT ? BLUE : sheetTint(index);
@@ -118,15 +134,17 @@ function registrationMarks(ctx, w, h, sheets) {
   }
 }
 
-function drawDoor(ctx, object, tint = GRAPHITE) {
+function drawDoor(ctx, object, tint = GRAPHITE, locked) {
   const x = object.x * CELL, y = object.y * CELL;
   ctx.save(); ctx.translate(x, y);
-  ctx.fillStyle = '#b5a5844d'; ctx.beginPath(); ctx.moveTo(4, 29); ctx.lineTo(4, 5); ctx.lineTo(16, 2); ctx.lineTo(26, 5); ctx.lineTo(25, 29); ctx.closePath(); ctx.fill();
-  pencilLine(ctx, [[3, 29], [3, 5], [15, 2], [26, 5], [26, 29]], tint, 2.1, 83);
-  pencilLine(ctx, [[7, 29], [7, 8], [16, 5], [22, 8], [22, 29]], '#797071', 1.35, 5);
-  pencilLine(ctx, [[7, 8], [15, 10], [15, 28]], GRAPHITE, 1.1, 90);
-  ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(19, 18, 1.5, 0, Math.PI * 2); ctx.fill();
-  lettering(ctx, 'out', 15, -3, 10, BLUE, 'center'); ctx.restore();
+  pencilLine(ctx, [[6, 29], [6, 4], [24, 4], [24, 29], [6, 29]], tint, 1.85, 83);
+  if (locked) {
+    ctx.strokeStyle = COIN_INK; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.arc(15, 14, 2.7, Math.PI, 2 * Math.PI); ctx.stroke();
+    pencilLine(ctx, [[11, 14], [19, 14], [19, 21], [11, 21], [11, 14]], COIN_INK, 1.5, 5);
+    pencilLine(ctx, [[15, 17], [15, 18]], COIN_INK, 1.4, 4);
+  } else pencilLine(ctx, [[18, 17], [20, 17]], tint, 1.65, 5);
+  ctx.restore();
 }
 
 function inkBlob(ctx, x, y, w, h, facing = 1, vy = 0, vx = 0, ghost = false, color = INK) {
@@ -166,10 +184,16 @@ function drawStain(ctx, { x, y, seed }, opacity = .22, color = INK) {
   ctx.restore();
 }
 
-function drawSpike(ctx, object, fill) {
-  const vertices = spikeVertices(object.type, object.x, object.y);
-  ctx.fillStyle = fill; ctx.beginPath(); vertices.forEach(([x, y], i) => i ? ctx.lineTo(x * CELL, y * CELL) : ctx.moveTo(x * CELL, y * CELL)); ctx.closePath(); ctx.fill();
-  pencilLine(ctx, [...vertices, vertices[0]].map(([x, y]) => [x * CELL, y * CELL]), '#48444a', 1.05, object.id);
+function drawSpike(ctx, object, fill, outline = '#48444a', scale = CELL, width = 1.05) {
+  for (const triangle of spikeTriangles(object.type)) {
+    const points = triangle.map(([x, y]) => [(object.x + x) * scale, (object.y + y) * scale]);
+    if (fill) {
+      ctx.fillStyle = fill; ctx.beginPath();
+      points.forEach(([x, y], i) => i ? ctx.lineTo(x, y) : ctx.moveTo(x, y));
+      ctx.closePath(); ctx.fill();
+    }
+    if (outline) pencilLine(ctx, [...points, points[0]], outline, width, object.id);
+  }
 }
 
 function cellOutline(ctx, x, y, color, dashed = false) {
@@ -209,21 +233,98 @@ function graphiteTile(ctx, object) {
   ctx.closePath();
 }
 
-function drawObjects(ctx, list, pattern, edit, tint) {
+const sawOutline = Array.from({ length: 36 }, (_, i) => {
+  const angle = i * Math.PI / 18;
+  const radius = CELL * BUZZSAW_RADIUS * (i % 3 === 1 ? 1 : .8);
+  return [Math.cos(angle) * radius, Math.sin(angle) * radius];
+});
+
+function drawBuzzsaw(ctx, { x, y }, tint = GRAPHITE, spin = 0) {
+  ctx.save(); ctx.translate((x + .5) * CELL, (y + .5) * CELL); ctx.rotate(spin);
+  ctx.fillStyle = `${tint}30`; ctx.strokeStyle = tint; ctx.lineWidth = 1.15; ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(...sawOutline[0]);
+  for (let i = 1; i < sawOutline.length; i++) ctx.lineTo(...sawOutline[i]);
+  ctx.closePath(); ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.arc(0, 0, CELL * .14, 0, 2 * Math.PI); ctx.stroke();
+  pencilLine(ctx, [[-2.6, 1.2], [2.6, -1.2]], tint, 1, 9);
+  ctx.restore();
+}
+
+function drawCoin(ctx, { x, y }, tint = COIN_INK) {
+  ctx.save(); ctx.translate((x + .5) * CELL, (y + .5) * CELL);
+  ctx.fillStyle = '#f1cc72'; ctx.strokeStyle = tint; ctx.lineWidth = 1.35;
+  ctx.beginPath(); ctx.arc(0, 0, CELL * COIN_RADIUS, 0, 2 * Math.PI); ctx.fill(); ctx.stroke();
+  ctx.lineWidth = .9;
+  ctx.beginPath(); ctx.arc(0, 0, CELL * .21, .3, 5.7); ctx.stroke();
+  pencilLine(ctx, [[-1.4, -1.9], [1, -3.4], [1, 3.2]], tint, 1.2, 23);
+  ctx.restore();
+}
+
+function drawObjects(ctx, list, pattern, edit, { tint, spin, doorLocked } = {}) {
   ctx.fillStyle = pattern; ctx.beginPath();
   for (const o of list) if (o.type === TYPES.BLOCK) graphiteTile(ctx, o);
   ctx.fill();
   for (const o of list) {
-    if (isSpike(o.type)) drawSpike(ctx, o, pattern);
-    else if (o.type === TYPES.EXIT) drawDoor(ctx, o, tint);
+    if (isSpike(o.type)) drawSpike(ctx, o, pattern, tint);
+    else if (o.type === TYPES.BUZZSAW) drawBuzzsaw(ctx, o, tint, spin);
+    else if (o.type === TYPES.COIN) drawCoin(ctx, o, tint);
+    else if (o.type === TYPES.EXIT) drawDoor(ctx, o, tint, doorLocked);
+    else if (o.type === TYPES.ONE_WAY || isSpring(o.type)) drawSurface(ctx, o, tint);
     else if (o.type === TYPES.SPAWN && edit) {
-      ctx.save(); ctx.globalAlpha *= .72; inkBlob(ctx, o.x + .14, o.y + .24, .72, .76, 1, 0, 0, true); ctx.restore();
+      ctx.save(); ctx.globalAlpha *= .72; drawSpawn(ctx, o); ctx.restore();
       cellOutline(ctx, o.x, o.y, BLUE, true);
     }
   }
 }
 
-function drawReplayLayer(ctx, objects, pattern, recap) {
+function drawSpawn(ctx, { x, y }) {
+  inkBlob(ctx, x + (1 - PLAYER.w) / 2, y + 1 - PLAYER.h, PLAYER.w, PLAYER.h, 1, 0, 0, true);
+}
+
+function drawSelection(ctx, tiles, triggerCells, numbers) {
+  if (!tiles.length && !triggerCells.length) return;
+  const cells = new Map();
+  for (const cell of [...tiles, ...triggerCells]) cells.set(`${cell.x},${cell.y}`, cell);
+  ctx.save();
+  ctx.fillStyle = '#dfeef8da';
+  for (const { x, y } of cells.values()) ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
+  drawObjects(ctx, tiles, '#8db9d6', true, { tint: BLUE });
+  for (const { x, y, trigger } of triggerCells) triggerIcon(ctx, x, y, true, numbers?.get(trigger.id), trigger.source);
+  for (const { x, y } of cells.values()) cellOutline(ctx, x, y, BLUE);
+  ctx.restore();
+}
+
+function drawSurface(ctx, { x, y, type, id }, tint = GRAPHITE) {
+  ctx.save(); ctx.translate(x * CELL, y * CELL);
+  if (type === TYPES.ONE_WAY) {
+    pencilLine(ctx, [[0, 1], [15, 1], [30, 1]], tint, 2, id);
+    pencilLine(ctx, [[3, 6], [28, 6]], tint, 1, id + 1);
+  } else {
+    ctx.translate(CELL / 2, CELL / 2);
+    ctx.rotate(rotation(type) * Math.PI / 2);
+    ctx.translate(-CELL / 2, -CELL / 2);
+    const top = SPRING_SURFACE * CELL;
+    ctx.fillStyle = `${tint}19`; ctx.fillRect(1, top, CELL - 2, CELL - top - 1);
+    pencilLine(ctx, [[1, top], [29, top], [29, 29], [1, 29], [1, top]], tint, 1.1, id);
+    pencilLine(ctx, [[1, top], [29, top]], tint, 1.8, id);
+    pencilLine(ctx, [[8, top + 1], [23, top + 3], [8, top + 5], [23, top + 7], [10, 29]], tint, 1.35, id + 1);
+  }
+  ctx.restore();
+}
+
+export function drawBrushIcon(canvas, type) {
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(canvas.width / CELL, 0, 0, canvas.height / CELL, 0, 0);
+  ctx.clearRect(0, 0, CELL, CELL);
+  const object = { id: 1, type, x: 0, y: 0 };
+  if (type === 'trigger') triggerIcon(ctx, 0, 0, false);
+  else if (type === TYPES.BLOCK) pencilLine(ctx, [[5, 6], [24, 6], [25, 25], [5, 25], [5, 6], [24, 25]], GRAPHITE, 1.5, 2);
+  else if (type === TYPES.SPAWN) drawSpawn(ctx, { ...object, y: -.12 });
+  else drawObjects(ctx, [object], '#61565b26', false);
+}
+
+function drawReplayLayer(ctx, objects, pattern, recap, spin, doorLocked) {
   const winner = recap.sheetCount - 1;
   const base = [], divergent = [], sheets = [];
   for (const object of objects) {
@@ -244,13 +345,13 @@ function drawReplayLayer(ctx, objects, pattern, recap) {
     (seen.size > 1 ? divergent : base).push({ ...object, ...primary });
   }
   ctx.globalAlpha = .55;
-  drawObjects(ctx, base, pattern, false);
+  drawObjects(ctx, base, pattern, false, { spin, doorLocked });
   ctx.globalAlpha = .30;
-  drawObjects(ctx, divergent, pattern, false);
+  drawObjects(ctx, divergent, pattern, false, { spin, doorLocked });
   ctx.globalAlpha = .53;
   sheets.forEach((tiles, index) => {
     const tint = sheetTint(index);
-    drawObjects(ctx, tiles, tint, false, tint);
+    drawObjects(ctx, tiles, tint, false, { tint, spin, doorLocked });
   });
 }
 
@@ -419,48 +520,67 @@ function drawEndingAction(ctx, id, box, unit, progress, circle) {
 }
 
 export function drawPage(ctx, level, options = {}) {
-  const { mode = 'edit', game, hidden = new Set(), selected = new Set(), activeLayer, layerView, trigger, movement = trigger, baseline, drag, hover, deathStain, recap, ending } = options;
+  const { mode = 'edit', game, hidden = new Set(), selected = new Set(), activeLayer, layerView, trigger, movement = trigger,
+    baseline, paths = [], drag, hover, brushPreview, marquee, deathStain, recap, ending, animationTime = 0,
+    view = { x: 0, y: 0, width: level.width, height: level.height } } = options;
   const playing = mode === 'play', configuring = mode === 'configure', light = !playing && layerView === 'light';
+  const spin = animationTime * 9;
   const numbers = !playing && level.version === STUDIO_VERSION ? new Map(triggers(level).map((t, i) => [t.id, `T${i + 1}`])) : null;
-  const w = level.width * CELL, h = level.height * CELL, scale = ctx.canvas.width / w;
-  ctx.setTransform(scale, 0, 0, scale, 0, 0); ctx.save();
-  ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+  const w = level.width * CELL, h = level.height * CELL, scale = ctx.canvas.width / (view.width * CELL);
+  ctx.setTransform(scale, 0, 0, scale, -view.x * CELL * scale, -view.y * CELL * scale); ctx.save();
+  if (!configuring) { ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); }
   if (ending) {
     const thud = ending.stamp >= .42 ? Math.max(0, 1 - (ending.stamp - .42) / .29) : 0;
     const snap = ending.staple >= .51 ? Math.max(0, 1 - (ending.staple - .51) / .22) : 0;
     ctx.translate(0, ending.layout.unit * (2 * thud + snap));
   }
-  drawPaper(ctx, level.width, level.height);
+  const heading = layoutHeading(ctx, level, w, h);
+  const left = view.x * CELL, top = view.y * CELL, right = left + view.width * CELL, bottom = top + view.height * CELL;
+  if (configuring) { ctx.fillStyle = '#ded8cc'; ctx.fillRect(left, top, right - left, bottom - top); }
+  drawPaper(ctx, level.width, level.height, playing ? Math.ceil(heading.bottom / CELL) * CELL : 0);
+  if (configuring) {
+    ctx.strokeStyle = '#5c677326'; ctx.lineWidth = .65; ctx.beginPath();
+    for (let x = left + CELL; x < right; x += CELL) { ctx.moveTo(x, top); ctx.lineTo(x, bottom); }
+    for (let y = top + CELL; y < bottom; y += CELL) { ctx.moveTo(left, y); ctx.lineTo(right, y); }
+    ctx.stroke();
+    ctx.strokeStyle = '#8b7b69'; ctx.lineWidth = 1.3; ctx.strokeRect(0, 0, w, h);
+  }
   if (light || recap) { ctx.fillStyle = '#fffdf34d'; ctx.fillRect(0, 0, w, h); }
   const pattern = graphite(ctx);
+  const coinVisible = object => object.type !== TYPES.COIN || (recap ? !recap.collectedCoins.has(object.id) : game.coinsRemaining.has(object.id));
+  const doorLocked = playing && (recap
+    ? level.layers.some(layer => layer.objects.some(o => o.type === TYPES.COIN && coinVisible(o))) : game.coinsRemaining.size > 0);
+  const targets = new Set(configuring ? movement.targets.map(target => target.id) : []);
+  const drawGhosts = (tiles, alpha) => {
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    drawObjects(ctx, tiles, pattern, false);
+    ctx.restore();
+  };
   const position = o => {
     const staged = configuring ? destination(movement, o, baseline) : o;
-    const offset = drag && selected.has(objectKey(o.group)) ? drag : { x: 0, y: 0 };
+    const offset = drag && selected.has(objectKey(o.group)) && (!configuring || o.type !== TYPES.SPAWN) ? drag : { x: 0, y: 0 };
     return { ...o, x: staged.x + offset.x, y: staged.y + offset.y };
   };
-  if (configuring) {
-    ctx.save(); ctx.globalAlpha = .25;
-    for (const layer of level.layers) if (!hidden.has(layer.id)) drawObjects(ctx, layer.objects.filter(o => movement.targets.some(t => t.id === o.id)).map(o => ({ ...o, ...baseline?.get(o.id) })), pattern, false);
-    ctx.restore();
-  }
   for (const [index, layer] of level.layers.entries()) {
     if (!playing && hidden.has(layer.id)) continue;
+    const tiles = playing ? layer.objects.filter(coinVisible) : layer.objects;
     ctx.save();
-    if (recap) drawReplayLayer(ctx, layer.objects, pattern, recap);
+    if (recap) drawReplayLayer(ctx, tiles, pattern, recap, spin, doorLocked);
     else {
-      const list = playing ? layer.objects.map(o => game.objects.get(o.id)) : layer.objects.map(position);
+      const list = playing ? tiles.map(o => game.objects.get(o.id)) : configuring
+        ? tiles.map(o => ({ ...o, ...baseline?.get(o.id) })) : tiles.map(position);
       if (light) ctx.globalAlpha = layer.id === activeLayer ? .60 : .27;
-      drawObjects(ctx, list, light ? sheetTint(index) : pattern, !playing);
+      drawObjects(ctx, list, light ? sheetTint(index) : pattern, !playing, { spin, doorLocked });
     }
     ctx.restore();
     if (!playing && !configuring) for (const t of layer.triggers) {
-      const offset = drag && selected.has(triggerKey(t.id)) ? drag : { x: 0, y: 0 };
-      for (const c of t.cells) triggerIcon(ctx, c.x + offset.x, c.y + offset.y, selected.has(triggerKey(t.id)), numbers?.get(t.id), t.source);
+      const offset = drag && selected.has(triggerItemKey(t)) ? drag : { x: 0, y: 0 };
+      for (const c of t.cells) triggerIcon(ctx, c.x + offset.x, c.y + offset.y, selected.has(triggerItemKey(t)), numbers?.get(t.id), t.source);
     }
   }
-  if (!ending) drawPageHeading(ctx, level, w, h);
+  if (!ending) drawPageHeading(ctx, heading);
   if (playing) {
-    const p = game.player;
     if (recap) {
       for (const stain of recap.stains) drawStain(ctx, stain, .52, sheetTint(stain.index));
       for (const ghost of recap.ghosts) {
@@ -472,7 +592,10 @@ export function drawPage(ctx, level, options = {}) {
       const occupied = [layout.stamp, layout.staple, layout.actions['watch-replay'], layout.actions['retry-level']];
       for (const reaction of recap.reactions) drawReaction(ctx, reaction, w, h, occupied);
     } else if (deathStain) drawStain(ctx, deathStain, .94);
-    else if (game.status !== 'dead') inkBlob(ctx, p.x, p.y, p.w, p.h, p.facing, p.vy, p.vx);
+    else if (game.status !== 'dead') {
+      const p = game.player;
+      inkBlob(ctx, p.x, p.y, p.w, p.h, p.facing, p.vy, p.vx);
+    }
     if (ending) {
       const { layout, stamp, staple, actions, focused, circle, tries } = ending;
       stampPage(ctx, layout.stamp, layout.unit, stamp, tries);
@@ -480,28 +603,67 @@ export function drawPage(ctx, level, options = {}) {
       for (const [id, progress] of actions) drawEndingAction(ctx, id, layout.actions[id], layout.unit, progress, focused === id ? circle : 0);
     }
   } else {
+    if (configuring) {
+      const ghosts = [];
+      for (const layer of level.layers) if (!hidden.has(layer.id)) for (const tile of layer.objects) {
+        if (!targets.has(tile.id) && !(drag && selected.has(objectKey(tile.group)))) continue;
+        const start = baseline?.get(tile.id) ?? tile, end = position(tile);
+        if (start.x !== end.x || start.y !== end.y) ghosts.push(end);
+      }
+      drawGhosts(ghosts, .45);
+    }
     if (!configuring) {
       ctx.strokeStyle = '#5c677326'; ctx.lineWidth = .65; ctx.beginPath();
       for (let x = CELL; x < w; x += CELL) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
       for (let y = CELL; y < h; y += CELL) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
       ctx.stroke();
     }
+    const selectedTiles = [], selectedTriggerCells = [], arrows = [];
     for (const [index, layer] of level.layers.entries()) if (!hidden.has(layer.id)) {
       for (const o of layer.objects) {
         const pos = position(o), chosen = selected.has(objectKey(o.group));
-        if (configuring && (movement.targets.some(t => t.id === o.id) || chosen && drag)) movementArrow(ctx, baseline?.get(o.id) || o, pos);
-        if (light && isSpike(o.type)) {
-          const points = spikeVertices(o.type, pos.x, pos.y).map(([x, y]) => [x * CELL, y * CELL]);
-          pencilLine(ctx, [...points, points[0]], sheetTint(index), layer.id === activeLayer ? 2.1 : 1.4, o.id);
-        }
+        if (configuring && (targets.has(o.id) || chosen && drag)) arrows.push({ from: baseline?.get(o.id) ?? o, to: pos });
+        if (light && isSpike(o.type)) drawSpike(ctx, { ...o, ...pos }, null, sheetTint(index), CELL, layer.id === activeLayer ? 2.1 : 1.4);
         if (light && layer.id === activeLayer && !chosen && o.type === TYPES.BLOCK) cellOutline(ctx, pos.x, pos.y, `${sheetTint(index)}80`);
-        if (chosen) cellOutline(ctx, pos.x, pos.y, BLUE, true);
+        if (chosen) selectedTiles.push(pos);
       }
-      if (!configuring) for (const t of layer.triggers) if (selected.has(triggerKey(t.id))) for (const c of t.cells) cellOutline(ctx, c.x + (drag?.x || 0), c.y + (drag?.y || 0), BLUE);
+      if (!configuring) for (const t of layer.triggers) {
+        if (!selected.has(triggerItemKey(t))) continue;
+        for (const c of t.cells) selectedTriggerCells.push({ x: c.x + (drag?.x ?? 0), y: c.y + (drag?.y ?? 0), trigger: t });
+      }
+    }
+    if (paths.some(path => path.movement.targets.length)) {
+      const visible = new Map(level.layers.filter(layer => !hidden.has(layer.id)).flatMap(layer => layer.objects.map(o => [o.id, o])));
+      for (const path of paths) {
+        const moves = [];
+        for (const target of path.movement.targets) {
+          const tile = visible.get(target.id);
+          if (!tile) continue;
+          const from = path.baseline?.get(tile.id) || tile;
+          if (from.x !== target.x || from.y !== target.y) moves.push({ from, to: { ...tile, ...target } });
+        }
+        drawGhosts(moves.map(move => move.to), .31);
+        for (const move of moves) movementArrow(ctx, move.from, move.to);
+      }
     }
     if (light) registrationMarks(ctx, w, h, level.layers.length - hidden.size);
     if (configuring) for (const c of trigger.cells) triggerIcon(ctx, c.x, c.y, true, numbers?.get(trigger.id), trigger.source);
-    if (hover && !drag && !configuring) cellOutline(ctx, hover.x, hover.y, '#315a82a0');
+    drawSelection(ctx, selectedTiles, selectedTriggerCells, numbers);
+    for (const { from, to } of arrows) movementArrow(ctx, from, to);
+    if (marquee) {
+      const { left, top, right, bottom } = marquee;
+      const x = left * CELL, y = top * CELL, width = (right - left + 1) * CELL, height = (bottom - top + 1) * CELL;
+      ctx.save();
+      ctx.fillStyle = '#386e9d2b'; ctx.fillRect(x, y, width, height);
+      ctx.lineWidth = 2; ctx.strokeStyle = BLUE; ctx.setLineDash([5, 3]); ctx.strokeRect(x, y, width, height);
+      ctx.restore();
+    } else if (brushPreview) {
+      const { x, y, type } = brushPreview;
+      ctx.save(); ctx.globalAlpha = .4;
+      if (type === 'trigger') triggerIcon(ctx, x, y, true);
+      else drawObjects(ctx, [{ id: 1, type, x, y }], pattern, true);
+      ctx.restore();
+    } else if (hover && !drag && !configuring) cellOutline(ctx, hover.x, hover.y, '#315a82a0');
   }
   ctx.restore();
 }

@@ -1,16 +1,18 @@
 import '@fontsource/caveat/latin-700.css';
 import './style.css';
 import {
-  TYPES, VERSION, STUDIO_VERSION, SOURCES, START, MAX_PAGE_NOTE, emptyLevel, sampleLevel, sampleStudioLevel, cloneLevel, nextId, addLayer,
-  layerById, triggers, objectAt, triggerAt, objectKey, triggerKey, inside,
-  isMovable, paintObject, paintTrigger, removeSelection, moveSelection, selectedObjects,
-  findTrigger, destination, moveDestinations, playabilityIssues, triggerConflicts,
+  TYPES, TYPE_NAMES, VERSION, STUDIO_VERSION, SOURCES, START, MAX_ITEM_NAME, MAX_LAYERS, MAX_PAGE_NOTE, emptyLevel, sampleLevel, sampleStudioLevel, cloneLevel, nextId, addLayer,
+  layerById, triggers, triggerAt, occupied, objectKey, triggerItemKey, cellKey, inside,
+  isMovable, brushType, canRotateTile, rotation, turnTile, paintObject, paintTrigger, extendTrigger, eraseCell, removeSelection, moveSelection, selectedObjects,
+  findTrigger, destination, moveDestinations, connectSelection, validDestination, MIN_SPEED, MAX_SPEED, playabilityIssues, triggerConflicts,
   movements, addClip, moveClip, removeClip, motionBaseline, upgradeToStudio, layerSummary,
 } from './level.js';
-import { validateLevel, stringifyLevel, parseLevel, encodeLevel, decodeLevel } from './format.js';
+import { validateLevel, stringifyLevel, parseLevel, toWire, fromWire, encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, MAP_FORMAT, MAX_COMPRESSED, MAX_CODE_LENGTH } from './format.js';
+import { layerItems, namedItems, connectionIndex, movementConnections, box, itemsInBox, groupingAction, regroup, mergePaintedGroups, copyItems, pasteItems } from './selection.js';
 import { startGame, stepGame, STEP } from './engine.js';
-import { CELL, drawPage, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
+import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } from './replay.js';
+import { decodeReplay, decodeReplayCode, encodeReplay, MAX_REPLAY_FILE, REPLAY_EXTENSION, REPLAY_PREFIX, replayCode } from './replay-format.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
@@ -26,16 +28,20 @@ const studio = params.get('studio') === '1', standalone = params.get('play') ===
 const motionDebug = studio && !standalone;
 const edition = studio ? STUDIO_VERSION : VERSION;
 const DRAFT = `margin-of-error:page:v${edition}`;
+const NOTEBOOK = `margin-of-error:notebook:v${edition}`;
 const exampleLevel = studio ? sampleStudioLevel : sampleLevel;
 const sourceLabels = ['Player enters', 'Moving object enters', 'Either enters'];
-const keys = new Set(), undo = [], redo = [];
-let level = standalone ? exampleLevel() : loadDraft();
-let activeLayer = level.layers.find(l => l.name === 'Graphite')?.id ?? level.layers[0].id;
-let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), hidden = new Set(), layerView = 'stack';
+const keys = new Set(), brushDirections = new Map();
+const { pages, active } = standalone ? { pages: [pageDraft(exampleLevel())], active: 0 } : loadNotebook();
+let pageIndex = active;
+let { level, activeLayer, undo, redo } = pages[pageIndex];
+let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), layerView = 'stack';
 let configId = null, clipId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, dirty = true;
-let attempt = null, attempts = [], tear = null, recap = null;
+let marquee = null, layerDrag = null, layerRangeAnchor = null, treeRevision = 0, renderedTree = -1;
+let canvasView = { x: 0, y: 0, width: level.width, height: level.height };
+let attempt = null, attempts = [], tear = null, recap = null, replayReturn = null;
 let motionLog = [];
-let sidePanel = 'animations';
+let sidePanel = studio ? 'animations' : 'layers';
 let message = 'Draw a group, select it, or play-test the example.', fileBusy = false;
 
 function loadDraft() {
@@ -43,9 +49,40 @@ function loadDraft() {
   catch { /* An unsupported or damaged local draft leaves the example available. */ }
   return exampleLevel();
 }
+
+function pageDraft(level) {
+  const activeLayer = level.layers.find(layer => layer.name === 'Graphite')?.id ?? level.layers[0].id;
+  return { level, activeLayer, undo: [], redo: [] };
+}
+
+function loadNotebook() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(NOTEBOOK));
+    if (Array.isArray(saved?.pages)) {
+      const pages = [];
+      let active = 0;
+      for (const [index, wire] of saved.pages.entries()) {
+        try {
+          const level = fromWire(wire);
+          if (level.version !== edition) continue;
+          if (index === saved.active) active = pages.length;
+          pages.push(pageDraft(level));
+        } catch { /* Keep the other valid pages available. */ }
+      }
+      if (pages.length) return { pages, active };
+    }
+  } catch { /* A notebook that cannot be read leaves the single-page draft available. */ }
+  return { pages: [pageDraft(loadDraft())], active: 0 };
+}
+
+function syncPage() {
+  Object.assign(pages[pageIndex], { level, activeLayer });
+}
+
 function storeDraft() {
-  try { localStorage.setItem(DRAFT, stringifyLevel(level)); }
-  catch { message = 'Could not save this draft on the device. Export a file to keep it.'; }
+  syncPage();
+  try { localStorage.setItem(NOTEBOOK, JSON.stringify({ active: pageIndex, pages: pages.map(page => toWire(page.level)) })); }
+  catch { message = 'Could not save the notebook on this device. Export your page to keep it.'; }
 }
 function setMessage(text) { message = text; $('message').textContent = text; }
 function invalidate() { dirty = true; }
@@ -55,85 +92,409 @@ function currentBaseline() { return studio && currentTrigger() ? motionBaseline(
 function triggerNumber(id) { return triggers(level).findIndex(t => t.id === id) + 1; }
 function selectedTrigger() {
   if (selection.size !== 1) return null;
-  const key = [...selection][0]; return key.startsWith('t:') ? findTrigger(level, Number(key.slice(2))) : null;
+  const chosen = triggers(level).filter(trigger => selection.has(triggerItemKey(trigger)));
+  return chosen.length === 1 ? chosen[0] : null;
 }
-function resetSelection() { selection.clear(); configId = null; clipId = null; mode = 'edit'; drag = null; gesture = null; hover = null; }
+function resetSelection() {
+  selection.clear(); configId = null; clipId = null; mode = 'edit';
+  drag = null; gesture = null; hover = null; marquee = null; layerRangeAnchor = null;
+}
 function validLayer() {
   if (!layerById(level, activeLayer)) activeLayer = level.layers[0].id;
-  hidden = new Set([...hidden].filter(id => layerById(level, id)));
 }
 function hiddenInView() {
-  return layerView === 'solo' ? new Set([...hidden, ...level.layers.filter(l => l.id !== activeLayer).map(l => l.id)]) : hidden;
+  return new Set(mode !== 'configure' && layerView === 'solo' ? level.layers.filter(l => l.id !== activeLayer).map(l => l.id) : []);
 }
-function resizeCanvas() {
-  const dpr = Math.min(2, window.devicePixelRatio || 1), w = level.width * CELL * dpr, h = level.height * CELL * dpr;
+function resizeCanvas(page) {
+  let x = 0, y = 0, right = page.width, bottom = page.height;
+  if (mode === 'configure') {
+    const margin = 4;
+    x -= margin; y -= margin; right += margin; bottom += margin;
+    const movement = activeMovement(currentTrigger());
+    for (const target of [...(movement?.targets ?? []), ...(currentBaseline()?.values() ?? [])]) {
+      x = Math.min(x, target.x - 1); y = Math.min(y, target.y - 1);
+      right = Math.max(right, target.x + 2); bottom = Math.max(bottom, target.y + 2);
+    }
+  }
+  canvasView = { x, y, width: right - x, height: bottom - y };
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const pixelsPerCell = CELL * dpr * (Math.max(page.width, page.height) / Math.max(canvasView.width, canvasView.height));
+  const w = canvasView.width * pixelsPerCell, h = canvasView.height * pixelsPerCell;
   if (canvas.width !== Math.round(w) || canvas.height !== Math.round(h)) { canvas.width = Math.round(w); canvas.height = Math.round(h); }
-  canvas.style.aspectRatio = `${level.width} / ${level.height}`;
+  canvas.style.aspectRatio = `${canvasView.width} / ${canvasView.height}`;
   invalidate();
 }
-function recordChange(before, text) {
+function recordChange(before, text, refreshOptions) {
   if (JSON.stringify(before) === JSON.stringify(level)) return false;
   undo.push(before); if (undo.length > 80) undo.shift(); redo.length = 0;
   if (text) message = text;
-  storeDraft(); refresh(); return true;
+  treeRevision++;
+  storeDraft(); updateCodeSize(); refresh(refreshOptions); return true;
 }
-function change(action, resultMessage) {
-  const before = cloneLevel(level); action(); return recordChange(before, resultMessage);
+function change(action, resultMessage, refreshOptions) {
+  const before = cloneLevel(level); action(); return recordChange(before, resultMessage, refreshOptions);
 }
 function replaceLevel(next, text) {
-  const before = cloneLevel(level); level = next; resetSelection(); hidden.clear(); validLayer();
-  if (!recordChange(before, text)) { message = text; refresh(); }
+  const before = cloneLevel(level); level = next; resetSelection(); validLayer();
+  if (!recordChange(before, text)) { treeRevision++; message = text; refresh(); }
 }
 function restoreHistory(source, target) {
   if (!source.length || mode === 'play') return;
+  const triggerId = configId, movementId = clipId, selected = [...selection];
   target.push(cloneLevel(level)); level = source.pop(); resetSelection(); validLayer();
-  message = source === undo ? 'Undone.' : 'Redone.'; storeDraft(); refresh();
+  const trigger = triggerId === null ? null : findTrigger(level, triggerId);
+  if (trigger) {
+    mode = 'configure'; configId = triggerId; clipId = movementId;
+    const keys = new Set(namedItems(level).map(item => item.key));
+    selection = new Set([...selected].filter(key => keys.has(key)));
+  }
+  treeRevision++;
+  message = source === undo ? 'Undone.' : 'Redone.'; storeDraft(); updateCodeSize(); refresh();
+}
+
+function switchPage(index, text) {
+  if (mode !== 'edit' || fileBusy || gesture || index === pageIndex || !pages[index]) return;
+  syncPage();
+  pageIndex = index;
+  ({ level, activeLayer, undo, redo } = pages[index]);
+  resetSelection();
+  treeRevision++;
+  message = text ?? `Opened ${level.name}.`;
+  storeDraft(); updateCodeSize(); refresh();
+}
+
+function addPage() {
+  if (mode !== 'edit' || fileBusy || gesture) return;
+  pages.push(pageDraft(emptyLevel(32, 18, 'Untitled page', edition, ['Layer 1'])));
+  switchPage(pages.length - 1, 'Blank page. Draw a floor, place the ink blob and a door.');
+}
+
+function refreshPages() {
+  const list = $('page-list');
+  for (const [index, page] of pages.entries()) {
+    let button = list.children[index];
+    if (!button) {
+      button = document.createElement('button');
+      button.type = 'button';
+      button.addEventListener('click', () => switchPage(index));
+      list.append(button);
+    }
+    button.title = index === pageIndex ? level.name : page.level.name;
+    if (button.textContent !== button.title) button.textContent = button.title;
+    button.setAttribute('aria-pressed', String(index === pageIndex));
+    button.disabled = mode !== 'edit' || fileBusy;
+  }
+  $('add-page').disabled = mode !== 'edit' || fileBusy;
 }
 
 const palette = [
-  [TYPES.BLOCK, 'Block', '', 'block'], [TYPES.SPIKE_UP, 'Up spike', '▲', ''],
-  [TYPES.SPIKE_LEFT, 'Left spike', '◀', ''], [TYPES.SPIKE_RIGHT, 'Right spike', '▶', ''],
-  [TYPES.SPIKE_DOWN, 'Down spike', '▼', ''], [TYPES.EXIT, 'Door', '▯', 'door'],
-  [TYPES.SPAWN, 'Ink blob', '●', 'ink'], ['trigger', 'Trigger', 'ϟ', 'trigger'],
+  [TYPES.BLOCK, 'Block'],
+  [TYPES.SPIKE_UP, 'Spike'],
+  [TYPES.EXIT, 'Door'],
+  [TYPES.SPAWN, 'Ink blob'],
+  ['trigger', 'Trigger'],
+  [TYPES.ONE_WAY, 'One-way platform'],
+  [TYPES.SPRING, 'Spring'],
+  [TYPES.SMALL_SPIKE_UP, 'Small Spike'],
+  [TYPES.SPIKE_LINE_UP, 'Spike Line'],
+  [TYPES.BUZZSAW, 'Buzzsaw'],
+  [TYPES.COIN, 'Coin', 'C'],
 ];
-const paletteButtons = new Map();
-for (const [value, label, glyph, name] of palette) {
-  const button = document.createElement('button'); button.type = 'button';
-  const icon = document.createElement('span'); icon.className = `glyph ${name}`; icon.textContent = glyph; icon.setAttribute('aria-hidden', 'true');
-  const text = document.createElement('span'); text.textContent = label; button.append(icon, text);
-  button.addEventListener('click', () => { brush = value; tool = 'paint'; selection.clear(); message = value === 'trigger' ? 'Draw trigger cells on the active layer. Select the group to set destinations.' : `Draw ${label.toLowerCase()} on the active layer.`; refresh(); });
-  $('palette').append(button); paletteButtons.set(value, button);
+const paletteButtons = new Map(), paletteKeys = new Map();
+for (const [value, label, shortcut = String((paletteButtons.size + 1) % 10)] of palette) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  const icon = document.createElement('canvas');
+  icon.width = icon.height = 60;
+  icon.className = 'brush-icon';
+  icon.setAttribute('aria-hidden', 'true');
+  drawBrushIcon(icon, value);
+  const text = document.createElement('span');
+  text.textContent = label;
+  button.title = `${label} (${shortcut})`;
+  button.setAttribute('aria-keyshortcuts', shortcut);
+  const key = document.createElement('kbd');
+  key.textContent = shortcut;
+  key.setAttribute('aria-hidden', 'true');
+  button.append(icon, text, key);
+  button.addEventListener('click', () => {
+    brush = brushDirections.get(value) ?? value;
+    tool = 'paint';
+    selection.clear();
+    message = `Draw ${label.toLowerCase()} on ${layerById(level, activeLayer).name}.`;
+    refresh();
+  });
+  $('palette').append(button);
+  paletteButtons.set(value, button);
+  paletteKeys.set(shortcut.toLowerCase(), button);
+}
+
+function renameInline(button, value, label, save, allowEmpty = false) {
+  const input = document.createElement('input');
+  input.className = 'inline-name';
+  input.value = value;
+  input.maxLength = MAX_ITEM_NAME;
+  input.autocomplete = 'off';
+  input.setAttribute('aria-label', label);
+  const header = button.closest('.layer-row');
+  if (header) header.draggable = false;
+  button.replaceWith(input);
+  input.focus();
+  input.select();
+  let finished = false;
+  const finish = apply => {
+    if (finished || !input.isConnected) return;
+    finished = true;
+    const name = input.value.trim(), focused = document.activeElement === input;
+    input.replaceWith(button);
+    if (header) header.draggable = mode === 'edit';
+    if (focused) button.focus({ preventScroll: true });
+    if (apply && name !== value && (name || allowEmpty)) save(name);
+  };
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(event.key === 'Enter');
+  });
+}
+
+function renameOnDoubleClick(button, rename, doubleClick = rename) {
+  button.addEventListener('dblclick', event => {
+    event.preventDefault();
+    if (mode === 'edit') doubleClick();
+  });
+  button.addEventListener('keydown', event => {
+    if (event.key !== 'F2' || mode !== 'edit') return;
+    event.preventDefault();
+    rename();
+  });
+}
+
+function selectItems(items, action = 'replace') {
+  layerRangeAnchor = null;
+  if (action === 'replace') selection.clear();
+  const remove = action === 'toggle' && items.every(key => selection.has(key));
+  for (const key of items) {
+    if (remove) selection.delete(key);
+    else selection.add(key);
+  }
+  tool = 'select';
+  if (mode === 'edit') clipId = null;
+}
+
+function reorderLayer(id, targetId, above) {
+  if (id === targetId) return;
+  change(() => {
+    const layer = layerById(level, id);
+    level.layers.splice(level.layers.indexOf(layer), 1);
+    const index = level.layers.findIndex(candidate => candidate.id === targetId);
+    level.layers.splice(index + Number(above), 0, layer);
+  }, 'Layer order updated.');
+}
+
+function attachLayerReorder(row, id) {
+  row.addEventListener('dragstart', event => {
+    if (mode !== 'edit' || typing(event.target)) return;
+    layerDrag = id;
+    event.dataTransfer.setData('text/plain', String(id));
+    event.dataTransfer.effectAllowed = 'move';
+  });
+  row.addEventListener('dragend', () => {
+    layerDrag = null;
+    for (const target of $('layer-list').querySelectorAll('[data-drop]')) delete target.dataset.drop;
+  });
+  row.addEventListener('dragover', event => {
+    if (layerDrag === null || layerDrag === id || mode !== 'edit') return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = row.getBoundingClientRect();
+    row.dataset.drop = event.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
+  });
+  row.addEventListener('dragleave', event => {
+    if (!row.contains(event.relatedTarget)) delete row.dataset.drop;
+  });
+  row.addEventListener('drop', event => {
+    if (layerDrag === null || layerDrag === id || !row.dataset.drop) return;
+    event.preventDefault();
+    reorderLayer(layerDrag, id, row.dataset.drop === 'above');
+    layerDrag = null;
+  });
+}
+
+let treeRows = [], treeItems = [];
+const canTarget = item => item.tiles.some(tile => isMovable(tile.type));
+
+function selectLayerItems(items, action) {
+  const allowed = mode === 'configure' ? items.filter(canTarget) : items;
+  selectItems(allowed.map(item => item.key), action);
+}
+
+function buildLayerTree() {
+  const list = $('layer-list'), scroll = list.scrollTop;
+  const focus = list.contains(document.activeElement) ? document.activeElement.dataset.layerFocus : null;
+  list.replaceChildren();
+  treeItems = namedItems(level);
+  const targetItems = connectionIndex(treeItems);
+  treeRows = [];
+  const childrenByOwner = new Map();
+  for (const item of treeItems) {
+    if (!childrenByOwner.has(item.owner)) childrenByOwner.set(item.owner, []);
+    childrenByOwner.get(item.owner).push(item);
+  }
+  for (const [index, layer] of [...level.layers.entries()].reverse()) {
+    const sheet = document.createElement('section'), row = document.createElement('div');
+    sheet.className = 'layer-sheet';
+    row.className = 'layer-row';
+    const localItems = layerItems(layer);
+    const select = document.createElement('button');
+    select.type = 'button';
+    select.className = 'layer-select';
+    select.dataset.layerFocus = `layer-${layer.id}`;
+    select.title = 'Double-click to rename. Drag to reorder.';
+    const preview = document.createElement('canvas');
+    preview.width = 120;
+    preview.height = 68;
+    preview.className = 'layer-thumbnail';
+    preview.setAttribute('aria-hidden', 'true');
+    preview.style.borderColor = sheetTint(index);
+    drawLayerThumbnail(preview, level, layer, index);
+    const copy = document.createElement('span');
+    copy.className = 'layer-copy';
+    const name = document.createElement('span');
+    name.className = 'name';
+    name.textContent = layer.name;
+    const contents = document.createElement('span');
+    contents.className = 'layer-contents';
+    contents.textContent = layerSummary(layer);
+    copy.append(name, contents);
+    select.append(preview, copy);
+    select.addEventListener('click', event => {
+      activeLayer = layer.id;
+      if (tool === 'select' || event.shiftKey || $('multi').checked) {
+        selectLayerItems(localItems, event.shiftKey || $('multi').checked ? 'toggle' : 'replace');
+      } else layerRangeAnchor = null;
+      refresh();
+    });
+    renameOnDoubleClick(select, () => renameInline(select, layerById(level, layer.id).name, 'Layer name', value => {
+      change(() => { layerById(level, layer.id).name = value; }, 'Layer renamed.');
+    }));
+    attachLayerReorder(row, layer.id);
+    row.append(select);
+    sheet.append(row);
+    const children = document.createElement('div'), childRows = [];
+    const layerChildren = childrenByOwner.get(layer.id) ?? [];
+    children.className = 'layer-children';
+    for (const [itemIndex, item] of layerChildren.entries()) {
+      const itemName = item.name;
+      const suffix = `${item.cells.length} ${item.cells.length === 1 ? 'cell' : 'cells'}`;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'layer-item';
+      button.setAttribute('aria-label', `Select ${itemName}, ${suffix}`);
+      const [trigger] = item.triggers;
+      const editableTrigger = trigger && item.triggers.length === 1;
+      button.title = `${itemName} · ${suffix}. ${editableTrigger ? 'Double-click to edit trigger. F2 to rename.' : 'Double-click to rename.'}`;
+      button.dataset.layerFocus = `item-${item.key}`;
+      const child = document.createElement('div');
+      child.className = 'layer-child';
+      const title = document.createElement('span');
+      title.className = 'layer-item-name';
+      title.textContent = itemName;
+      const count = document.createElement('span');
+      count.className = 'layer-item-count';
+      count.textContent = item.layers.size > 1 ? `${suffix} · ${item.layers.size} layers` : suffix;
+      count.setAttribute('aria-hidden', 'true');
+      button.addEventListener('click', event => {
+        activeLayer = layer.id;
+        const anchor = layerRangeAnchor;
+        const start = event.shiftKey && selection.has(anchor) ? layerChildren.findIndex(candidate => candidate.key === anchor) : -1;
+        if (start >= 0) {
+          const range = layerChildren.slice(Math.min(start, itemIndex), Math.max(start, itemIndex) + 1);
+          selectLayerItems(range, 'extend');
+          layerRangeAnchor = anchor;
+        } else {
+          selectItems([item.key], event.shiftKey || $('multi').checked ? 'toggle' : 'replace');
+          if (selection.has(item.key)) layerRangeAnchor = item.key;
+        }
+        refresh();
+      });
+      renameOnDoubleClick(button, () => renameInline(button, level.names?.[item.key] ?? '', 'Group name', value => {
+        change(() => {
+          if (value) {
+            level.names ??= {};
+            level.names[item.key] = value;
+          } else if (level.names) {
+            delete level.names[item.key];
+            if (!Object.keys(level.names).length) delete level.names;
+          }
+        }, 'Group name updated.');
+      }, true), editableTrigger ? () => beginConfigure(trigger.id) : undefined);
+      button.append(title, count);
+      child.append(button);
+      children.append(child);
+      if (trigger) appendTriggerLinks(children, item.triggers, targetItems);
+      childRows.push({ item, button });
+    }
+    if (childRows.length) sheet.append(children);
+    list.append(sheet);
+    treeRows.push({ id: layer.id, row, select, localItems, childRows });
+  }
+  renderedTree = treeRevision;
+  list.scrollTop = scroll;
+  if (focus) list.querySelector(`[data-layer-focus="${focus}"]`)?.focus({ preventScroll: true });
 }
 
 function refreshLayers() {
-  const list = $('layer-list'), scroll = list.scrollTop; list.replaceChildren();
-  for (const [index, layer] of [...level.layers.entries()].reverse()) {
-    const row = document.createElement('div'); row.className = `layer-row${layer.id === activeLayer ? ' active' : ''}${hidden.has(layer.id) ? ' dim' : ''}`;
-    const eye = document.createElement('button'); eye.type = 'button'; eye.className = 'visible'; eye.textContent = hidden.has(layer.id) ? '◌' : '◉';
-    eye.title = hidden.has(layer.id) ? `Show ${layer.name}` : `Hide ${layer.name}`; eye.setAttribute('aria-label', eye.title);
-    eye.addEventListener('click', () => {
-      if (hidden.has(layer.id)) hidden.delete(layer.id); else {
-        hidden.add(layer.id); for (const o of layer.objects) selection.delete(objectKey(o.group)); for (const t of layer.triggers) selection.delete(triggerKey(t.id));
-      }
-      message = hidden.has(layer.id) ? 'Layer hidden in the editor only.' : 'Layer shown.'; refresh();
-    });
-    const select = document.createElement('button'); select.type = 'button'; select.className = 'layer-select'; select.setAttribute('aria-pressed', String(layer.id === activeLayer));
-    const preview = document.createElement('canvas'); preview.width = 120; preview.height = 68; preview.className = 'layer-thumbnail'; preview.setAttribute('aria-hidden', 'true'); preview.style.borderColor = sheetTint(index);
-    drawLayerThumbnail(preview, level, layer, index);
-    const copy = document.createElement('span'); copy.className = 'layer-copy';
-    const name = document.createElement('span'); name.className = 'name'; name.textContent = layer.name;
-    const contents = document.createElement('span'); contents.className = 'layer-contents'; contents.textContent = layerSummary(layer); select.title = `${layer.name}: ${contents.textContent}`;
-    copy.append(name, contents); select.append(preview, copy); select.addEventListener('click', () => { activeLayer = layer.id; message = `Active layer: ${layer.name}.`; refresh(); });
-    row.append(eye, select); list.append(row);
+  if (renderedTree !== treeRevision) buildLayerTree();
+  for (const { id, row, select, localItems, childRows } of treeRows) {
+    const items = mode === 'configure' ? localItems.filter(canTarget) : localItems;
+    row.classList.toggle('active', id === activeLayer);
+    row.draggable = mode === 'edit' && !row.querySelector('input');
+    select.setAttribute('aria-pressed', String(items.length > 0 && items.every(item => selection.has(item.key))));
+    for (const { item, button } of childRows) {
+      button.disabled = mode === 'configure' && !canTarget(item);
+      button.setAttribute('aria-pressed', String(selection.has(item.key)));
+    }
   }
-  list.scrollTop = scroll;
-  const index = level.layers.findIndex(l => l.id === activeLayer);
-  $('layer-name').value = level.layers[index].name;
-  $('layer-up').disabled = index === level.layers.length - 1;
-  $('layer-down').disabled = index === 0;
+  const index = level.layers.findIndex(layer => layer.id === activeLayer);
+  $('layer-up').disabled = index === level.layers.length - 1 || mode === 'configure';
+  $('layer-down').disabled = index === 0 || mode === 'configure';
   $('remove-layer').disabled = level.layers.length <= 1 || mode === 'configure';
-  $('add-layer').disabled = level.layers.length >= 32;
+  $('add-layer').disabled = level.layers.length >= MAX_LAYERS || mode === 'configure';
 }
+
+const editorItems = () => renderedTree === treeRevision ? treeItems : namedItems(level);
+const selectedItems = () => editorItems().filter(item => selection.has(item.key));
+
+function groupSelection() {
+  if (mode !== 'edit') return;
+  const chosen = selectedItems(), action = groupingAction(chosen);
+  if (!action) return;
+  change(() => { selection = regroup(level, chosen); }, action === 'Group' ? 'Selection grouped.' : 'Selection ungrouped.');
+}
+
+function rotateTiles() {
+  if (mode !== 'edit') return;
+  if (tool === 'paint' && canRotateTile(brush)) {
+    const type = brushType(brush), button = paletteButtons.get(type);
+    brush = turnTile(brush);
+    brushDirections.set(type, brush);
+    drawBrushIcon(button.querySelector('canvas'), brush);
+    const direction = ['up', 'right', 'down', 'left'][rotation(brush)];
+    button.title = `${TYPE_NAMES[type]} pointing ${direction} (R to rotate)`;
+    message = `${TYPE_NAMES[type]} points ${direction}.`;
+    refresh();
+    return;
+  }
+  const tiles = selectedObjects(level, selection).filter(tile => canRotateTile(tile.type));
+  if (tiles.length) change(() => {
+    for (const tile of tiles) tile.type = turnTile(tile.type);
+  }, 'Selected tiles rotated.');
+}
+$('rotate-tiles').addEventListener('click', rotateTiles);
+$('group-items').addEventListener('click', groupSelection);
 
 function inspectorButton(text, handler, className = '') {
   const button = document.createElement('button'); button.type = 'button'; button.className = `action ${className}`; button.textContent = text; button.addEventListener('click', handler); return button;
@@ -146,37 +507,151 @@ function selectSetting(parent, name, options, value, onChange, disabled = false)
   select.value = value; select.addEventListener('change', () => onChange(Number(select.value)));
   parent.append(label, select);
 }
-function triggerSettings(parent, trigger, movement = trigger) {
+function triggerSettings(parent, trigger, movement) {
   const label = document.createElement('label'); label.className = 'check';
-  const repeat = document.createElement('input'); repeat.type = 'checkbox'; repeat.checked = trigger.repeat; repeat.addEventListener('change', () => change(() => { trigger.repeat = repeat.checked; }, repeat.checked ? (studio ? 'Sequence can run again after it completes.' : 'Trigger repeats each time a cell is entered.') : 'Trigger fires once per attempt.'));
+  const repeat = document.createElement('input'); repeat.type = 'checkbox'; repeat.checked = trigger.repeat; repeat.addEventListener('change', () => change(() => { trigger.repeat = repeat.checked; }, repeat.checked ? (studio ? 'Sequence can run again after it completes.' : 'Trigger repeats each time a cell is entered.') : 'Trigger fires once per attempt.', { keepTriggerEditor: true }));
   label.append(repeat, ' Repeatable'); parent.append(label);
   if (studio) {
     selectSetting(parent, 'Activated by', sourceLabels.map((text, id) => [id, text]), trigger.source, value => change(() => { trigger.source = value; }, 'Trigger source updated.'));
     const index = trigger.clips.indexOf(movement);
     selectSetting(parent, 'Start movement', index === 0 ? [[START.AFTER, 'On trigger']] : [[START.AFTER, 'After previous'], [START.WITH, 'With previous']], movement.start, value => change(() => { movement.start = value; }, 'Animation timing updated.'), index === 0);
   }
-  const speedLabel = document.createElement('label'), speed = document.createElement('input'); speed.type = 'range'; speed.min = 1; speed.max = 40; speed.value = movement.speed;
-  const value = document.createElement('b'); value.textContent = `${movement.speed} cells/s`; speed.setAttribute('aria-label', 'Trigger movement speed');
-  speedLabel.append('Movement speed', value); parent.append(speedLabel, speed);
-  speed.addEventListener('input', () => { value.textContent = `${speed.value} cells/s`; });
-  speed.addEventListener('change', () => change(() => { movement.speed = Number(speed.value); }, 'Movement speed updated.'));
-  const stat = document.createElement('div'); stat.className = 'stat'; stat.textContent = `${trigger.cells.length} trigger cell${trigger.cells.length === 1 ? '' : 's'} · ${movement.targets.length} target${movement.targets.length === 1 ? '' : 's'}`; parent.append(stat);
+}
+
+function connectionSummary({ dx, dy, speed }) {
+  const horizontal = dx ? `${Math.abs(dx)} ${dx < 0 ? 'left' : 'right'}` : '';
+  const vertical = dy ? `${Math.abs(dy)} ${dy < 0 ? 'up' : 'down'}` : '';
+  const distance = dx === null || dy === null ? 'Mixed offsets' : [horizontal, vertical].filter(Boolean).join(', ') || 'At start';
+  return `${distance} · ${speed === null ? 'Mixed speeds' : `${speed} cells/s`}`;
+}
+
+function appendTriggerLinks(parent, targets, byId) {
+  const links = document.createElement('div'); links.className = 'trigger-links';
+  for (const trigger of targets) for (const [index, movement] of movements(trigger).entries()) {
+    const prefix = trigger.clips ? `Movement ${index + 1} · ` : '';
+    if (targets.length > 1 && index === 0) {
+      links.append(inspectorButton(`Edit trigger ${triggerNumber(trigger.id)}`, () => beginConfigure(trigger.id)));
+    }
+    const baseline = trigger.clips ? motionBaseline(trigger, movement.id) : undefined;
+    for (const connection of movementConnections(movement, byId, baseline)) {
+      const { item } = connection;
+      const link = inspectorButton(item.name, () => beginConfigure(trigger.id, movement.id, item.key), 'trigger-link');
+      link.setAttribute('aria-label', `${prefix}Edit connection to ${item.name}`);
+      const detail = document.createElement('small'); detail.textContent = prefix + connectionSummary(connection);
+      link.append(detail); links.append(link);
+    }
+  }
+  if (links.childElementCount) parent.append(links);
+}
+
+function editConnection(connection, field, value) {
+  if (!Number.isInteger(value) || (field === 'speed' && (value < MIN_SPEED || value > MAX_SPEED))) {
+    setMessage(field === 'speed' ? `Enter a speed from ${MIN_SPEED} to ${MAX_SPEED} cells/s.` : 'Enter a whole number of cells.');
+    return false;
+  }
+  const edited = new Map(connection.tiles.map(({ target, origin }) => [target.id, {
+    ...target, [field]: field === 'speed' ? value : origin[field] + value,
+  }]));
+  if ([...edited.values()].some(target => !validDestination(level, target.x, target.y))) {
+    setMessage('That destination is too far outside the page.');
+    return false;
+  }
+  const changed = change(() => {
+    for (const { target } of connection.tiles) Object.assign(target, edited.get(target.id));
+  }, 'Connection updated.', { keepTriggerEditor: true });
+  if (changed) connection[field === 'speed' ? 'speed' : `d${field}`] = value;
+  return changed;
+}
+
+function renderConnectionFields(card, connection, summary) {
+  const fields = document.createElement('div'); fields.className = 'connection-fields';
+  for (const [field, title, current] of [
+    ['x', 'Horizontal offset', connection.dx], ['y', 'Vertical offset', connection.dy], ['speed', 'Speed (cells/s)', connection.speed],
+  ]) {
+    const label = document.createElement('label'); label.textContent = title;
+    const input = document.createElement('input'); input.type = 'number'; input.step = 1;
+    input.id = `connection-${connection.item.key}-${field}`;
+    if (field === 'speed') { input.min = MIN_SPEED; input.max = MAX_SPEED; }
+    if (current === null) input.placeholder = 'Mixed';
+    else input.value = current;
+    input.addEventListener('change', () => {
+      if (editConnection(connection, field, input.valueAsNumber)) summary.textContent = connectionSummary(connection);
+      else input.value = connection[field === 'speed' ? 'speed' : `d${field}`] ?? '';
+    });
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } });
+    label.append(input); fields.append(label);
+  }
+  card.append(fields);
+}
+
+function refreshTriggerEditor() {
+  const trigger = currentTrigger(), movement = activeMovement(trigger);
+  if (!movement) return;
+  const panel = $('trigger-editor'), controls = $('trigger-controls'), rows = $('trigger-connections');
+  const focused = panel.contains(document.activeElement) ? document.activeElement.id : '';
+  const items = editorItems(), baseline = currentBaseline();
+  $('trigger-editor-title').textContent = items.find(item => item.key === triggerItemKey(trigger))?.name ?? `Trigger ${triggerNumber(trigger.id)}`;
+  controls.replaceChildren(); rows.replaceChildren();
+  triggerSettings(controls, trigger, movement);
+  if (studio) {
+    selectSetting(controls, 'Movement', trigger.clips.map((clip, index) => [clip.id, `Movement ${index + 1}`]), movement.id,
+      id => beginConfigure(trigger.id, id));
+    clipControls(controls, trigger, movement);
+    const add = inspectorButton('Add movement', () => appendMovement(trigger));
+    add.disabled = trigger.clips.length >= 64; controls.append(add);
+  }
+
+  const connectedIds = new Set(movement.targets.map(target => target.id));
+  const available = items.filter(item => item.tiles.some(tile => isMovable(tile.type) && !connectedIds.has(tile.id)));
+  const add = document.createElement('select'); add.setAttribute('aria-label', 'Add connection');
+  const prompt = document.createElement('option'); prompt.value = ''; prompt.textContent = 'Add connection…'; add.append(prompt);
+  for (const item of available) {
+    const option = document.createElement('option'); option.value = item.key; option.textContent = item.name; add.append(option);
+  }
+  add.disabled = !available.length;
+  add.addEventListener('change', () => {
+    if (!add.value) return;
+    selectItems([add.value]);
+    change(() => connectSelection(level, movement, selection, baseline), 'Connection added.');
+    $(`select-connection-${[...selection][0]}`)?.focus({ preventScroll: true });
+  });
+  rows.append(add);
+  if (!movement.targets.length) inspectorText(rows, 'Drag an item to connect it and set where it moves.');
+  for (const connection of movementConnections(movement, connectionIndex(items), baseline)) {
+    const { item, tiles } = connection;
+    const card = document.createElement('section'); card.className = 'connection-card';
+    const head = document.createElement('div'); head.className = 'connection-head';
+    const select = inspectorButton(item.name, () => { selectItems([item.key]); refresh(); }, 'connection-select');
+    const selected = selection.has(item.key);
+    select.id = `select-connection-${item.key}`;
+    select.setAttribute('aria-pressed', String(selected));
+    const summary = document.createElement('small'); summary.textContent = connectionSummary(connection);
+    select.append(summary);
+    const remove = inspectorButton('Remove', () => change(() => {
+      const ids = new Set(tiles.map(({ target }) => target.id));
+      movement.targets = movement.targets.filter(target => !ids.has(target.id));
+    }, 'Connection removed.'), 'danger');
+    remove.setAttribute('aria-label', `Remove connection to ${item.name}`);
+    head.append(select, remove); card.append(head);
+    if (selected && selection.size === 1) renderConnectionFields(card, connection, summary);
+    rows.append(card);
+  }
+  if (focused) $(focused)?.focus({ preventScroll: true });
 }
 
 function selectSequence(trigger, clip) {
-  mode = 'edit'; configId = null; selection = new Set([triggerKey(trigger.id)]);
+  mode = 'edit'; configId = null; selection = new Set([triggerItemKey(trigger)]);
   sidePanel = 'animations';
-  clipId = (clip || trigger.clips[0]).id; tool = 'select'; drag = null; gesture = null;
+  clipId = clip?.id ?? null; tool = 'select'; drag = null; gesture = null;
   const layer = level.layers.find(l => l.triggers.includes(trigger));
-  if (layer) { activeLayer = layer.id; hidden.delete(layer.id); }
-  message = `Selected T${triggerNumber(trigger.id)}. Choose a movement to edit its path.`; refresh();
+  if (layer) activeLayer = layer.id;
+  message = `T${triggerNumber(trigger.id)} fires when ${sourceLabels[trigger.source].toLowerCase()}. Choose a movement to edit its path.`; refresh();
 }
 
 function appendMovement(trigger) {
-  change(() => {
-    const clip = addClip(level, trigger);
-    if (clip) { mode = 'edit'; configId = null; clipId = clip.id; selection = new Set([triggerKey(trigger.id)]); }
-  }, 'Movement added after the previous animation.');
+  let clip;
+  change(() => { clip = addClip(level, trigger); }, 'Movement added after the previous animation.');
+  if (clip) beginConfigure(trigger.id, clip.id);
 }
 
 function refreshAnimationPane() {
@@ -188,7 +663,9 @@ function refreshAnimationPane() {
     const active = chosen?.id === trigger.id, selected = activeMovement(trigger);
     const card = document.createElement('div'); card.className = `sequence-card${active ? ' active' : ''}`;
     const head = document.createElement('button'); head.type = 'button'; head.className = 'sequence-head'; head.setAttribute('aria-label', `Select trigger T${number + 1}`);
-    const id = document.createElement('span'); id.className = 'identifier'; id.textContent = `ϟ T${number + 1}`;
+    const id = document.createElement('span'); id.className = 'identifier';
+    const named = level.names?.[triggerItemKey(trigger)];
+    id.textContent = named ? `ϟ T${number + 1} · ${named}` : `ϟ T${number + 1}`;
     const source = document.createElement('span'); source.className = 'source'; source.textContent = sourceLabels[trigger.source];
     head.append(id, source); head.addEventListener('click', () => selectSequence(trigger)); card.append(head);
     const list = document.createElement('div'); list.className = 'clip-list';
@@ -196,7 +673,6 @@ function refreshAnimationPane() {
       const row = document.createElement('button'); row.type = 'button'; row.className = `clip-row${active && selected.id === clip.id ? ' active' : ''}${index && clip.start === START.WITH ? ' parallel' : ''}`;
       const number = document.createElement('span'); number.className = 'clip-index'; number.textContent = String(index + 1).padStart(2, '0');
       const label = document.createElement('span'); label.className = 'clip-label'; label.textContent = clip.targets.length ? `Move ${clip.targets.length} ${clip.targets.length === 1 ? 'tile' : 'tiles'}` : 'Choose targets';
-      const detail = document.createElement('small'); detail.textContent = `${clip.speed} cells/s`; label.append(detail);
       const timing = document.createElement('span'); timing.className = 'clip-timing'; timing.textContent = index === 0 ? 'On trigger' : clip.start === START.WITH ? 'With previous' : 'After previous';
       row.setAttribute('aria-label', `Edit T${all.indexOf(trigger) + 1} movement ${index + 1}, ${timing.textContent}`);
       row.append(number, label, timing); row.addEventListener('click', () => { selectSequence(trigger, clip); beginConfigure(trigger.id, clip.id); }); list.append(row);
@@ -218,97 +694,165 @@ function clipControls(parent, trigger, movement) {
 }
 function refreshInspector() {
   const parent = $('inspector'); parent.replaceChildren();
-  if (mode === 'configure') {
-    const trigger = currentTrigger();
-    if (!trigger) return;
-    const movement = activeMovement(trigger);
-    if (studio) inspectorText(parent, `T${triggerNumber(trigger.id)} · Movement ${trigger.clips.indexOf(movement) + 1}. Preview includes earlier completed movements.`);
-    triggerSettings(parent, trigger, movement);
-    const selected = selectedObjects(level, selection).filter(o => isMovable(o.type));
-    inspectorText(parent, selected.length ? `${selected.length} selected. Drag to reposition destinations. Hold Shift to select another group.` : 'Select a block, spike, or door. Drag it from its current position to its destination.');
-    if (selected.some(o => movement.targets.some(t => t.id === o.id))) parent.append(inspectorButton('Clear selected destinations', () => change(() => {
-      const ids = new Set(selected.map(o => o.id)); movement.targets = movement.targets.filter(t => !ids.has(t.id));
-    }, 'Selected destinations cleared.')));
-    if (movement.targets.length) parent.append(inspectorButton('Clear all destinations', () => change(() => { movement.targets = []; }, 'All destinations cleared.'), 'danger'));
-    parent.append(inspectorButton(studio ? '✓ Finish movement' : '✓ Finish trigger', finishConfigure, 'primary')); return;
-  }
   const trigger = selectedTrigger();
   if (trigger) {
     const movement = activeMovement(trigger);
-    inspectorText(parent, studio ? `T${triggerNumber(trigger.id)} · Movement ${trigger.clips.indexOf(movement) + 1} of ${trigger.clips.length}.` : 'Movement trigger. The player activates it when entering a marked cell.');
-    triggerSettings(parent, trigger, movement);
-    if (studio) clipControls(parent, trigger, movement);
-    parent.append(inspectorButton(studio ? 'Edit motion path →' : 'Set destinations →', () => beginConfigure(trigger.id, movement.id), 'primary'));
+    const [item] = selectedItems();
+    const title = item?.name ?? `Trigger T${triggerNumber(trigger.id)}`;
+    inspectorText(parent, studio ? `${title} · ${trigger.clips.length} movement${trigger.clips.length === 1 ? '' : 's'}. Solid tiles are the start; faded tiles are the destination.` : `${title} fires when the player touches a marked cell. Faded tiles are the destination.`);
+    parent.append(inspectorButton('Edit trigger', () => beginConfigure(trigger.id, movement.id), 'primary'));
+    if (studio && sidePanel !== 'animations') parent.append(inspectorButton('Show all movements', () => selectSequence(trigger)));
   } else if (selection.size) {
-    const tiles = selectedObjects(level, selection), selectedTriggers = [...selection].filter(key => key.startsWith('t:')).length;
-    inspectorText(parent, `${selection.size} group${selection.size === 1 ? '' : 's'} selected · ${tiles.length} object${tiles.length === 1 ? '' : 's'}${selectedTriggers ? ` · ${selectedTriggers} trigger group${selectedTriggers === 1 ? '' : 's'}` : ''}. Drag to move the selection.`);
-  } else inspectorText(parent, 'Select a drawn group to move it. Select a trigger to configure where its targets go.');
+    const chosen = selectedItems();
+    const layerCount = new Set(chosen.flatMap(item => [...item.layers])).size;
+    inspectorText(parent, `${chosen.length} group${chosen.length === 1 ? '' : 's'} selected across ${layerCount} layer${layerCount === 1 ? '' : 's'}.`);
+    const list = document.createElement('ul');
+    list.className = 'selection-summary';
+    for (const item of chosen.slice(0, 6)) {
+      const row = document.createElement('li');
+      const layerNames = Array.from(item.layers, id => layerById(level, id).name);
+      row.textContent = `${item.name} · ${item.cells.length} cells · ${layerNames.join(', ')}`;
+      list.append(row);
+    }
+    if (chosen.length > 6) {
+      const rest = document.createElement('li');
+      rest.textContent = `+${chosen.length - 6} groups`;
+      list.append(rest);
+    }
+    parent.append(list);
+  } else inspectorText(parent, 'Click a group, drag a selection box, or choose an item from Layers.');
   if (selection.size) parent.append(inspectorButton('Delete selection', deleteSelection, 'danger'));
 }
-function refresh() {
-  validLayer(); resizeCanvas();
+function refresh({ keepTriggerEditor = false } = {}) {
+  const playing = mode === 'play', configuring = mode === 'configure', page = recap?.level ?? level;
+  validLayer(); resizeCanvas(page);
   const layer = layerById(level, activeLayer);
-  if (layerView === 'solo') {
-    const onSheet = new Set([...layer.objects.map(o => objectKey(o.group)), ...layer.triggers.map(t => triggerKey(t.id))]);
+  if (layerView === 'solo' && !configuring) {
+    const onSheet = new Set(layerItems(layer).map(item => item.key));
     selection = new Set([...selection].filter(key => onSheet.has(key)));
   }
-  document.body.classList.toggle('playing', mode === 'play');
-  canvas.setAttribute('aria-label', mode === 'play' ? 'Level playfield' : 'Level canvas. Draw or select grid cells.');
+  document.body.classList.toggle('playing', playing);
+  document.body.classList.toggle('configuring', configuring);
+  $('editor-tabs').hidden = $('selection-panel').hidden = configuring;
+  $('trigger-editor').hidden = !configuring;
+  canvas.setAttribute('aria-label', playing ? 'Level playfield' : 'Level canvas. Draw or select grid cells.');
   $('title').value = level.name;
   pageNote.value = level.note ?? '';
   const heading = $('page-heading');
-  heading.hidden = mode !== 'play';
+  heading.hidden = !playing;
   if (heading.hidden) canvas.removeAttribute('aria-describedby');
   else {
-    heading.textContent = level.note ? `${level.name}\n${level.note}` : level.name;
+    heading.textContent = page.note ? `${page.name}\n${page.note}` : page.name;
     canvas.setAttribute('aria-describedby', heading.id);
   }
   $('edit-mode').classList.toggle('active', mode !== 'play'); $('edit-mode').setAttribute('aria-pressed', String(mode !== 'play'));
   $('play-mode').classList.toggle('active', mode === 'play'); $('play-mode').setAttribute('aria-pressed', String(mode === 'play'));
+  $('edit-mode').hidden = $('play-mode').hidden = !!replayReturn;
+  $('open-replay').disabled = fileBusy || mode === 'configure';
+  $('share-replay').hidden = !recap; $('close-replay').hidden = !replayReturn;
   $('play-mode').textContent = mode === 'play' ? '▶ Playing' : '▶ Play test';
   const issues = playabilityIssues(level), conflicts = triggerConflicts(level);
-  $('play-mode').disabled = issues.length > 0;
+  $('play-mode').disabled = issues.length > 0 || configuring;
   $('warnings').textContent = mode === 'play' ? '' : [...issues, ...(conflicts.length ? [`${conflicts.length} conflicting target assignment${conflicts.length === 1 ? '' : 's'}. ${studio ? 'Last concurrent assignment wins.' : 'Top layer wins.'}`] : []), ...(triggers(level).some(t => movements(t).some(c => !c.targets.length)) ? [studio ? 'Some movements have no targets.' : 'Some triggers have no targets.'] : [])].join(' ');
   $('config-banner').hidden = mode !== 'configure'; $('play-stats').hidden = mode !== 'play'; $('touch').hidden = mode !== 'play' || !!recap; $('deaths').textContent = deaths;
-  $('motion-log').hidden = !motionDebug || mode !== 'play' || !!recap; $('animation-pane').hidden = !studio || sidePanel !== 'animations';
-  $('layer-view').hidden = mode === 'play'; $('paper-wrap').dataset.view = mode === 'play' ? (recap ? 'light' : 'stack') : layerView;
+  refreshCoinProgress();
+  $('motion-log').hidden = !motionDebug || mode !== 'play' || !!recap; $('animation-pane').hidden = !studio || configuring || sidePanel !== 'animations';
+  $('layer-view').hidden = playing || configuring;
+  $('paper-wrap').dataset.view = configuring ? 'stack' : playing ? (recap ? 'light' : 'stack') : layerView;
   for (const button of document.querySelectorAll('[data-layer-view]')) button.setAttribute('aria-pressed', String(button.dataset.layerView === layerView));
-  $('layer-view-note').textContent = layerView === 'light' ? 'See through overlapping sheets.' : layerView === 'solo' ? (hidden.has(layer.id) ? `${layer.name} is hidden.` : `Only ${layer.name}.`) : 'Normal layer order.';
-  $('layer-section').hidden = studio && sidePanel !== 'layers'; $('studio-tabs').hidden = !studio;
-  $('active-layer-label').hidden = !studio || mode === 'play'; $('active-layer-label').textContent = `Layer: ${layer.name}`;
-  for (const button of document.querySelectorAll('[data-side-panel]')) button.setAttribute('aria-pressed', String(button.dataset.sidePanel === sidePanel));
+  $('layer-view-note').textContent = layerView === 'light' ? 'See through overlapping sheets.' : layerView === 'solo' ? `Only ${layer.name}.` : 'Normal layer order.';
+  const layerSection = $('layer-section');
+  layerSection.hidden = !configuring && sidePanel !== 'layers';
+  layerSection.setAttribute('role', configuring ? 'region' : 'tabpanel');
+  layerSection.setAttribute('aria-labelledby', configuring ? 'layer-heading' : 'layers-tab');
+  $('page-section').hidden = configuring || sidePanel !== 'pages';
+  $('movements-tab').hidden = !studio;
+  $('active-layer-label').hidden = playing || configuring; $('active-layer-label').textContent = `Draw on ${layer.name}`;
+  for (const button of document.querySelectorAll('[data-side-panel]')) {
+    const active = button.dataset.sidePanel === sidePanel;
+    button.setAttribute('aria-selected', String(active));
+    button.tabIndex = active ? 0 : -1;
+  }
   $('coords').textContent = `${level.width} × ${level.height}`;
-  $('message').textContent = message; $('format-badge').textContent = `MOE / v${level.version} · rules ${level.rules}`;
+  $('message').textContent = message; $('format-badge').textContent = `${MAP_FORMAT} · schema ${level.version} · rules ${level.rules}`;
   $('undo').disabled = !undo.length || mode === 'play'; $('redo').disabled = !redo.length || mode === 'play';
-  $('tool-hint').textContent = mode === 'configure' ? 'Select objects, then drag to set their final positions. Blue arrows show their movement.' : tool === 'paint' ? 'Hold and drag across the paper to draw a single group.' : tool === 'select' ? 'Click any member of a group to select it; drag to move it.' : 'Erase a whole painted group with a click or drag.';
-  for (const button of document.querySelectorAll('[data-tool]')) { button.disabled = mode === 'configure'; button.classList.toggle('active', mode === 'configure' ? button.dataset.tool === 'select' : button.dataset.tool === tool); }
-  for (const [type, button] of paletteButtons) { button.disabled = mode === 'configure'; button.classList.toggle('active', mode === 'edit' && tool === 'paint' && brush === type); }
-  for (const id of ['new', 'example', 'import', 'export']) $(id).disabled = fileBusy || mode === 'configure';
-  if (mode !== 'play') { refreshLayers(); refreshAnimationPane(); refreshInspector(); }
+  $('copy-items').disabled = !selection.size || mode !== 'edit';
+  $('paste-items').disabled = mode !== 'edit';
+  $('tool-hint').textContent = mode === 'configure' ? 'Select on the canvas or in Layers. Alt/Option-click to cycle through overlaps.' : tool === 'paint' ? 'Overlap matching tiles to join groups. Paint over other tiles to replace them.' : tool === 'select' ? 'Drag an item to move it, or start in empty space to box-select. Alt/Option-click to cycle through overlaps.' : 'Erase the top visible item in each cell. Use Solo to erase on one layer.';
+  for (const button of document.querySelectorAll('[data-tool]')) {
+    button.disabled = mode === 'configure' && button.dataset.tool !== 'select';
+    button.classList.toggle('active', button.dataset.tool === tool);
+  }
+  const selectedBrush = brushType(brush);
+  for (const [type, button] of paletteButtons) {
+    button.disabled = mode === 'configure';
+    button.classList.toggle('active', mode === 'edit' && tool === 'paint' && selectedBrush === type);
+  }
+  for (const id of ['new', 'example', 'import', 'export', 'map-codes']) $(id).disabled = fileBusy || mode === 'configure';
+  if (!playing) {
+    refreshLayers();
+    if (configuring) { if (!keepTriggerEditor) refreshTriggerEditor(); }
+    else {
+      refreshAnimationPane(); refreshInspector();
+      if (sidePanel === 'pages') refreshPages();
+    }
+    const action = groupingAction(selectedItems());
+    $('group-action').textContent = action || 'Group';
+    $('group-items').disabled = mode !== 'edit' || !action;
+    $('rotate-tiles').disabled = mode !== 'edit' || !(tool === 'paint' && canRotateTile(brush)) && !selectedObjects(level, selection).some(tile => canRotateTile(tile.type));
+  }
   refreshRecap();
   invalidate();
 }
 
-function beginConfigure(id, movementId) {
+function beginConfigure(id, movementId, itemKey) {
+  if (mode === 'play' || (configId !== null && configId !== id) || fileBusy) return;
   const t = findTrigger(level, id); if (!t) return;
-  if (studio) clipId = movementId ?? t.clips[0].id;
-  mode = 'configure'; configId = id; selection.clear(); gesture = null; drag = null; message = 'Select a target and drag it to its destination. Other triggers are hidden.'; refresh();
+  if (studio) clipId = movementId ?? (selectedTrigger()?.id === id ? activeMovement(t).id : t.clips[0].id);
+  mode = 'configure'; configId = id; tool = 'select'; selection = new Set(itemKey ? [itemKey] : []);
+  gesture = null; drag = null; marquee = null;
+  message = 'Drag items to set where the trigger moves them.'; refresh();
+  const focus = itemKey && $(`select-connection-${itemKey}`);
+  (focus || $('trigger-editor-title')).focus({ preventScroll: true });
 }
 function finishConfigure() {
-  const id = configId; mode = 'edit'; configId = null; selection = new Set(id === null ? [] : [triggerKey(id)]);
-  tool = 'select'; gesture = null; drag = null; message = studio ? 'Movement path saved.' : 'Trigger destinations saved.'; refresh();
+  if (mode !== 'configure') return;
+  const trigger = currentTrigger();
+  mode = 'edit'; configId = null; selection = new Set(trigger ? [triggerItemKey(trigger)] : []);
+  tool = 'select'; gesture = null; drag = null; marquee = null;
+  message = 'Trigger changes saved.'; refresh();
+  $('inspector').querySelector('.primary')?.focus({ preventScroll: true });
 }
 function deleteSelection() {
   if (!selection.size || mode !== 'edit') return;
   change(() => { removeSelection(level, selection); selection.clear(); }, 'Selection removed.');
 }
-function setTool(next) { if (mode !== 'edit') return; tool = next; if (next !== 'select') selection.clear(); refresh(); }
+function setTool(next) {
+  if (mode !== 'edit' && !(mode === 'configure' && next === 'select')) return;
+  tool = next;
+  if (next === 'erase') selection.clear();
+  refresh();
+}
 for (const b of document.querySelectorAll('[data-tool]')) b.addEventListener('click', () => setTool(b.dataset.tool));
-for (const b of document.querySelectorAll('[data-side-panel]')) b.addEventListener('click', () => { sidePanel = b.dataset.sidePanel; refresh(); });
+for (const button of document.querySelectorAll('[data-side-panel]')) {
+  button.addEventListener('click', () => { sidePanel = button.dataset.sidePanel; refresh(); });
+  button.addEventListener('keydown', event => {
+    const tabs = [...button.parentElement.querySelectorAll('button:not([hidden])')], index = tabs.indexOf(button);
+    const target = { ArrowLeft: (index + tabs.length - 1) % tabs.length, ArrowRight: (index + 1) % tabs.length, Home: 0, End: tabs.length - 1 }[event.key];
+    if (target === undefined) return;
+    event.preventDefault();
+    tabs[target].click();
+    tabs[target].focus();
+  });
+}
 for (const b of document.querySelectorAll('[data-layer-view]')) b.addEventListener('click', () => { layerView = b.dataset.layerView; refresh(); });
 
 function cellFromPointer(event) {
-  const r = canvas.getBoundingClientRect(); return { x: Math.floor((event.clientX - r.left) / r.width * level.width), y: Math.floor((event.clientY - r.top) / r.height * level.height) };
+  const r = canvas.getBoundingClientRect();
+  return {
+    x: canvasView.x + Math.floor((event.clientX - r.left) / r.width * canvasView.width),
+    y: canvasView.y + Math.floor((event.clientY - r.top) / r.height * canvasView.height),
+  };
 }
 function cellsAlong(from, to, visit) {
   let x = from.x, y = from.y; const dx = Math.abs(to.x - x), dy = -Math.abs(to.y - y), sx = x < to.x ? 1 : -1, sy = y < to.y ? 1 : -1;
@@ -319,57 +863,118 @@ function cellsAlong(from, to, visit) {
     const e = 2 * error; if (e >= dy) { error += dy; x += sx; } if (e <= dx) { error += dx; y += sy; }
   }
 }
+const matchesBrush = (item, brush) => item && brushType(item.type ?? 'trigger') === brushType(brush);
+
 function paintCell(x, y) {
   if (!inside(level, x, y)) return;
-  const layer = layerById(level, activeLayer); if (!layer || hidden.has(layer.id)) return;
   if (gesture.kind === 'erase') {
-    const object = objectAt(layer, x, y), trigger = triggerAt(layer, x, y);
-    if (object || trigger) removeSelection(level, new Set([object ? objectKey(object.group) : triggerKey(trigger.id)]));
-  } else if (brush === 'trigger') {
-    const painted = paintTrigger(level, activeLayer, x, y, gesture.group);
-    if (painted) { selection = new Set([triggerKey(painted.id)]); if (studio) { clipId = painted.clips[0].id; sidePanel = 'animations'; } }
-  } else paintObject(level, activeLayer, brush, x, y, gesture.group);
-  invalidate();
-}
-function pick(x, y) {
-  const excluded = hiddenInView();
-  const layers = [...level.layers].reverse().filter(l => !excluded.has(l.id));
-  const active = layers.find(l => l.id === activeLayer);
-  const order = active ? [active, ...layers.filter(l => l !== active)] : layers;
-  for (const layer of order) {
-    if (mode === 'configure') {
-      const movement = activeMovement(currentTrigger()), baseline = currentBaseline();
-      const object = [...layer.objects].reverse().find(o => { const p = destination(movement, o, baseline); return isMovable(o.type) && p.x === x && p.y === y; });
-      if (object) return { key: objectKey(object.group), layer: layer.id };
+    const key = cellKey(x, y);
+    if (gesture.erasedCells.has(key)) return;
+    gesture.erasedCells.add(key);
+    const [hit] = editHitsAt(visibleLayersTopDown(), x, y);
+    if (hit) eraseCell(level, hit.layer, x, y);
+  } else {
+    const { layerId, brush, group, overlaps } = gesture;
+    const layer = layerById(level, layerId);
+    if (!layer) return;
+    const existing = occupied(layer, x, y);
+    if (matchesBrush(existing, brush)) {
+      const id = brush === 'trigger' ? existing.id : existing.group;
+      if (id !== group) overlaps.add(id);
     } else {
-      const object = objectAt(layer, x, y), trigger = triggerAt(layer, x, y);
-      if (object || trigger) return { key: object ? objectKey(object.group) : triggerKey(trigger.id), layer: layer.id };
+      if (existing) eraseCell(level, layerId, x, y);
+      if (brush === 'trigger') selectPaintedTrigger(paintTrigger(level, layerId, x, y, group));
+      else paintObject(level, layerId, brush, x, y, group);
     }
   }
-  return null;
+  invalidate();
+}
+function selectPaintedTrigger(trigger) {
+  if (!trigger) return;
+  selection = new Set([triggerItemKey(trigger)]);
+  if (studio) { clipId = trigger.clips[0].id; sidePanel = 'animations'; }
+}
+function visibleLayersTopDown() {
+  const excluded = hiddenInView();
+  return [...level.layers].reverse().filter(layer => !excluded.has(layer.id));
+}
+function* editHitsAt(layers, x, y) {
+  for (const layer of layers) {
+    const item = occupied(layer, x, y);
+    if (!item) continue;
+    yield item.type === undefined
+      ? { key: triggerItemKey(item), layer: layer.id, trigger: item }
+      : { key: objectKey(item.group), layer: layer.id };
+  }
+}
+function hitsAt(x, y) {
+  const layers = visibleLayersTopDown();
+  const hits = new Map();
+  const add = hit => { if (!hits.has(hit.key)) hits.set(hit.key, hit); };
+  if (mode === 'configure') {
+    const movement = activeMovement(currentTrigger()), baseline = currentBaseline();
+    const targets = new Map(movement.targets.map(target => [target.id, target]));
+    for (const position of [tile => targets.get(tile.id), tile => baseline?.get(tile.id) ?? tile]) {
+      for (const layer of layers) for (const object of [...layer.objects].reverse()) {
+        const at = position(object);
+        if (!isMovable(object.type) || at?.x !== x || at.y !== y) continue;
+        const end = targets.get(object.id) ?? at;
+        add({ key: objectKey(object.group), layer: layer.id, offset: { x: x - end.x, y: y - end.y } });
+      }
+    }
+  } else for (const hit of editHitsAt(layers, x, y)) add(hit);
+  return [...hits.values()];
+}
+function pick(x, y, cycle = false) {
+  const hits = hitsAt(x, y);
+  if (!hits.length) return null;
+  const index = hits.findIndex(hit => selection.has(hit.key));
+  return cycle ? hits[(index + 1) % hits.length] : hits[index] ?? hits[0];
 }
 canvas.addEventListener('pointerdown', event => {
   if (mode === 'play' || event.button !== 0 || gesture) return;
-  event.preventDefault(); const c = cellFromPointer(event); if (!inside(level, c.x, c.y)) return;
+  event.preventDefault();
+  layerRangeAnchor = null;
+  if (typing(document.activeElement)) document.activeElement.blur();
+  const c = cellFromPointer(event);
+  if (mode !== 'configure' && !inside(level, c.x, c.y)) return;
   canvas.setPointerCapture(event.pointerId);
-  if (mode === 'edit' && tool !== 'select') {
-    if (hidden.has(activeLayer)) { setMessage('Show the active layer before drawing on it.'); return; }
-    selection.clear(); gesture = { kind: tool, pointer: event.pointerId, before: cloneLevel(level), group: nextId(level), last: c };
+  if (mode === 'edit' && (tool === 'paint' || tool === 'erase')) {
+    selection.clear();
+    gesture = { kind: tool, pointer: event.pointerId, before: cloneLevel(level), last: c };
+    if (tool === 'erase') gesture.erasedCells = new Set();
+    else Object.assign(gesture, { layerId: activeLayer, brush, group: nextId(level), overlaps: new Set() });
     paintCell(c.x, c.y); return;
   }
-  const hit = pick(c.x, c.y), multi = event.shiftKey || $('multi').checked;
-  if (!hit) { if (!multi) selection.clear(); refresh(); return; }
+  const cycle = event.altKey, hit = pick(c.x, c.y, cycle), multi = !cycle && (event.shiftKey || $('multi').checked);
+  if (!hit || (mode === 'edit' && multi)) {
+    gesture = { kind: 'box', pointer: event.pointerId, start: c, multi, hit };
+    invalidate();
+    return;
+  }
   activeLayer = hit.layer;
   const toggleOnClick = multi && selection.has(hit.key) ? hit.key : null;
-  if (!multi && !selection.has(hit.key)) selection.clear();
-  if (studio && mode === 'edit' && hit.key.startsWith('t:')) sidePanel = 'animations';
-  selection.add(hit.key); gesture = { kind: 'move', pointer: event.pointerId, before: cloneLevel(level), start: c, toggleOnClick }; drag = { x: 0, y: 0 }; refresh();
+  if (cycle || (!multi && !selection.has(hit.key))) selection.clear();
+  if (studio && mode === 'edit' && hit.trigger) { sidePanel = 'animations'; clipId = null; }
+  selection.add(hit.key);
+  gesture = { kind: 'move', pointer: event.pointerId, before: cloneLevel(level), start: c, offset: hit.offset, toggleOnClick };
+  drag = null; refresh();
+});
+canvas.addEventListener('dblclick', event => {
+  if (mode !== 'edit' || (tool !== 'select' && !(tool === 'paint' && brush === 'trigger'))) return;
+  const { x, y } = cellFromPointer(event);
+  const trigger = tool === 'select' ? pick(x, y)?.trigger : triggerAt(layerById(level, activeLayer), x, y);
+  if (trigger) beginConfigure(trigger.id);
 });
 canvas.addEventListener('pointermove', event => {
   if (mode === 'play') return;
-  const c = cellFromPointer(event); hover = inside(level, c.x, c.y) ? c : null;
+  const c = cellFromPointer(event); hover = mode === 'configure' || inside(level, c.x, c.y) ? c : null;
   if (gesture?.pointer === event.pointerId) {
-    if (gesture.kind === 'move') drag = { x: c.x - gesture.start.x, y: c.y - gesture.start.y };
+    if (gesture.kind === 'move') {
+      const { start, offset } = gesture, dx = c.x - start.x, dy = c.y - start.y;
+      drag = dx || dy ? { x: dx + (offset?.x ?? 0), y: dy + (offset?.y ?? 0) } : null;
+    }
+    else if (gesture.kind === 'box') marquee = box(gesture.start, c);
     else { cellsAlong(gesture.last, c, paintCell); gesture.last = c; }
   }
   $('coords').textContent = hover ? `${hover.x + 1}, ${hover.y + 1} · ${level.width} × ${level.height}` : `${level.width} × ${level.height}`;
@@ -378,21 +983,60 @@ canvas.addEventListener('pointermove', event => {
 function endGesture(event, cancelled = false) {
   if (!gesture || gesture.pointer !== event.pointerId) return;
   const current = gesture; gesture = null;
-  if (cancelled) { level = current.before; drag = null; selection.clear(); refresh(); return; }
-  if (current.kind === 'move' && drag) {
-    const { x, y } = drag; drag = null;
-    if (x || y) {
-      const changed = mode === 'configure' ? moveDestinations(level, activeMovement(currentTrigger()), selection, x, y, currentBaseline()) : moveSelection(level, selection, x, y);
-      if (!changed) { message = mode === 'configure' ? 'That destination is too far outside the page.' : 'Cannot move there: the cell is occupied or outside the page.'; refresh(); return; }
-    } else if (current.toggleOnClick) selection.delete(current.toggleOnClick);
+  if (current.kind === 'box') {
+    const area = box(current.start, cellFromPointer(event));
+    marquee = null;
+    if (cancelled) { invalidate(); return; }
+    if (current.hit && area.left === area.right && area.top === area.bottom) {
+      activeLayer = current.hit.layer;
+      selectItems([current.hit.key], 'toggle');
+      if (studio && current.hit.trigger) sidePanel = 'animations';
+      refresh();
+      return;
+    }
+    const configuring = mode === 'configure';
+    const movement = activeMovement(currentTrigger()), baseline = currentBaseline();
+    const hidden = hiddenInView();
+    const chosen = itemsInBox(level, area, hidden, tile => configuring ? baseline?.get(tile.id) ?? tile : tile, configuring);
+    if (configuring) for (const key of itemsInBox(level, area, hidden, tile => destination(movement, tile, baseline), true)) chosen.add(key);
+    selection = current.multi ? new Set([...selection, ...chosen]) : chosen;
+    if (studio && mode === 'edit') clipId = null;
+    refresh();
+    return;
   }
-  if (!recordChange(current.before, mode === 'configure' ? 'Destinations updated.' : current.kind === 'erase' ? 'Group erased.' : current.kind === 'paint' ? 'Group drawn.' : 'Selection moved.')) refresh();
+  if (cancelled) { level = current.before; treeRevision++; drag = null; selection.clear(); refresh(); return; }
+  if (current.kind === 'paint' && current.overlaps.size) {
+    if (current.brush === 'trigger') {
+      const [first] = current.overlaps;
+      selectPaintedTrigger(extendTrigger(level, current.layerId, current.group, first));
+    } else mergePaintedGroups(level, current.group, current.overlaps);
+  }
+  if (current.kind === 'move') {
+    const { x, y } = drag ?? {}; drag = null;
+    if (x || y) {
+      moveSelected(x, y, current.before); return;
+    }
+    if (current.toggleOnClick) selection.delete(current.toggleOnClick);
+  }
+  const result = {
+    erase: 'Cells erased.',
+    paint: current.overlaps?.size ? 'Stroke joined the existing group.' : 'Group drawn.',
+    move: mode === 'configure' ? 'Destinations updated.' : 'Selection moved.',
+  };
+  if (!recordChange(current.before, result[current.kind])) refresh();
+}
+function moveSelected(x, y, before = cloneLevel(level)) {
+  const configuring = mode === 'configure';
+  const changed = configuring ? moveDestinations(level, activeMovement(currentTrigger()), selection, x, y, currentBaseline()) : moveSelection(level, selection, x, y);
+  if (changed) recordChange(before, configuring ? 'Connection destinations updated.' : 'Selection moved.');
+  else { message = configuring ? 'That destination is too far outside the page.' : 'That space is occupied or outside the page.'; refresh(); }
 }
 canvas.addEventListener('pointerup', event => endGesture(event)); canvas.addEventListener('pointercancel', event => endGesture(event, true));
 canvas.addEventListener('lostpointercapture', event => { if (gesture) endGesture(event, true); });
 canvas.addEventListener('pointerleave', () => { if (!gesture) { hover = null; invalidate(); } });
 
-$('new').addEventListener('click', () => replaceLevel(emptyLevel(32, 18, 'Untitled page', edition), 'Blank page. Draw a floor, place the ink blob and a door.'));
+$('new').addEventListener('click', addPage);
+$('add-page').addEventListener('click', addPage);
 $('example').addEventListener('click', () => {
   replaceLevel(exampleLevel(), 'Example page loaded. Select a trigger to inspect it, or play-test.');
   if (studio) selectSequence(triggers(level)[0]);
@@ -407,29 +1051,46 @@ pageNote.addEventListener('change', () => {
   }, 'Page note updated.');
 });
 $('add-layer').addEventListener('click', () => change(() => { const layer = addLayer(level, `Layer ${level.layers.length + 1}`); if (layer) activeLayer = layer.id; }, 'Layer added.'));
-function reorderLayer(delta) {
-  change(() => { const i = level.layers.findIndex(l => l.id === activeLayer), j = i + delta; if (j < 0 || j >= level.layers.length) return; const layers = level.layers; [layers[i], layers[j]] = [layers[j], layers[i]]; }, 'Layer order updated.');
+function nudgeLayer(delta) {
+  const index = level.layers.findIndex(layer => layer.id === activeLayer);
+  const target = level.layers[index + delta];
+  if (target) reorderLayer(activeLayer, target.id, delta > 0);
 }
-$('layer-up').addEventListener('click', () => reorderLayer(1)); $('layer-down').addEventListener('click', () => reorderLayer(-1));
-$('layer-name').addEventListener('change', () => { const name = $('layer-name').value.trim(); if (name) change(() => { layerById(level, activeLayer).name = name; }, 'Layer renamed.'); else refresh(); });
+$('layer-up').addEventListener('click', () => nudgeLayer(1)); $('layer-down').addEventListener('click', () => nudgeLayer(-1));
 $('remove-layer').addEventListener('click', () => {
   const layer = layerById(level, activeLayer); if (!layer || level.layers.length <= 1 || mode !== 'edit') return;
   if ((layer.objects.length || layer.triggers.length) && !confirm(`Remove “${layer.name}” and its contents? You can undo this.`)) return;
-  change(() => { const keys = new Set([...layer.objects.map(o => objectKey(o.group)), ...layer.triggers.map(t => triggerKey(t.id))]); removeSelection(level, keys); level.layers = level.layers.filter(l => l !== layer); activeLayer = level.layers[0].id; selection.clear(); }, 'Layer removed.');
+  change(() => {
+    removeSelection(level, new Set(layerItems(layer).map(item => item.key)), layer.id);
+    level.layers = level.layers.filter(sheet => sheet !== layer);
+    activeLayer = level.layers[0].id;
+    selection.clear();
+  }, 'Layer removed.');
 });
 $('undo').addEventListener('click', () => restoreHistory(undo, redo)); $('redo').addEventListener('click', () => restoreHistory(redo, undo));
 $('finish-config').addEventListener('click', finishConfigure);
+
+function openLevel(loaded) {
+  if (!studio && loaded.version === STUDIO_VERSION) throw new Error('Open this v2 level in Motion Studio.');
+  const upgraded = studio && loaded.version === VERSION;
+  const next = upgraded ? upgradeToStudio(loaded) : loaded;
+  replaceLevel(next, upgraded ? `Opened ${next.name} as a Studio copy.` : `Opened ${next.name}.`);
+}
+
+function downloadFile(bytes, title, extension) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const name = title.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page';
+  const link = document.createElement('a'); link.href = url; link.download = name + extension;
+  link.click(); setTimeout(() => URL.revokeObjectURL(url), 3000);
+}
+
 $('import').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', async () => {
   const file = $('file').files[0]; $('file').value = ''; if (!file) return;
   fileBusy = true; refresh();
   try {
-    if (file.size > 2 * 1024 * 1024) throw new Error('Level file exceeds the size limit.');
-    let loaded = await decodeLevel(await file.arrayBuffer());
-    if (!studio && loaded.version === STUDIO_VERSION) throw new Error('Open this v2 level in Motion Studio.');
-    const upgraded = studio && loaded.version === VERSION;
-    if (upgraded) loaded = upgradeToStudio(loaded);
-    replaceLevel(loaded, upgraded ? `Opened ${loaded.name} as a Studio copy.` : `Opened ${loaded.name}.`);
+    if (file.size > MAX_COMPRESSED) throw new Error('Level file exceeds the size limit.');
+    openLevel(await decodeLevel(await file.arrayBuffer()));
   }
   catch (error) { setMessage(`Could not open level: ${error.message}`); }
   finally { fileBusy = false; refresh(); }
@@ -437,11 +1098,236 @@ $('file').addEventListener('change', async () => {
 $('export').addEventListener('click', async () => {
   fileBusy = true; refresh();
   try {
-    const bytes = await encodeLevel(level), url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
-    const link = document.createElement('a'); link.href = url; link.download = `${level.name.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'page'}.moe`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 3000);
+    const bytes = await encodeLevel(level);
+    downloadFile(bytes, level.name, '.moe');
     setMessage(`Exported compressed level · ${bytes.length.toLocaleString()} bytes.`);
   } catch (error) { setMessage(`Could not export level: ${error.message}`); }
   finally { fileBusy = false; refresh(); }
+});
+
+const codeDialog = $('map-code-dialog'), codeInput = $('map-code'), codeStatus = $('map-code-status');
+const copyCode = $('copy-map-code'), openCode = $('open-map-code');
+let mapCode = '', sizeRevision = 0, sizeTimer;
+const CHAT_BUDGET = 1900;
+const codeProgress = document.querySelectorAll('[data-code-progress]');
+$('dialog-code-limit').textContent = `Paste limit ${MAX_CODE_LENGTH.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })} characters`;
+
+function updateCodeSize() {
+  if (standalone) return;
+  const revision = ++sizeRevision;
+  clearTimeout(sizeTimer);
+  mapCode = '';
+  copyCode.disabled = true;
+  const display = (text, details = text, length = 0) => {
+    $('editor-code-size').textContent = text;
+    $('dialog-code-size').textContent = details;
+    for (const progress of codeProgress) {
+      progress.value = Math.min(length, CHAT_BUDGET);
+      progress.classList.toggle('over-budget', length > CHAT_BUDGET);
+      progress.setAttribute('aria-valuetext', `${length.toLocaleString()} of ${CHAT_BUDGET.toLocaleString()} characters for chat`);
+    }
+  };
+  display('Measuring…');
+  sizeTimer = setTimeout(async () => {
+    try {
+      const code = await encodeLevelCode(level);
+      if (revision !== sizeRevision) return;
+      mapCode = code;
+      copyCode.disabled = fileBusy;
+      const size = `${code.length.toLocaleString()} chars`;
+      const fits = code.length <= CHAT_BUDGET;
+      display(`${size} · ${fits ? 'Fits chat' : 'Over chat budget'}`, `${size} · ${CHAT_BUDGET.toLocaleString()} character chat budget`, code.length);
+    } catch (error) {
+      if (revision === sizeRevision) display('Map code unavailable', error.message);
+    }
+  }, 80);
+}
+
+function showMapCodes(text = '') {
+  codeInput.value = text;
+  codeStatus.textContent = '';
+  if (!codeDialog.open) codeDialog.showModal();
+}
+$('map-codes').addEventListener('click', () => showMapCodes());
+
+async function withMapCode(action) {
+  fileBusy = codeInput.readOnly = copyCode.disabled = openCode.disabled = true;
+  codeStatus.textContent = '';
+  refresh();
+  try { await action(); }
+  catch (error) { codeStatus.textContent = error.message; }
+  finally {
+    fileBusy = codeInput.readOnly = openCode.disabled = false;
+    copyCode.disabled = !mapCode;
+    refresh();
+  }
+}
+
+async function copyField(field) {
+  field.focus();
+  field.select();
+  try {
+    await navigator.clipboard.writeText(field.value);
+    return true;
+  } catch { return false; }
+}
+
+copyCode.addEventListener('click', () => withMapCode(async () => {
+  codeInput.value = mapCode;
+  codeStatus.textContent = await copyField(codeInput) ? 'Map code copied.' : 'Map code selected. Copy it to share.';
+}));
+
+openCode.addEventListener('click', () => withMapCode(async () => {
+  const loaded = await decodeLevelCode(codeInput.value);
+  if (!codeDialog.open) return;
+  openLevel(loaded);
+  codeDialog.close();
+}));
+
+const replayDialog = $('replay-dialog'), replayInput = $('replay-code'), replayShareStatus = $('replay-share-status');
+const replayExport = $('export-replay'), replayCopy = $('copy-replay-code');
+const replayOpenFile = $('open-replay-file'), replayWatch = $('watch-replay-code'), replayFile = $('replay-file');
+let replayDialogRevision = 0, replayBytes = null;
+
+const currentReplayDialog = revision => replayDialog.open && revision === replayDialogRevision;
+
+async function showReplayDialog({ share = false, text = '' } = {}) {
+  if (replayDialog.open || codeDialog.open || mode === 'configure' || fileBusy || gesture) return;
+  const source = recap, revision = ++replayDialogRevision;
+  if (share && !source) return;
+  replayBytes = null;
+  $('replay-dialog-title').textContent = share ? 'Share replay' : 'Open replay';
+  $('replay-dialog-help').textContent = share ? 'Send the replay file or paste the code into a message.' : 'Paste a replay code or open a .moe-replay file.';
+  replayInput.value = text;
+  replayInput.readOnly = share;
+  replayInput.placeholder = share ? '' : 'MOE-REPLAY:…';
+  replayCopy.hidden = replayExport.hidden = !share;
+  replayOpenFile.hidden = replayWatch.hidden = share;
+  replayCopy.disabled = replayExport.disabled = true;
+  replayOpenFile.disabled = replayWatch.disabled = false;
+  $('replay-code-size').hidden = true;
+  replayShareStatus.textContent = share ? 'Preparing replay…' : '';
+  keys.clear();
+  replayDialog.showModal();
+  if (!share) return;
+  try {
+    const bytes = await encodeReplay(source.level, source.runs);
+    if (!currentReplayDialog(revision)) return;
+    replayBytes = bytes;
+    replayInput.value = replayCode(bytes);
+    const size = $('replay-code-size');
+    size.textContent = `${replayInput.value.length.toLocaleString()} characters · ${bytes.length.toLocaleString()} bytes as a file`;
+    size.hidden = false;
+    replayCopy.disabled = replayExport.disabled = false;
+    replayShareStatus.textContent = '';
+  } catch (error) { if (currentReplayDialog(revision)) replayShareStatus.textContent = error.message; }
+}
+
+async function receiveReplay(read) {
+  const revision = replayDialogRevision;
+  if (!currentReplayDialog(revision) || replayWatch.disabled) return;
+  replayOpenFile.disabled = replayWatch.disabled = replayInput.readOnly = true;
+  replayShareStatus.textContent = 'Opening replay…';
+  try {
+    const playback = await read();
+    if (!currentReplayDialog(revision)) return;
+    replayDialog.close();
+    openSharedReplay(playback);
+  } catch (error) { if (currentReplayDialog(revision)) replayShareStatus.textContent = error.message; }
+  finally {
+    if (currentReplayDialog(revision)) replayOpenFile.disabled = replayWatch.disabled = replayInput.readOnly = false;
+  }
+}
+
+$('open-replay').addEventListener('click', () => showReplayDialog());
+$('share-replay').addEventListener('click', () => showReplayDialog({ share: true }));
+$('close-replay').addEventListener('click', closeSharedReplay);
+replayOpenFile.addEventListener('click', () => replayFile.click());
+replayFile.addEventListener('change', () => {
+  const file = replayFile.files[0]; replayFile.value = '';
+  if (file) receiveReplay(async () => {
+    if (file.size > MAX_REPLAY_FILE) throw new Error('Replay exceeds the size limit.');
+    return decodeReplay(await file.arrayBuffer());
+  });
+});
+replayWatch.addEventListener('click', () => receiveReplay(() => decodeReplayCode(replayInput.value)));
+replayCopy.addEventListener('click', async () => {
+  const revision = replayDialogRevision;
+  const copied = await copyField(replayInput);
+  if (currentReplayDialog(revision)) replayShareStatus.textContent = copied ? 'Replay code copied.' : 'Replay code selected. Copy it to share.';
+});
+replayExport.addEventListener('click', () => {
+  if (replayBytes && recap) downloadFile(replayBytes, recap.level.name, REPLAY_EXTENSION);
+});
+
+const SELECTION_PREFIX = 'MOE-SELECTION:';
+let copiedItems = '';
+const typing = target => target instanceof Element && !!target.closest('input, textarea, select, [contenteditable]');
+
+function selectionText() {
+  return SELECTION_PREFIX + stringifyLevel(copyItems(level, selection));
+}
+
+function pasteText(text) {
+  if (mode !== 'edit' || fileBusy || codeDialog.open) return;
+  if (text.trimStart().startsWith('MOE:')) {
+    showMapCodes(text);
+    return;
+  }
+  if (!text.startsWith(SELECTION_PREFIX)) return;
+  try {
+    let copied = parseLevel(text.slice(SELECTION_PREFIX.length));
+    if (!studio && copied.version === STUDIO_VERSION) throw new Error('Paste this selection in Motion Studio.');
+    if (studio && copied.version === VERSION) copied = upgradeToStudio(copied);
+    const next = pasteItems(level, copied, activeLayer);
+    validateLevel(next.level);
+    const before = level;
+    level = next.level;
+    selection = next.selection;
+    tool = 'select'; clipId = null;
+    if (next.layers.length > 1 && layerView === 'solo') layerView = 'stack';
+    recordChange(before, 'Selection pasted.');
+  } catch (error) { setMessage(error.message); }
+}
+
+window.addEventListener('copy', event => {
+  if (mode !== 'edit' || codeDialog.open || typing(event.target) || !selection.size ||
+      !event.clipboardData || !window.getSelection()?.isCollapsed) return;
+  try {
+    copiedItems = selectionText();
+    event.clipboardData.setData('text/plain', copiedItems);
+    event.preventDefault();
+    setMessage('Selection copied.');
+  } catch (error) { setMessage(error.message); }
+});
+
+window.addEventListener('paste', event => {
+  if (codeDialog.open || replayDialog.open || typing(event.target)) return;
+  const text = event.clipboardData?.getData('text/plain') ?? '';
+  if (text.trimStart().startsWith(REPLAY_PREFIX) && mode !== 'configure' && !fileBusy && !gesture) {
+    event.preventDefault(); showReplayDialog({ text }); return;
+  }
+  if (mode !== 'edit') return;
+  if (!text.startsWith(SELECTION_PREFIX) && !text.trimStart().startsWith('MOE:')) return;
+  event.preventDefault();
+  pasteText(text);
+});
+
+$('copy-items').addEventListener('click', async () => {
+  try { copiedItems = selectionText(); }
+  catch (error) { setMessage(error.message); return; }
+  try {
+    await navigator.clipboard.writeText(copiedItems);
+    setMessage('Selection copied.');
+  } catch { setMessage('Selection copied in this editor. Use the copy shortcut to send it to another window.'); }
+});
+
+$('paste-items').addEventListener('click', async () => {
+  let text;
+  try { text = await navigator.clipboard.readText(); }
+  catch { text = copiedItems; }
+  if (text?.startsWith(SELECTION_PREFIX) || text?.trimStart().startsWith('MOE:')) pasteText(text);
+  else setMessage('Use the paste shortcut to paste a copied selection.');
 });
 
 function enterPlay() {
@@ -451,9 +1337,11 @@ function enterPlay() {
   mode = 'play'; configId = null; gesture = null; drag = null; hover = null; deaths = 0; keys.clear();
   attempts = []; attempt = beginAttempt(game); recap = null; tear = null; discarded.hidden = true;
   resetMotionLog();
-  message = 'Reach the door. ← → / A D · Space / ↑ / W jump · R retry.'; refresh(); $('play-mode').blur();
+  const goal = game.coinCount ? 'Collect every coin to unlock the door.' : 'Reach the door.';
+  message = `${goal} ← → / A D · Space / ↑ / W jump · R retry.`; refresh(); $('play-mode').blur();
 }
 function exitPlay() {
+  if (replayReturn) { closeSharedReplay(); return; }
   if (standalone) return;
   if (mode === 'configure') { finishConfigure(); return; }
   if (mode !== 'play') return;
@@ -477,12 +1365,20 @@ function endAttempt(outcome) {
   const run = finishAttempt(attempt, game, outcome, attempts.length);
   attempts.push(run); attempt = null; return run;
 }
+function refreshCoinProgress() {
+  const progress = $('coin-progress');
+  progress.hidden = mode !== 'play' || !!recap || !game?.coinCount;
+  if (!progress.hidden) {
+    const text = `Coins ${game.coinCount - game.coinsRemaining.size}/${game.coinCount}`;
+    if (progress.textContent !== text) progress.textContent = text;
+  }
+}
 function freshPage() {
   game = startGame(level); attempt = beginAttempt(game); accumulator = 0;
-  resetMotionLog();
+  resetMotionLog(); refreshCoinProgress();
 }
 function retry() {
-  if (mode !== 'play') return;
+  if (mode !== 'play' || replayReturn) return;
   if (recap && !reducedMotion.matches) discardPage();
   else { tear = null; discarded.hidden = true; }
   if (recap) { recap = null; attempts = []; deaths = 0; }
@@ -499,8 +1395,8 @@ function refreshRecap() {
   const finished = time >= total;
   const playbackTime = time - intro;
   paper.dataset.view = playbackTime < 0 ? 'stack' : 'light';
-  paper.dataset.ending = attempts.length > 1 && time >= contact ? 'bound' : 'loose';
-  const runs = attempts.length;
+  const runs = recap.runs.length, deaths = recap.runs.filter(run => run.stain).length;
+  paper.dataset.ending = runs > 1 && time >= contact ? 'bound' : 'loose';
   const splats = `${deaths} ink splat${deaths === 1 ? '' : 's'}`;
   const result = runs === 1 ? 'First try! 1 run replayed' : `${runs} runs layered together`;
   const playing = runs === 1 ? 'Replaying your run.' : `Playing ${runs} runs together on transparent sheets.`;
@@ -508,7 +1404,8 @@ function refreshRecap() {
   $('replay-status').textContent = playbackTime < 0 ? `Page complete in ${runs === 1 ? 'one try' : `${runs} tries`}.`
     : playbackTime < recap.playDuration ? playing : `${result} · ${splats} revealed.${ending}`;
   if (time >= replayEnd && skipEnding.matches(':focus-visible')) recap.focusReplay = true;
-  watchEnding.hidden = retryLevel.hidden = !finished;
+  watchEnding.hidden = !finished;
+  retryLevel.hidden = !finished || !!replayReturn;
   skipEnding.hidden = playbackTime < 0 || time >= replayEnd;
   if (finished && recap.focusReplay) {
     recap.focusReplay = false;
@@ -518,7 +1415,7 @@ function refreshRecap() {
 }
 function placeEndingButtons() {
   if (!recap) return;
-  recap.layout = endingLayout(level, canvas.clientWidth);
+  recap.layout = endingLayout(recap.level, canvas.clientWidth);
   const { width, height, actions } = recap.layout;
   for (const button of endingButtons) {
     const { x, y, w, h } = actions[button.id];
@@ -542,37 +1439,55 @@ function updateEndingFocus() {
 }
 function startRecap() {
   endAttempt('won');
-  const plan = planReplay(attempts);
+  message = 'Page complete! All runs are on the light table.';
+  showRecap(level, attempts);
+}
+function showRecap(page, runs) {
+  const plan = planReplay(runs);
   const quiet = reducedMotion.matches;
-  const intro = quiet ? 0 : STAMP_TIME;
-  const bind = attempts.length > 1 && !quiet ? STAPLE_TIME : 0;
+  const intro = quiet || replayReturn ? 0 : STAMP_TIME;
+  const bind = runs.length > 1 && !quiet ? STAPLE_TIME : 0;
   const replayEnd = intro + plan.duration, contact = replayEnd + bind * .51;
   const bound = replayEnd + bind, total = bound + (quiet ? 0 : WRITE_TIME);
   const beats = [intro, intro + plan.playDuration, replayEnd, contact, total];
-  recap = { ...plan, time: quiet ? total : 0, intro, replayEnd, contact, bound, total, beats, circle: 0 };
-  placeEndingButtons();
-  message = 'Page complete! All runs are on the light table.'; refresh();
+  recap = { ...plan, level: page, runs, time: quiet && !replayReturn ? total : 0, intro, replayEnd, contact, bound, total, beats, circle: 0, holdStartFrame: !!replayReturn };
+  refresh(); placeEndingButtons();
+}
+function openSharedReplay({ level: page, runs }) {
+  replayReturn ??= { mode, recap, discardedHidden: discarded.hidden };
+  mode = 'play'; discarded.hidden = true; keys.clear();
+  showRecap(page, runs);
+}
+function closeSharedReplay() {
+  if (!replayReturn) return;
+  ({ mode, recap } = replayReturn);
+  discarded.hidden = replayReturn.discardedHidden;
+  replayReturn = null; keys.clear();
+  refresh(); placeEndingButtons(); $('open-replay').focus({ preventScroll: true });
 }
 function drawRecap() {
-  const { time, intro, replayEnd, bound, total, layout, focused, circle } = recap;
+  const { level: page, runs, time, intro, replayEnd, bound, total, layout, focused, circle } = recap;
   const progress = (start, end) => time >= end ? 1 : time <= start ? 0 : (time - start) / (end - start);
   const stamp = progress(0, intro);
-  const staple = attempts.length > 1 ? progress(replayEnd, bound) : 0;
+  const staple = runs.length > 1 ? progress(replayEnd, bound) : 0;
   const actions = [];
   if (time >= bound) {
     const writing = total - bound;
-    actions.push([watchEnding.id, progress(bound, bound + .68 * writing)], [retryLevel.id, progress(bound + .32 * writing, total)]);
+    actions.push([watchEnding.id, progress(bound, bound + .68 * writing)]);
+    if (!replayReturn) actions.push([retryLevel.id, progress(bound + .32 * writing, total)]);
   } else if (time >= intro && time < replayEnd) {
     actions.push([skipEnding.id, progress(intro, Math.min(replayEnd, intro + SKIP_WRITE_TIME))]);
   }
-  drawPage(ctx, level, {
-    mode, game, recap: time >= intro ? replayFrame(attempts, time - intro, recap) : null,
-    ending: { layout, stamp, staple, actions, focused, circle, tries: attempts.length },
+  drawPage(ctx, page, {
+    mode, game, recap: time >= intro ? replayFrame(runs, time - intro, recap) : null,
+    animationTime: reducedMotion.matches ? 0 : Math.max(0, time - intro),
+    ending: { layout, stamp, staple, actions, focused, circle, tries: runs.length },
   });
 }
 watchEnding.addEventListener('click', () => {
   if (!recap) return;
   const transferFocus = watchEnding.matches(':focus-visible');
+  recap.holdStartFrame = true;
   recap.time = recap.intro; refreshRecap(); invalidate();
   if (transferFocus) skipEnding.focus({ preventScroll: true });
 });
@@ -590,22 +1505,51 @@ for (const button of endingButtons) {
 window.addEventListener('resize', placeEndingButtons);
 $('play-mode').addEventListener('click', enterPlay); $('edit-mode').addEventListener('click', exitPlay); $('retry').addEventListener('click', () => { retry(); $('retry').blur(); });
 const bindings = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump' };
+const toolShortcuts = { KeyV: 'select', KeyE: 'erase' };
+const nudges = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 window.addEventListener('keydown', event => {
-  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
+  if (event.defaultPrevented || codeDialog.open || replayDialog.open) return;
+  if (event.code === 'Escape' && mode === 'configure') {
+    event.preventDefault();
+    if (typing(event.target)) event.target.blur();
+    finishConfigure(); return;
+  }
+  if (typing(event.target)) return;
+  const browserModifier = event.metaKey || event.ctrlKey || event.altKey;
   if (mode === 'play') {
+    if (browserModifier) return;
     if (!recap && bindings[event.code]) { event.preventDefault(); keys.add(event.code); }
     if (recap && event.target === document.body && (event.code === 'Space' || event.code === 'Enter')) {
       event.preventDefault();
       if (!event.repeat) showFinalSheet();
     }
-    if (event.code === 'KeyR' && !event.repeat) { event.preventDefault(); retry(); }
+    if (event.code === 'KeyR' && !event.repeat && !replayReturn) { event.preventDefault(); retry(); }
     if (event.code === 'Escape') exitPlay(); return;
   }
   if ((event.metaKey || event.ctrlKey) && event.code === 'KeyZ') { event.preventDefault(); event.shiftKey ? restoreHistory(redo, undo) : restoreHistory(undo, redo); return; }
   if ((event.metaKey || event.ctrlKey) && event.code === 'KeyY') { event.preventDefault(); restoreHistory(redo, undo); return; }
-  if (event.code === 'Escape') { if (mode === 'configure') finishConfigure(); else { selection.clear(); refresh(); } }
+  if ((event.metaKey || event.ctrlKey) && event.code === 'KeyA' && !event.shiftKey && !event.altKey) {
+    event.preventDefault();
+    if (!gesture && !fileBusy) {
+      selectLayerItems(layerItems(layerById(level, activeLayer)));
+      refresh();
+    }
+    return;
+  }
+  if (browserModifier) return;
+  if (event.code === 'Escape') { selection.clear(); refresh(); }
+  if (nudges[event.code] && selection.size && !gesture) {
+    event.preventDefault(); moveSelected(...nudges[event.code]); return;
+  }
   if (event.code === 'Delete' || event.code === 'Backspace') { if (mode === 'edit' && selection.size) { event.preventDefault(); deleteSelection(); } }
-  if (event.code === 'KeyG') setTool('paint'); if (event.code === 'KeyV') setTool('select'); if (event.code === 'KeyE') setTool('erase');
+  if (toolShortcuts[event.code]) { event.preventDefault(); setTool(toolShortcuts[event.code]); }
+  if (mode === 'edit' && event.code === 'KeyG' && !event.repeat) { event.preventDefault(); groupSelection(); }
+  if (mode === 'edit' && event.code === 'KeyR' && !event.repeat) { event.preventDefault(); rotateTiles(); }
+  const brushButton = paletteKeys.get(event.key.toLowerCase());
+  if (mode === 'edit' && brushButton) {
+    event.preventDefault();
+    brushButton.click();
+  }
 });
 window.addEventListener('keyup', event => keys.delete(event.code)); window.addEventListener('blur', () => keys.clear());
 for (const button of document.querySelectorAll('[data-input]')) {
@@ -637,20 +1581,23 @@ function animateTear(elapsed) {
 }
 function frame(now) {
   const elapsed = Math.min(.08, Math.max(0, (now - last) / 1000)); last = now;
-  if (mode === 'play' && game) {
+  if (mode === 'play') {
     if (recap) {
       const circling = recap.focused && recap.circle < 1;
       if (recap.time < recap.total || circling || dirty) {
         const previous = recap.time;
-        recap.time = Math.min(recap.total, previous + elapsed);
+        const next = recap.holdStartFrame ? previous : Math.min(recap.total, previous + elapsed);
+        recap.holdStartFrame = false;
+        recap.time = previous < recap.intro && next >= recap.intro ? recap.intro : next;
         if (recap.beats.some(boundary => previous < boundary && recap.time >= boundary)) refreshRecap();
         if (circling) recap.circle = Math.min(1, recap.circle + elapsed / CIRCLE_TIME);
         drawRecap();
         dirty = false;
       }
-    } else if (tear) animateTear(elapsed);
-    else if (game.status === 'playing') {
+    } else if (tear && !replayDialog.open) animateTear(elapsed);
+    else if (!tear && game?.status === 'playing' && !replayDialog.open) {
       accumulator += elapsed; const current = input();
+      const remainingBefore = game.coinsRemaining.size;
       const events = [];
       while (accumulator >= STEP && game.status === 'playing') {
         stepGame(game, current);
@@ -659,16 +1606,36 @@ function frame(now) {
         accumulator -= STEP;
       }
       if (events.length) logMotionEvents(events);
+      if (game.coinsRemaining.size !== remainingBefore) {
+        refreshCoinProgress();
+        if (!game.coinsRemaining.size && game.status === 'playing') setMessage('Door unlocked.');
+      }
       if (game.status === 'dead') {
         deaths++; tear = { phase: 'splash', time: 0, stain: endAttempt('dead').stain };
         $('deaths').textContent = deaths; setMessage(game.reason);
       } else if (game.status === 'won') startRecap();
       if (recap) drawRecap();
-      else drawPage(ctx, level, { mode, game, deathStain: tear?.stain });
+      else drawPage(ctx, level, { mode, game, deathStain: tear?.stain, animationTime: reducedMotion.matches ? 0 : now / 1000 });
     }
   } else {
     accumulator = 0;
-    if (dirty) { drawPage(ctx, level, { mode, hidden: hiddenInView(), activeLayer, layerView, selected: selection, trigger: currentTrigger(), movement: activeMovement(currentTrigger()), baseline: currentBaseline(), drag, hover }); dirty = false; }
+    if (dirty) {
+      const selected = mode === 'edit' ? selectedTrigger() : null;
+      const preview = selected ? (studio && clipId === null ? movements(selected) : [activeMovement(selected)]) : [];
+      const drawingLayer = layerById(level, activeLayer);
+      const brushPreview = mode === 'edit' && tool === 'paint' && hover &&
+        !matchesBrush(occupied(drawingLayer, hover.x, hover.y), brush)
+        ? { ...hover, type: brush } : null;
+      drawPage(ctx, level, {
+        mode, hidden: hiddenInView(), activeLayer, layerView, selected: selection, view: canvasView,
+        trigger: currentTrigger(), movement: activeMovement(currentTrigger()), baseline: currentBaseline(), drag, hover, marquee,
+        brushPreview,
+        paths: drag && (drag.x || drag.y) ? [] : preview.map(movement => ({
+          movement, baseline: studio ? motionBaseline(selected, movement.id) : undefined,
+        })),
+      });
+      dirty = false;
+    }
   }
   requestAnimationFrame(frame);
 }
@@ -684,5 +1651,5 @@ if (standalone) {
   $('edition').hidden = true;
   $('editor-link').hidden = false;
   enterPlay();
-} else refresh();
+} else { updateCodeSize(); refresh(); }
 document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);

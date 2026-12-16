@@ -3,16 +3,21 @@ import { layoutHandwriting } from './handwriting.js';
 import { movements, triggers } from './level.js';
 
 const EVERY = 4; // 30 Hz poses from the 120 Hz simulation.
-const PLAYER_FIELDS = 6;
-const OBJECT_FIELDS = 3;
+export const PLAYER_FIELDS = 6;
+export const OBJECT_FIELDS = 3;
 const TRAP_REACH = 1.25;
 const HARD_LANDING_SPEED = 20;
 const NOTE_OVERLAP = .2;
+const START_GAP = .01;
+const MAX_STAGGER = .66;
+const MAX_PLAYBACK = 12;
+const FINISH_GAP = .04;
 const DEATH_NOTES = {
   [DEATH_CAUSE.FALL]: ['Splat!', 'Whoops!', 'Bye floor!'],
   [DEATH_CAUSE.EDGE]: ['Off page!', 'Too far!', 'Bye!'],
   [DEATH_CAUSE.CRUSH]: ['Squish!', 'Pancake!', 'Flattened!'],
   [DEATH_CAUSE.SPIKE]: ['Ouch!', 'Poked!', 'Pointy!'],
+  [DEATH_CAUSE.BUZZSAW]: ['Buzz!', 'Snip!'],
 };
 const OTHER_DEATH_NOTES = ['Oops!', 'Oh no!'];
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -30,11 +35,19 @@ export function beginAttempt({ player, level, objects }) {
     const object = objects.get(id);
     return { object, x: object.x, y: object.y, frames: [] };
   });
-  return { ticks: 0, frames: pose(0, player), tracks, reaction: null, fallSpeed: player.vy };
+  return { ticks: 0, frames: pose(0, player), tracks, coinPickups: [], reaction: null, fallSpeed: player.vy, x: player.x, y: player.y };
 }
 
-export function recordAttempt(attempt, { player }) {
+export function recordAttempt(attempt, { player, status, events = [] }) {
+  const landedHard = player.grounded && attempt.fallSpeed >= HARD_LANDING_SPEED;
+  const pickups = events.filter(event => event.type === 'coin');
+  attempt.fallSpeed = player.vy;
+  if (player.x === attempt.x && player.y === attempt.y && !landedHard && !pickups.length && status !== 'won' && status !== 'dead' &&
+      !attempt.tracks.some(track => track.x !== track.object.x || track.y !== track.object.y)) return;
+  attempt.x = player.x;
+  attempt.y = player.y;
   if (++attempt.ticks % EVERY === 0) attempt.frames.push(...pose(attempt.ticks, player));
+  for (const { id } of pickups) attempt.coinPickups.push([id, attempt.ticks]);
   const nearby = {
     x: player.x - TRAP_REACH,
     y: player.y - TRAP_REACH,
@@ -54,11 +67,9 @@ export function recordAttempt(attempt, { player }) {
     track.y = y;
     if (!nearTrap) nearTrap = overlaps(nearby, { x, y, w: 1, h: 1 });
   }
-  const landedHard = player.grounded && attempt.fallSpeed >= HARD_LANDING_SPEED;
   if (!attempt.reaction && (landedHard || nearTrap)) {
     attempt.reaction = { text: landedHard ? 'Oof!' : 'Yikes!', time: attempt.ticks * STEP, ...playerCenter(player) };
   }
-  attempt.fallSpeed = player.vy;
 }
 
 export function finishAttempt(attempt, { player, level, deathCause }, outcome, index) {
@@ -73,7 +84,8 @@ export function finishAttempt(attempt, { player, level, deathCause }, outcome, i
     frames: Float32Array.from(frames),
   }));
   const ending = stain || outcome === 'won' ? { time: duration, x, y, cause: deathCause } : null;
-  return { frames: Float32Array.from(attempt.frames), tracks, reaction: attempt.reaction, duration, outcome, stain, ending };
+  return { frames: Float32Array.from(attempt.frames), tracks, reaction: attempt.reaction, duration, outcome, stain, ending,
+    ...(attempt.coinPickups.length ? { coinPickups: attempt.coinPickups } : {}) };
 }
 
 function sample(frames, fields, tick) {
@@ -92,15 +104,39 @@ function interpolate(frames, { a, b, mix }, offset) {
   return frames[a + offset] + (frames[b + offset] - frames[a + offset]) * mix;
 }
 
-export const replayDuration = runs => runs.reduce((max, run) => Math.max(max, run.duration), 0);
+function scheduleAttempts(runs) {
+  const winner = runs.findLastIndex(run => run.outcome === 'won');
+  const order = [...runs.keys()].filter(index => index !== winner);
+  if (winner >= 0) order.unshift(winner);
+  const longest = runs.reduce((max, run) => Math.max(max, run.duration), 0);
+  const intervals = Math.max(0, runs.length - 1);
+  const maxGap = Math.min(START_GAP, MAX_STAGGER / Math.max(1, intervals));
+  const speed = Math.max(1, longest / (MAX_PLAYBACK - maxGap * intervals));
+  const finish = winner >= 0 ? runs[winner].duration / speed : Infinity;
+  // Leave time for the other attempts to finish even on a very short winning run.
+  const gap = Math.min(maxGap, finish / (2 * Math.max(1, intervals)));
+  const timings = [];
+  for (const [slot, index] of order.entries()) {
+    const start = slot * gap;
+    const end = start + runs[index].duration / speed;
+    const lead = Math.min(FINISH_GAP, (finish - start) / 2);
+    timings[index] = { start, end: index === winner ? end : Math.min(end, finish - lead) };
+  }
+  return timings;
+}
 
-function chooseNotes(runs) {
+const finalTime = timings => timings.reduce((max, timing) => Math.max(max, timing.end), 0);
+const timeOnReplay = (run, timing, time) => run.duration ? timing.start + (timing.end - timing.start) * time / run.duration : timing.start;
+export const replayDuration = runs => finalTime(scheduleAttempts(runs));
+
+function chooseNotes(runs, timings) {
   const deaths = [], reactions = [], moments = [];
   let finish;
   for (const [index, run] of runs.entries()) {
-    if (run.stain) deaths.push({ ...run.ending, index });
-    if (run.reaction) reactions.push({ ...run.reaction, index });
-    if (run.outcome === 'won') finish = { ...run.ending, index };
+    const stamp = moment => ({ ...moment, index, time: timeOnReplay(run, timings[index], moment.time) });
+    if (run.stain) deaths.push(stamp(run.ending));
+    if (run.reaction) reactions.push(stamp(run.reaction));
+    if (run.outcome === 'won') finish = stamp(run.ending);
   }
   const byTime = (a, b) => a.time - b.time;
   const nearby = spot => moments.some(note => Math.abs(note.x - spot.x) < 5 && Math.abs(note.y - spot.y) < 2.5);
@@ -120,27 +156,29 @@ function chooseNotes(runs) {
 }
 
 export function planReplay(runs) {
-  const runTime = replayDuration(runs);
-  const speed = Math.max(1, runTime / 12), playDuration = runTime / speed;
+  const timings = scheduleAttempts(runs), playDuration = finalTime(timings);
   let nextNoteStart = 0;
-  const notes = chooseNotes(runs).map(moment => {
+  const notes = chooseNotes(runs, timings).map(moment => {
     const writing = layoutHandwriting(moment.text);
-    const start = Math.max(moment.time / speed + .12, nextNoteStart);
+    const start = Math.max(moment.time + .12, nextNoteStart);
     const end = start + writing.duration;
     nextNoteStart = end - writing.duration * NOTE_OVERLAP;
     return { ...moment, start, end, writing };
   });
   const duration = notes.reduce((latest, note) => Math.max(latest, note.end), playDuration);
-  return { speed, playDuration, duration, notes };
+  return { timings, playDuration, duration, notes };
 }
 
-// Every attempt starts at the same instant; only ended deaths leave a visible mark.
-export function replayFrame(runs, elapsed, { speed = 1, notes = [] } = {}) {
-  const seconds = elapsed * speed;
-  const ghosts = [], stains = [], terrain = new Map();
+export function replayFrame(runs, elapsed, { timings = scheduleAttempts(runs), notes = [] } = {}) {
+  const ghosts = [], stains = [], terrain = new Map(), collectedCoins = new Set();
   for (const [index, run] of runs.entries()) {
-    const tick = Math.min(seconds, run.duration) / STEP;
-    const ended = elapsed >= run.duration / speed;
+    const { start, end } = timings[index];
+    const ended = elapsed >= end;
+    const time = ended ? run.duration : elapsed <= start ? 0 : (elapsed - start) / (end - start) * run.duration;
+    const tick = time / STEP;
+    if (index === runs.length - 1) for (const [id, pickedUpAt] of run.coinPickups ?? []) {
+      if (tick >= pickedUpAt - 1e-6) collectedCoins.add(id);
+    }
     if (ended && run.stain) stains.push({ ...run.stain, index });
     else if (!ended || run.outcome === 'won') {
       const frame = sample(run.frames, PLAYER_FIELDS, tick);
@@ -156,5 +194,5 @@ export function replayFrame(runs, elapsed, { speed = 1, notes = [] } = {}) {
   const reactions = notes.filter(note => elapsed >= note.start).map(note => ({
     ...note, inkTime: elapsed >= note.end ? note.writing.duration : elapsed - note.start,
   }));
-  return { ghosts, stains, terrain, reactions, sheetCount: runs.length };
+  return { ghosts, stains, terrain, reactions, collectedCoins, sheetCount: runs.length };
 }

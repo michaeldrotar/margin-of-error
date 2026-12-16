@@ -1,0 +1,222 @@
+import {
+  TYPES, TYPE_NAMES, MAX_LAYERS, objects, cloneLevel, nextId, layerById, cellKey, objectKey,
+  triggerKey, triggerItemKey, isMovable, movements, targetSpeed, validDestination, removeSelection,
+} from './level.js';
+
+export function itemsOnLayers(layers) {
+  const groups = new Map();
+  function itemFor(key, layer) {
+    if (!groups.has(key)) groups.set(key, { key, tiles: [], triggers: [], cells: [], layers: new Set() });
+    const item = groups.get(key);
+    item.owner = layer.id;
+    item.layers.add(layer.id);
+    return item;
+  }
+  for (const layer of layers) {
+    for (const tile of layer.objects) {
+      const item = itemFor(objectKey(tile.group), layer);
+      item.tiles.push(tile);
+      item.cells.push(tile);
+    }
+    for (const trigger of layer.triggers) {
+      const item = itemFor(triggerItemKey(trigger), layer);
+      item.triggers.push(trigger);
+      for (const cell of trigger.cells) item.cells.push(cell);
+    }
+  }
+  return Array.from(groups.values(), item => {
+    const labels = new Set(item.tiles.map(tile => TYPE_NAMES[tile.type]));
+    if (item.triggers.length) labels.add('Trigger');
+    item.memberCount = item.tiles.length + item.triggers.length;
+    if (labels.size > 1) item.label = 'Group';
+    else {
+      const label = labels.values().next().value;
+      item.label = item.cells.length > 1 ? `${label} Group` : label;
+    }
+    return item;
+  });
+}
+
+export const layerItems = layer => itemsOnLayers([layer]);
+
+export function namedItems(level) {
+  const items = itemsOnLayers(level.layers), byLabel = new Map();
+  const id = item => Number(item.key.slice(2));
+  for (const item of [...items].sort((a, b) => id(a) - id(b))) {
+    const [tile] = item.tiles;
+    if (item.memberCount === 1 && (tile?.type === TYPES.SPAWN || tile?.type === TYPES.EXIT)) {
+      item.name = level.names?.[item.key] || item.label;
+      continue;
+    }
+    const number = (byLabel.get(item.label) ?? 0) + 1;
+    byLabel.set(item.label, number);
+    item.name = level.names?.[item.key] || `${item.label} ${number}`;
+  }
+  return items;
+}
+
+export function connectionIndex(items) {
+  const byId = new Map();
+  for (const item of items) for (const tile of item.tiles) byId.set(tile.id, { item, tile });
+  return byId;
+}
+
+export function movementConnections(movement, byId, baseline) {
+  const connections = new Map();
+  for (const target of movement.targets) {
+    const entry = byId.get(target.id);
+    if (!entry) continue;
+    const { item, tile } = entry, origin = baseline?.get(tile.id) ?? tile;
+    if (!connections.has(item.key)) connections.set(item.key, { item, tiles: [] });
+    connections.get(item.key).tiles.push({ target, origin });
+  }
+  const common = values => values.every(value => value === values[0]) ? values[0] : null;
+  return [...connections.values()].map(({ item, tiles }) => ({
+    item, tiles,
+    dx: common(tiles.map(({ target, origin }) => target.x - origin.x)),
+    dy: common(tiles.map(({ target, origin }) => target.y - origin.y)),
+    speed: common(tiles.map(({ target }) => targetSpeed(movement, target))),
+  }));
+}
+
+export function box(from, to) {
+  return {
+    left: Math.min(from.x, to.x), right: Math.max(from.x, to.x),
+    top: Math.min(from.y, to.y), bottom: Math.max(from.y, to.y),
+  };
+}
+
+const inBox = ({ x, y }, { left, right, top, bottom }) => x >= left && x <= right && y >= top && y <= bottom;
+
+export function itemsInBox(level, bounds, hidden, position, onlyMovable) {
+  const selected = new Set();
+  for (const layer of level.layers) {
+    if (hidden.has(layer.id)) continue;
+    for (const item of layerItems(layer)) {
+      const cells = onlyMovable ? item.tiles.filter(tile => isMovable(tile.type)) : item.cells;
+      if (cells.some(tile => inBox(position(tile), bounds))) selected.add(item.key);
+    }
+  }
+  return selected;
+}
+
+export function groupingAction(items) {
+  if (items.length > 1) return 'Group';
+  if (items[0]?.memberCount > 1) return 'Ungroup';
+  return null;
+}
+
+export function regroup(level, items, existingGroup) {
+  const action = groupingAction(items);
+  if (!action) return null;
+  const group = existingGroup ?? nextId(level), key = objectKey(group), selection = new Set();
+  const name = level.names?.[key] ?? items.map(item => level.names?.[item.key]).find(Boolean);
+  for (const item of items) {
+    if (level.names) delete level.names[item.key];
+    for (const tile of item.tiles) {
+      tile.group = action === 'Group' ? group : tile.id;
+      selection.add(objectKey(tile.group));
+    }
+    for (const trigger of item.triggers) {
+      if (action === 'Group') trigger.group = group;
+      else delete trigger.group;
+      selection.add(triggerItemKey(trigger));
+    }
+  }
+  if (name && action === 'Group') level.names[key] = name;
+  if (level.names && !Object.keys(level.names).length) delete level.names;
+  return selection;
+}
+
+export function mergePaintedGroups(level, strokeGroup, overlaps) {
+  const [first] = overlaps;
+  const keys = new Set([...overlaps, strokeGroup].map(objectKey));
+  const items = itemsOnLayers(level.layers).filter(item => keys.has(item.key));
+  if (items.length > 1) regroup(level, items, first);
+}
+
+export function copyItems(level, selection) {
+  const copy = cloneLevel(level);
+  const unselected = new Set(copy.layers.flatMap(layer => layerItems(layer).map(item => item.key)).filter(key => !selection.has(key)));
+  removeSelection(copy, unselected);
+  copy.layers = copy.layers.filter(layer => layer.objects.length || layer.triggers.length);
+  return copy;
+}
+
+function pasteOffset(level, plans) {
+  const allCells = plans.flatMap(plan => plan.cells);
+  const bounds = allCells.reduce((b, c) => ({
+    left: Math.min(b.left, c.x), right: Math.max(b.right, c.x),
+    top: Math.min(b.top, c.y), bottom: Math.max(b.bottom, c.y),
+  }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
+  const offsets = [];
+  for (let y = -bounds.top; y < level.height - bounds.bottom; y++) {
+    for (let x = -bounds.left; x < level.width - bounds.right; x++) offsets.push({ x, y });
+  }
+  offsets.sort((a, b) => (Math.abs(a.x) + Math.abs(a.y)) - (Math.abs(b.x) + Math.abs(b.y)) || b.y - a.y || b.x - a.x);
+  return offsets.find(({ x, y }) => plans.every(plan =>
+    plan.cells.every(c => !plan.occupied.has(cellKey(c.x + x, c.y + y))) &&
+    plan.targets.every(t => validDestination(level, t.x + x, t.y + y))));
+}
+
+export function pasteItems(level, copy, activeLayer) {
+  if (!copy.layers.some(layer => layer.objects.length || layer.triggers.length)) throw new Error('There is nothing to paste.');
+  const unique = new Set(objects(level).filter(o => o.type === TYPES.SPAWN || o.type === TYPES.EXIT).map(o => o.type));
+  for (const o of objects(copy)) if (unique.has(o.type)) throw new Error(`This page already has a ${TYPE_NAMES[o.type].toLowerCase()}.`);
+  const next = cloneLevel(level);
+  let id = nextId(next);
+  const occupiedCells = layer => new Set(layerItems(layer).flatMap(item => item.cells.map(c => cellKey(c.x, c.y))));
+  const plans = copy.layers.map(source => {
+    let target = copy.layers.length === 1 ? layerById(next, activeLayer) : layerById(next, source.id);
+    if (copy.layers.length > 1 && target?.name !== source.name) target = undefined;
+    if (!target) {
+      if (next.layers.length >= MAX_LAYERS) throw new Error('There are no free layers for this selection.');
+      target = { id: id++, name: source.name, objects: [], triggers: [] };
+      next.layers.push(target);
+    }
+    return {
+      source, target, occupied: occupiedCells(target),
+      cells: layerItems(source).flatMap(item => item.cells),
+      targets: source.triggers.flatMap(t => movements(t).flatMap(m => m.targets)),
+    };
+  });
+  const offset = pasteOffset(next, plans);
+  if (!offset) throw new Error('There is no room for this selection on those layers.');
+  const shifted = item => ({ ...item, x: item.x + offset.x, y: item.y + offset.y });
+  const ids = new Map(), groups = new Map(), selection = new Set();
+  function nameCopy(oldKey, key) {
+    selection.add(key);
+    if (copy.names?.[oldKey]) {
+      next.names ??= {};
+      next.names[key] = copy.names[oldKey];
+    }
+  }
+  function copyGroup(group) {
+    if (!groups.has(group)) {
+      groups.set(group, id);
+      nameCopy(objectKey(group), objectKey(id));
+      id++;
+    }
+    return groups.get(group);
+  }
+  for (const { source, target } of plans) {
+    for (const tile of source.objects) {
+      const group = copyGroup(tile.group);
+      ids.set(tile.id, id);
+      target.objects.push({ ...shifted(tile), id: id++, group });
+    }
+  }
+  for (const { source, target } of plans) {
+    for (const trigger of source.triggers) {
+      const pasted = { ...cloneLevel(trigger), id: id++, cells: trigger.cells.map(shifted) };
+      if (trigger.group !== undefined) pasted.group = copyGroup(trigger.group);
+      for (const movement of movements(pasted)) {
+        if (pasted.clips) movement.id = id++;
+        movement.targets = movement.targets.map(t => ({ ...shifted(t), id: ids.get(t.id) }));
+      }
+      target.triggers.push(pasted);
+      if (trigger.group === undefined) nameCopy(triggerKey(trigger.id), triggerKey(pasted.id));
+    }
+  }
+  return { level: next, selection, layers: plans.map(plan => plan.target.id) };
+}

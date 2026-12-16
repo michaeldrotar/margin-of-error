@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TYPES, emptyLevel, sampleLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, removeSelection, moveSelection, moveDestinations, nextId, triggerConflicts } from '../src/level.js';
-import { encodeLevel, decodeLevel, stringifyLevel, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
+import { gzipSync } from 'node:zlib';
+import { TYPES, emptyLevel, sampleLevel, sampleStudioLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
+import { encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, stringifyLevel, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
+import { box, copyItems, itemsInBox, itemsOnLayers, pasteItems, regroup } from '../src/selection.js';
 
 test('versioned compressed levels round-trip notes, group IDs and destinations', async () => {
   const level = sampleLevel(), bytes = await encodeLevel(level);
@@ -19,9 +21,61 @@ test('invalid or unsupported levels cannot silently load', async () => {
   assert.throws(() => fromWire({ ...wire, v: 99 }), /Unsupported level format/);
   assert.throws(() => fromWire({ ...wire, r: 99 }), /Unsupported simulation rules/);
   assert.throws(() => fromWire({ ...wire, t: 42 }), /page note/);
-  await assert.rejects(() => decodeLevel(new TextEncoder().encode('MOE2bad')), /Unsupported level file envelope/);
+  await assert.rejects(() => decodeLevel(new TextEncoder().encode('MOE9bad')), /Unsupported level file envelope/);
   wire.l.find(l => l[3].length)[3][0][4][0][0] = 999999;
   assert.throws(() => fromWire(wire), /invalid or duplicate target/);
+});
+
+test('compact codes preserve group names and animation paths, and older files and codes still open', async () => {
+  const legacyJson = '{"v":1,"r":1,"n":"Legacy","s":[8,6],"l":[[1,"Graphite",[[2,0,36,2]],[]]]}';
+  const legacy = Buffer.concat([Buffer.from('MOE1'), gzipSync(legacyJson)]);
+  const legacyLevel = await decodeLevel(legacy);
+  assert.equal(legacyLevel.name, 'Legacy');
+  assert.deepEqual(legacyLevel.layers[0].objects, [{ id: 2, type: TYPES.BLOCK, x: 4, y: 4, group: 2 }]);
+  assert.deepEqual(await decodeLevelCode('MOE:' + legacy.toString('base64url')), legacyLevel);
+
+  const level = sampleStudioLevel();
+  level.names = { [triggerKey(triggers(level)[0].id)]: 'Bring up the spikes' };
+  const code = await encodeLevelCode(level);
+  assert.ok(code.length < 600);
+  assert.deepEqual(await decodeLevelCode(code), level);
+
+  const invalid = toWire(level);
+  invalid.l[0][2][0].push(100_000);
+  const oversized = Buffer.concat([Buffer.from('MOE1'), gzipSync(JSON.stringify({ ...invalid, p: 1 }))]);
+  await assert.rejects(() => decodeLevel(oversized), /Invalid compact map data/);
+});
+
+test('mixed groups retain trigger links across layers when ungrouped, copied, or deleted from one layer', async () => {
+  const level = emptyLevel(), [terrain, events] = level.layers;
+  const group = nextId(level);
+  const tiles = [1, 2, 3, 4].map(x => paintObject(level, terrain.id, TYPES.BLOCK, x, 10, group));
+  const trigger = paintTrigger(level, events.id, 3, 9);
+  trigger.targets = tiles.slice(2).map(tile => ({ id: tile.id, x: tile.x, y: 13 }));
+  regroup(level, [itemsOnLayers([terrain])[0]]);
+  assert.deepEqual(tiles.map(tile => tile.group), tiles.map(tile => tile.id));
+  assert.deepEqual(trigger.targets.map(t => t.id), tiles.slice(2).map(tile => tile.id));
+  const bounds = box({ x: 3, y: 9 }, { x: 4, y: 10 });
+  const chosen = itemsInBox(level, bounds, new Set(), tile => tile, false);
+  assert.deepEqual(chosen, new Set([...tiles.slice(2).map(tile => objectKey(tile.id)), triggerKey(trigger.id)]));
+  const selection = regroup(level, itemsOnLayers(level.layers).filter(item => chosen.has(item.key)));
+  assert.deepEqual(selection, new Set([triggerItemKey(trigger)]));
+  level.names = { [triggerItemKey(trigger)]: 'Falling step' };
+  assert.deepEqual(await decodeLevel(await encodeLevel(level)), level);
+
+  const pasted = pasteItems(level, copyItems(level, selection), terrain.id);
+  const copiedTiles = pasted.level.layers[0].objects.slice(-2);
+  const copiedTrigger = pasted.level.layers[1].triggers.at(-1);
+  assert.equal(pasted.level.names[objectKey(copiedTiles[0].group)], 'Falling step');
+  assert.deepEqual(copiedTrigger.targets.map(t => t.id), copiedTiles.map(tile => tile.id));
+  assert.deepEqual(copiedTrigger.targets.map(t => t.y), copiedTiles.map(tile => tile.y + 3));
+  assert.equal(triggerItemKey(copiedTrigger), objectKey(copiedTiles[0].group));
+  assert.equal(terrain.objects.length, 4);
+  validateLevel(pasted.level);
+  removeSelection(level, selection, events.id);
+  assert.equal(terrain.objects.length, 4);
+  assert.equal(events.triggers.length, 0);
+  validateLevel(level);
 });
 
 test('painted groups move together, cannot collide on their layer, and can overlap other layers', () => {
@@ -35,6 +89,33 @@ test('painted groups move together, cannot collide on their layer, and can overl
   assert.equal(moveSelection(level, selection, 2, 0), false);
   assert.equal(moveSelection(level, selection, 1, -1), true);
   assert.deepEqual([[a.x,a.y],[b.x,b.y],[blocker.x,blocker.y]], [[3,5],[4,5],[5,6]]);
+  validateLevel(level);
+});
+
+test('erasing a cell preserves the rest of its group and removes only its movement target', () => {
+  const level = emptyLevel(), [terrain, events] = level.layers, group = nextId(level);
+  const first = paintObject(level, terrain.id, TYPES.BLOCK, 4, 10, group);
+  const second = paintObject(level, terrain.id, TYPES.BLOCK, 5, 10, group);
+  const trigger = paintTrigger(level, events.id, 4, 10);
+  paintTrigger(level, events.id, 5, 10, trigger.id);
+  trigger.group = group;
+  trigger.targets = [first, second].map(tile => ({ id: tile.id, x: tile.x, y: 12 }));
+  level.names = { [objectKey(group)]: 'Trap floor' };
+
+  eraseCell(level, terrain.id, 4, 10);
+  assert.deepEqual(terrain.objects, [second]);
+  assert.equal(trigger.cells.length, 2);
+  assert.deepEqual(trigger.targets, [{ id: second.id, x: 5, y: 12 }]);
+  eraseCell(level, events.id, 4, 10);
+  assert.deepEqual(trigger.cells, [{ x: 5, y: 10 }]);
+  assert.deepEqual(events.triggers, [trigger]);
+  validateLevel(level);
+
+  eraseCell(level, events.id, 5, 10);
+  assert.deepEqual(events.triggers, []);
+  assert.equal(level.names[objectKey(group)], 'Trap floor');
+  eraseCell(level, terrain.id, 5, 10);
+  assert.equal(level.names, undefined);
   validateLevel(level);
 });
 
@@ -55,14 +136,31 @@ test('trigger destinations can be staged separately and then translated as a mul
   validateLevel(level);
 });
 
-test('trigger overlap only conflicts for different destinations assigned to the same object', () => {
+test('overlapping trigger connections conflict when their speed or destination differs', () => {
   const level = emptyLevel(), [terrain, events] = level.layers, extra = addLayer(level, 'Extra');
   const door = paintObject(level, terrain.id, TYPES.EXIT, 15, 10);
   const first = paintTrigger(level, events.id, 4, 5), second = paintTrigger(level, extra.id, 4, 5);
   first.targets = [{id:door.id,x:12,y:10}]; second.targets = [{id:door.id,x:12,y:10}];
   assert.equal(triggerConflicts(level).length,0);
+  second.targets[0].speed = 5;
+  assert.equal(triggerConflicts(level).length, 1);
+  delete second.targets[0].speed;
   second.targets[0].x = 9;
   assert.equal(triggerConflicts(level).length,1);
   removeSelection(level,new Set([triggerKey(second.id)]));
   assert.equal(triggerConflicts(level).length,0);
+});
+
+test('connection speeds round-trip through packed codes and survive destination edits', async () => {
+  const level = sampleLevel(), movement = triggers(level)[0];
+  for (const target of movement.targets) target.speed = 29;
+  movement.targets.at(-1).speed = 7;
+  const exported = await decodeLevelCode(await encodeLevelCode(level));
+  assert.deepEqual(exported, level);
+  const edited = triggers(exported)[0], target = edited.targets[0];
+  const tile = exported.layers.flatMap(layer => layer.objects).find(tile => tile.id === target.id);
+  assert.ok(moveDestinations(exported, edited, new Set([objectKey(tile.group)]), 0, -1));
+  assert.deepEqual(edited.targets.find(next => next.id === target.id), { ...target, y: target.y - 1 });
+  movement.targets[0].speed = 41;
+  assert.throws(() => validateLevel(level), /Invalid connection speed/);
 });

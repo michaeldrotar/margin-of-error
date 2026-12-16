@@ -50,7 +50,7 @@ test('player movement starts a sequence, a moving block crosses another trigger,
   assert.equal(start(second.clips[0].id),start(second.clips[1].id));
   assert.ok(start(second.clips[2].id)>start(second.clips[1].id));
   assert.ok(start(first.clips[1].id)>start(first.clips[0].id));
-  assert.equal(play([17,24]).game.status,'won');
+  assert.equal(play([19,24]).game.status,'won');
 });
 
 test('a repeatable sequence can be retriggered after completing without restarting mid-sequence', () => {

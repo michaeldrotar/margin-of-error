@@ -5,16 +5,38 @@ export const STUDIO_RULES = 2;
 export const MAX_DIMENSION = 64;
 export const MAX_LAYERS = 32;
 export const MAX_PAGE_NOTE = 120;
-export const TYPES = Object.freeze({ BLOCK: 0, SPIKE_UP: 1, SPIKE_RIGHT: 2, SPIKE_DOWN: 3, SPIKE_LEFT: 4, EXIT: 5, SPAWN: 6 });
-export const TYPE_NAMES = ['Block', 'Up spike', 'Right spike', 'Down spike', 'Left spike', 'Door', 'Ink blob'];
+export const MAX_ITEM_NAME = 60;
+export const TYPES = Object.freeze({
+  BLOCK: 0, SPIKE_UP: 1, SPIKE_RIGHT: 2, SPIKE_DOWN: 3, SPIKE_LEFT: 4, EXIT: 5, SPAWN: 6, ONE_WAY: 7,
+  SPRING: 8, SPRING_RIGHT: 9, SPRING_DOWN: 10, SPRING_LEFT: 11,
+  SMALL_SPIKE_UP: 12, SMALL_SPIKE_RIGHT: 13, SMALL_SPIKE_DOWN: 14, SMALL_SPIKE_LEFT: 15,
+  SPIKE_LINE_UP: 16, SPIKE_LINE_RIGHT: 17, SPIKE_LINE_DOWN: 18, SPIKE_LINE_LEFT: 19,
+  BUZZSAW: 20, COIN: 21,
+});
+export const TYPE_NAMES = [
+  'Block', ...Array(4).fill('Spike'), 'Door', 'Ink blob', 'One-way platform', ...Array(4).fill('Spring'),
+  ...Array(4).fill('Small Spike'), ...Array(4).fill('Spike Line'), 'Buzzsaw', 'Coin',
+];
+export const SPRING_SURFACE = .65;
+export const BUZZSAW_RADIUS = .49;
+export const COIN_RADIUS = .3;
 export const DEFAULT_SPEED = 12;
+export const MIN_SPEED = 1;
+export const MAX_SPEED = 40;
 export const SOURCES = Object.freeze({ PLAYER: 0, OBJECT: 1, EITHER: 2 });
 export const START = Object.freeze({ AFTER: 0, WITH: 1 });
-export const isSpike = type => type >= TYPES.SPIKE_UP && type <= TYPES.SPIKE_LEFT;
+const ROTATABLE = [TYPES.SPIKE_UP, TYPES.SPRING, TYPES.SMALL_SPIKE_UP, TYPES.SPIKE_LINE_UP];
+export const brushType = type => ROTATABLE.find(base => type >= base && type < base + 4) ?? type;
+export const canRotateTile = type => ROTATABLE.includes(brushType(type));
+export const rotation = type => type - brushType(type);
+export const turnTile = type => brushType(type) + (rotation(type) + 1) % 4;
+export const isSpring = type => type >= TYPES.SPRING && type <= TYPES.SPRING_LEFT;
+export const isSpike = type => (type >= TYPES.SPIKE_UP && type <= TYPES.SPIKE_LEFT) || (type >= TYPES.SMALL_SPIKE_UP && type <= TYPES.SPIKE_LINE_LEFT);
 export const isMovable = type => type !== TYPES.SPAWN;
 export const cellKey = (x, y) => `${x},${y}`;
 export const objectKey = group => `o:${group}`;
 export const triggerKey = id => `t:${id}`;
+export const triggerItemKey = trigger => trigger.group === undefined ? triggerKey(trigger.id) : objectKey(trigger.group);
 export const cloneLevel = level => structuredClone(level);
 export const objects = level => level.layers.flatMap(layer => layer.objects);
 export const triggers = level => level.layers.flatMap(layer => layer.triggers);
@@ -26,7 +48,7 @@ export function nextId(level) {
     max = Math.max(max, layer.id);
     for (const object of layer.objects) max = Math.max(max, object.id, object.group);
     for (const trigger of layer.triggers) {
-      max = Math.max(max, trigger.id);
+      max = Math.max(max, trigger.id, trigger.group ?? 0);
       for (const clip of trigger.clips || []) max = Math.max(max, clip.id);
     }
   }
@@ -42,16 +64,14 @@ export const occupied = (layer, x, y) => objectAt(layer, x, y) || triggerAt(laye
 export function layerSummary(layer) {
   const counts = new Map();
   const count = name => counts.set(name, (counts.get(name) || 0) + 1);
-  for (const object of layer.objects) count(isSpike(object.type) ? 'spike' : TYPE_NAMES[object.type].toLowerCase());
+  for (const object of layer.objects) count(TYPE_NAMES[object.type].toLowerCase());
   for (const trigger of layer.triggers) for (const cell of trigger.cells) count('trigger cell');
   return [...counts].map(([name, total]) => `${total} ${name}${total === 1 ? '' : 's'}`).join(' · ') || 'Empty sheet';
 }
 
-export function emptyLevel(width = 32, height = 18, name = 'Untitled page', version = VERSION) {
-  return { version, rules: version === STUDIO_VERSION ? STUDIO_RULES : RULES, name, width, height, layers: [
-    { id: 1, name: 'Graphite', objects: [], triggers: [] },
-    { id: 2, name: 'Triggers', objects: [], triggers: [] },
-  ] };
+export function emptyLevel(width = 32, height = 18, name = 'Untitled page', version = VERSION, layerNames = ['Graphite', 'Triggers']) {
+  const layers = layerNames.map((name, index) => ({ id: index + 1, name, objects: [], triggers: [] }));
+  return { version, rules: version === STUDIO_VERSION ? STUDIO_RULES : RULES, name, width, height, layers };
 }
 
 export function addLayer(level, name = 'New layer') {
@@ -94,6 +114,18 @@ export function paintTrigger(level, layerId, x, y, id = nextId(level)) {
   }
   trigger.cells.push({ x, y });
   return trigger;
+}
+
+export function extendTrigger(level, layerId, strokeId, targetId) {
+  const layer = layerById(level, layerId);
+  const target = layer?.triggers.find(trigger => trigger.id === targetId);
+  if (!target) return null;
+  const index = layer.triggers.findIndex(trigger => trigger.id === strokeId);
+  if (index >= 0 && strokeId !== targetId) {
+    const [stroke] = layer.triggers.splice(index, 1);
+    target.cells.push(...stroke.cells);
+  }
+  return target;
 }
 
 export const movements = trigger => trigger.clips || [trigger];
@@ -146,6 +178,7 @@ export function upgradeToStudio(level) {
   upgraded.version = STUDIO_VERSION; upgraded.rules = STUDIO_RULES;
   for (const layer of upgraded.layers) layer.triggers = layer.triggers.map(t => ({
     id: t.id, cells: t.cells, repeat: t.repeat, source: SOURCES.PLAYER,
+    ...(t.group === undefined ? {} : { group: t.group }),
     clips: [{ id: id++, start: START.AFTER, speed: t.speed, targets: t.targets }],
   }));
   return upgraded;
@@ -155,12 +188,48 @@ export function selectedObjects(level, selection) {
   return objects(level).filter(o => selection.has(objectKey(o.group)));
 }
 
-export function removeSelection(level, selection) {
-  const removedIds = new Set(selectedObjects(level, selection).map(o => o.id));
+export function eraseCell(level, layerId, x, y) {
+  const layer = layerById(level, layerId);
+  if (!layer) return;
+  const object = objectAt(layer, x, y);
+  if (object) {
+    layer.objects.splice(layer.objects.indexOf(object), 1);
+    pruneReferences(level, new Set([object.id]));
+    return;
+  }
+  const trigger = triggerAt(layer, x, y);
+  if (!trigger) return;
+  trigger.cells = trigger.cells.filter(cell => cell.x !== x || cell.y !== y);
+  if (!trigger.cells.length) {
+    layer.triggers.splice(layer.triggers.indexOf(trigger), 1);
+    pruneReferences(level);
+  }
+}
+
+export function removeSelection(level, selection, onlyLayer) {
+  const removedIds = new Set();
   for (const layer of level.layers) {
-    layer.objects = layer.objects.filter(o => !selection.has(objectKey(o.group)));
-    layer.triggers = layer.triggers.filter(t => !selection.has(triggerKey(t.id)));
-    for (const trigger of layer.triggers) for (const movement of movements(trigger)) movement.targets = movement.targets.filter(t => !removedIds.has(t.id));
+    if (onlyLayer !== undefined && layer.id !== onlyLayer) continue;
+    layer.objects = layer.objects.filter(o => {
+      if (!selection.has(objectKey(o.group))) return true;
+      removedIds.add(o.id);
+      return false;
+    });
+    layer.triggers = layer.triggers.filter(t => !selection.has(triggerItemKey(t)));
+  }
+  pruneReferences(level, removedIds);
+}
+
+function pruneReferences(level, removedIds) {
+  if (removedIds?.size) {
+    for (const trigger of triggers(level)) for (const movement of movements(trigger)) {
+      movement.targets = movement.targets.filter(target => !removedIds.has(target.id));
+    }
+  }
+  if (level.names) {
+    const remaining = new Set([...objects(level).map(o => objectKey(o.group)), ...triggers(level).map(triggerItemKey)]);
+    for (const key of Object.keys(level.names)) if (!remaining.has(key)) delete level.names[key];
+    if (!Object.keys(level.names).length) delete level.names;
   }
 }
 
@@ -169,10 +238,10 @@ export function moveSelection(level, selection, dx, dy) {
   if (!dx && !dy) return false;
   for (const layer of level.layers) {
     const movingObjects = layer.objects.filter(o => selection.has(objectKey(o.group)));
-    const movingTriggers = layer.triggers.filter(t => selection.has(triggerKey(t.id)));
+    const movingTriggers = layer.triggers.filter(t => selection.has(triggerItemKey(t)));
     const fixed = new Set([
-      ...layer.objects.filter(o => !movingObjects.includes(o)).map(o => cellKey(o.x, o.y)),
-      ...layer.triggers.filter(t => !movingTriggers.includes(t)).flatMap(t => t.cells.map(c => cellKey(c.x, c.y))),
+      ...layer.objects.filter(o => !selection.has(objectKey(o.group))).map(o => cellKey(o.x, o.y)),
+      ...layer.triggers.filter(t => !selection.has(triggerItemKey(t))).flatMap(t => t.cells.map(c => cellKey(c.x, c.y))),
     ]);
     for (const c of [...movingObjects, ...movingTriggers.flatMap(t => t.cells)]) {
       if (!inside(level, c.x + dx, c.y + dy) || fixed.has(cellKey(c.x + dx, c.y + dy))) return false;
@@ -188,10 +257,28 @@ export function destination(movement, object, baseline) {
   return movement.targets.find(t => t.id === object.id) || baseline?.get(object.id) || object;
 }
 
+export const targetSpeed = (movement, target) => target.speed ?? movement.speed;
+
+function selectedDestinations(level, movement, selection, baseline) {
+  const targets = new Map(movement.targets.map(target => [target.id, target]));
+  return selectedObjects(level, selection).filter(o => isMovable(o.type)).map(object => {
+    if (targets.has(object.id)) return targets.get(object.id);
+    const { x, y } = baseline?.get(object.id) ?? object;
+    return { id: object.id, x, y, ...(movement.speed === DEFAULT_SPEED ? {} : { speed: DEFAULT_SPEED }) };
+  });
+}
+
+export function connectSelection(level, movement, selection, baseline) {
+  const existing = new Set(movement.targets.map(target => target.id));
+  const added = selectedDestinations(level, movement, selection, baseline).filter(target => !existing.has(target.id));
+  movement.targets = movement.targets.concat(added);
+  return added.length > 0;
+}
+
 export function moveDestinations(level, movement, selection, dx, dy, baseline) {
-  const selected = selectedObjects(level, selection).filter(o => isMovable(o.type));
-  const moved = selected.map(o => ({ id: o.id, x: destination(movement, o, baseline).x + dx, y: destination(movement, o, baseline).y + dy }));
-  if (!moved.length || (!dx && !dy) || moved.some(t => !validDestination(level, t.x, t.y))) return false;
+  if (!dx && !dy) return false;
+  const moved = selectedDestinations(level, movement, selection, baseline).map(t => ({ ...t, x: t.x + dx, y: t.y + dy }));
+  if (!moved.length || moved.some(t => !validDestination(level, t.x, t.y))) return false;
   const ids = new Set(moved.map(t => t.id));
   movement.targets = movement.targets.filter(t => !ids.has(t.id)).concat(moved);
   return true;
@@ -199,18 +286,19 @@ export function moveDestinations(level, movement, selection, dx, dy, baseline) {
 
 export function triggerConflicts(level) {
   const assigned = new Map(), conflicts = [];
-  for (const trigger of triggers(level)) for (const cell of trigger.cells) for (const target of motionBatches(trigger)[0].flatMap(c => c.targets)) {
+  const signature = (movement, target) => `${target.x},${target.y},${targetSpeed(movement, target)}`;
+  for (const trigger of triggers(level)) for (const cell of trigger.cells) for (const movement of motionBatches(trigger)[0]) for (const target of movement.targets) {
     const key = `${cellKey(cell.x, cell.y)}:${target.id}`;
-    const earlier = assigned.get(key);
-    if (earlier && (earlier.x !== target.x || earlier.y !== target.y)) conflicts.push({ ...cell, id: target.id });
-    assigned.set(key, target);
+    const earlier = assigned.get(key), next = signature(movement, target);
+    if (earlier && earlier !== next) conflicts.push({ ...cell, id: target.id });
+    assigned.set(key, next);
   }
   for (const trigger of triggers(level)) for (const batch of motionBatches(trigger).slice(1)) {
     const within = new Map();
-    for (const target of batch.flatMap(c => c.targets)) {
-      const earlier = within.get(target.id);
-      if (earlier && (earlier.x !== target.x || earlier.y !== target.y)) conflicts.push({ ...trigger.cells[0], id: target.id });
-      within.set(target.id, target);
+    for (const clip of batch) for (const target of clip.targets) {
+      const earlier = within.get(target.id), next = signature(clip, target);
+      if (earlier && earlier !== next) conflicts.push({ ...trigger.cells[0], id: target.id });
+      within.set(target.id, next);
     }
   }
   return conflicts;
@@ -232,8 +320,8 @@ export function sampleStudioLevel() {
   const fill = (layer, type, x1, x2, y1, y2) => paintRectangle(level, layer, type, x1, x2, y1, y2);
   fill(terrain, TYPES.BLOCK, 0, 31, 14, 17);
   const mover = fill(scenery, TYPES.BLOCK, 10, 11, 6, 6);
-  const spikes = fill(hazards, TYPES.SPIKE_UP, 19, 21, 14, 14);
-  const ledge = fill(terrain, TYPES.BLOCK, 26, 30, 12, 12);
+  const spikes = fill(hazards, TYPES.SPIKE_UP, 20, 20, 14, 14);
+  const ledge = fill(terrain, TYPES.ONE_WAY, 26, 30, 13, 13);
   paintObject(level, marks.id, TYPES.SPAWN, 2, 13);
   const door = paintObject(level, marks.id, TYPES.EXIT, 29, 13);
   const first = paintTrigger(level, events.id, 7, 13);
@@ -249,7 +337,7 @@ export function sampleStudioLevel() {
   const shiftDoor = addClip(level, second);
   shiftDoor.start = START.WITH;
   shiftDoor.speed = 6;
-  shiftDoor.targets = [{ id: door.id, x: door.x, y: 11 }];
+  shiftDoor.targets = [{ id: door.id, x: door.x, y: 12 }];
   const slideLedge = addClip(level, second);
   slideLedge.speed = 8;
   slideLedge.targets = ledge.map(o => ({ id: o.id, x: o.x - 1, y: o.y }));
@@ -273,9 +361,9 @@ export function sampleLevel() {
   const marks = addLayer(level, 'Ink & exit');
   const fill = (layer, type, x1, x2, y1, y2) => paintRectangle(level, layer, type, x1, x2, y1, y2);
   fill(terrain, TYPES.BLOCK, 0, 9, 14, 17);
-  const falling = fill(terrain, TYPES.BLOCK, 10, 14, 14, 17);
-  fill(terrain, TYPES.BLOCK, 15, 31, 14, 17);
-  const spikes = fill(hazards, TYPES.SPIKE_UP, 21, 23, 14, 14);
+  const falling = fill(terrain, TYPES.BLOCK, 10, 11, 14, 17);
+  fill(terrain, TYPES.BLOCK, 12, 31, 14, 17);
+  const spikes = fill(hazards, TYPES.SPIKE_UP, 21, 21, 14, 14);
   paintObject(level, marks.id, TYPES.SPAWN, 2, 13);
   paintObject(level, marks.id, TYPES.EXIT, 29, 13);
   const drop = paintTrigger(level, events.id, 10, 13);
