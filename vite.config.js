@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
 
 // Search engines and link previews need absolute URLs. Vercel supplies the production domain at build time.
-const siteUrl = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || 'margin-of-error-three.vercel.app'}`;
+const siteUrl = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || 'playmarginoferror.com'}`;
 
 const siteUrlPlugin = {
   name: 'site-url',
