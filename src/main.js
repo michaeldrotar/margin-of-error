@@ -361,34 +361,55 @@ function reorderLayer(id, targetId, above) {
   }, 'Layer order updated.');
 }
 
+const layerList = $('layer-list');
 function attachLayerReorder(row, id) {
   row.addEventListener('dragstart', event => {
     if (mode !== 'edit' || typing(event.target)) return;
     layerDrag = id;
     event.dataTransfer.setData('text/plain', String(id));
     event.dataTransfer.effectAllowed = 'move';
+    // Fold item lists after the drag starts so every layer fits in view.
+    requestAnimationFrame(() => layerList.classList.toggle('reordering', layerDrag === id));
   });
-  row.addEventListener('dragend', () => {
-    layerDrag = null;
-    for (const target of $('layer-list').querySelectorAll('[data-drop]')) delete target.dataset.drop;
-  });
-  row.addEventListener('dragover', event => {
-    if (layerDrag === null || layerDrag === id || mode !== 'edit') return;
-    event.preventDefault();
-    event.dataTransfer.dropEffect = 'move';
-    const rect = row.getBoundingClientRect();
-    row.dataset.drop = event.clientY < rect.top + rect.height / 2 ? 'above' : 'below';
-  });
-  row.addEventListener('dragleave', event => {
-    if (!row.contains(event.relatedTarget)) delete row.dataset.drop;
-  });
-  row.addEventListener('drop', event => {
-    if (layerDrag === null || layerDrag === id || !row.dataset.drop) return;
-    event.preventDefault();
-    reorderLayer(layerDrag, id, row.dataset.drop === 'above');
-    layerDrag = null;
-  });
+  row.addEventListener('dragend', endLayerDrag);
 }
+function endLayerDrag() {
+  layerDrag = null;
+  layerList.classList.remove('reordering');
+  markLayerDrop(null);
+}
+// The dragged layer lands in the gap between sheets nearest the pointer.
+function layerDropTarget(event) {
+  const from = treeRows.findIndex(({ id }) => id === layerDrag);
+  let gap = treeRows.findIndex(({ sheet }) => {
+    const rect = sheet.getBoundingClientRect();
+    return event.clientY < rect.top + rect.height / 2;
+  });
+  if (gap < 0) gap = treeRows.length;
+  if (from < 0 || gap === from || gap === from + 1) return null;
+  const above = gap < treeRows.length;
+  return { ...treeRows[above ? gap : gap - 1], above };
+}
+function markLayerDrop(target) {
+  for (const { sheet } of treeRows) {
+    if (sheet === target?.sheet) sheet.dataset.drop = target.above ? 'above' : 'below';
+    else delete sheet.dataset.drop;
+  }
+}
+layerList.addEventListener('dragover', event => {
+  if (layerDrag === null || mode !== 'edit') return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = 'move';
+  markLayerDrop(layerDropTarget(event));
+});
+layerList.addEventListener('dragleave', event => { if (!layerList.contains(event.relatedTarget)) markLayerDrop(null); });
+layerList.addEventListener('drop', event => {
+  if (layerDrag === null || mode !== 'edit') return;
+  event.preventDefault();
+  const id = layerDrag, target = layerDropTarget(event);
+  endLayerDrag();
+  if (target) reorderLayer(id, target.id, target.above);
+});
 
 let treeRows = [], treeItems = [];
 const canTarget = item => item.tiles.some(tile => isMovable(tile.type));
@@ -520,7 +541,7 @@ function buildLayerTree() {
     }
     if (childRows.length) sheet.append(children);
     list.append(sheet);
-    treeRows.push({ id: layer.id, row, select, localItems, childRows });
+    treeRows.push({ id: layer.id, sheet, row, select, localItems, childRows });
   }
   renderedTree = treeRevision;
   list.scrollTop = scroll;

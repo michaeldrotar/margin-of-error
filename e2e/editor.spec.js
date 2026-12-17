@@ -584,6 +584,25 @@ test('right-clicking a layer renames and moves it', async ({ page }) => {
   await expect(page.locator('.layer-select .name')).toHaveText(['Ground', 'Layer 2']);
 });
 
+test('dragging a layer folds the item lists so it can drop between busy layers', async ({ page }) => {
+  const stacked = emptyLevel(32, 18, 'Stacked', undefined, ['Bottom', 'Busy', 'Top']);
+  for (let x = 0; x < 12; x++) paintObject(stacked, stacked.layers[1].id, TYPES.BLOCK, x * 2, 10);
+  await page.addInitScript(draft => localStorage.setItem('margin-of-error:page:v1', draft), stringifyLevel(stacked));
+  await page.goto('/');
+  const names = page.locator('.layer-select .name'), firstBlock = page.getByRole('button', { name: 'Select Block 1, 1 cell' });
+  await expect(names).toHaveText(['Top', 'Busy', 'Bottom']);
+  const top = await layer(page, 'Top').boundingBox();
+  await page.mouse.move(top.x + 30, top.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(top.x + 30, top.y + 30, { steps: 5 });
+  await expect(firstBlock).toBeHidden();
+  const bottom = await layer(page, 'Bottom').boundingBox();
+  await page.mouse.move(bottom.x + 30, bottom.y + 6, { steps: 5 });
+  await page.mouse.up();
+  await expect(names).toHaveText(['Busy', 'Top', 'Bottom']);
+  await expect(firstBlock).toBeVisible();
+});
+
 test('opening a map adds a page and keeps the current page', async ({ page }) => {
   const open = async level => page.locator('#file').setInputFiles({ name: 'map.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   await page.goto('/');
