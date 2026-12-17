@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { decodeLevel, encodeLevel, stringifyLevel } from '../src/format.js';
-import { TYPES, objects, triggers, emptyLevel, paintObject, paintTrigger, addLayer, nextId } from '../src/level.js';
+import { TYPES, STUDIO_VERSION, objects, triggers, emptyLevel, paintObject, paintTrigger, addLayer, nextId } from '../src/level.js';
 
 async function cell(page, x, y) {
   return page.locator('#page').evaluate(async (canvas, { x, y }) => {
@@ -527,6 +527,28 @@ test('page tabs preserve each level, its layers and its undo history', async ({ 
   await firstPage.click();
   await layers.click();
   await expect(page.getByRole('button', { name: 'Select Block 1, 1 cell' })).toBeVisible();
+});
+
+test('opening a map adds a page and keeps the current page', async ({ page }) => {
+  const open = async level => page.locator('#file').setInputFiles({ name: 'map.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
+  await page.goto('/');
+  const title = page.getByRole('textbox', { name: 'Page title' });
+  const pagesTab = page.getByRole('tab', { name: 'Pages', exact: true }), pageList = page.locator('#page-list');
+  await title.fill('My draft'); await title.press('Tab');
+  await pagesTab.click();
+  await open(emptyLevel(32, 18, 'Studio map', STUDIO_VERSION));
+  await expect(page.locator('#message')).toContainText('Open this v2 level in Motion Studio');
+  await expect(pageList.getByRole('button')).toHaveText(['My draft']);
+  await open(emptyLevel(32, 18, 'Friend map'));
+  await expect(title).toHaveValue('Friend map');
+  await expect(pageList.getByRole('button')).toHaveText(['My draft', 'Friend map']);
+  await pageList.getByRole('button', { name: 'My draft' }).click();
+  await expect(title).toHaveValue('My draft');
+  await expect(page.locator('.layer-row')).toHaveCount(4);
+  await page.reload();
+  await pagesTab.click();
+  await expect(title).toHaveValue('My draft');
+  await expect(pageList.getByRole('button')).toHaveText(['My draft', 'Friend map']);
 });
 
 test('a failed sheet tears away cleanly and its ink and traps return in the completion replay', async ({ page }) => {

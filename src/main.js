@@ -154,6 +154,10 @@ function restoreHistory(source, target) {
 
 function switchPage(index, text) {
   if (mode !== 'edit' || fileBusy || gesture || index === pageIndex || !pages[index]) return;
+  showPage(index, text);
+}
+
+function showPage(index, text) {
   syncPage();
   pageIndex = index;
   ({ level, activeLayer, undo, redo } = pages[index]);
@@ -163,10 +167,14 @@ function switchPage(index, text) {
   storeDraft(); updateCodeSize(); refresh();
 }
 
+function appendPage(next, text) {
+  pages.push(pageDraft(next));
+  showPage(pages.length - 1, text);
+}
+
 function addPage() {
   if (mode !== 'edit' || fileBusy || gesture) return;
-  pages.push(pageDraft(emptyLevel(32, 18, 'Untitled page', edition, ['Layer 1'])));
-  switchPage(pages.length - 1, 'Blank page. Draw a floor, place the ink blob and a door.');
+  appendPage(emptyLevel(32, 18, 'Untitled page', edition, ['Layer 1']), 'Blank page. Draw a floor, place the ink blob and a door.');
 }
 
 function refreshPages() {
@@ -1074,7 +1082,7 @@ function openLevel(loaded) {
   if (!studio && loaded.version === STUDIO_VERSION) throw new Error('Open this v2 level in Motion Studio.');
   const upgraded = studio && loaded.version === VERSION;
   const next = upgraded ? upgradeToStudio(loaded) : loaded;
-  replaceLevel(next, upgraded ? `Opened ${next.name} as a Studio copy.` : `Opened ${next.name}.`);
+  appendPage(next, upgraded ? `Opened ${next.name} as a Studio copy.` : `Opened ${next.name}.`);
 }
 
 function downloadFile(bytes, title, extension) {

@@ -51,7 +51,8 @@ test('share a playable map between two offline copies of the HTML', async ({ bro
     await recipient.getByRole('button', { name: 'Play test' }).click();
     await expect(recipient.getByLabel('Level playfield')).toHaveAccessibleDescription(/A friend’s map/);
     await recipient.getByRole('button', { name: 'Edit' }).click();
-    await recipient.getByRole('button', { name: 'Undo' }).click();
+    await recipient.getByRole('tab', { name: 'Pages', exact: true }).click();
+    await recipient.getByRole('tabpanel', { name: 'Pages' }).getByRole('button', { name: 'Mind the margin' }).click();
     await expect(draftTitle).toHaveValue('Mind the margin');
     await recipient.getByRole('link', { name: 'Play game' }).click();
     await recipient.getByRole('link', { name: 'Level editor' }).click();
