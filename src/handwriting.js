@@ -35,13 +35,16 @@ const LETTERS = {
   z: [10, [2,-9.3, 5,-10, 9,-10, 6,-6.5, 3,-3, 1,-.2, 4,-.6, 7,-.4, 9,-1]],
 };
 
+// A letter without a pen path is drawn as an empty box so it is easy to spot and add.
+const MISSING_LETTER = [11, [2,-16, 9,-16, 9,0, 2,0, 2,-16]];
 const PACE = 7.5;
 
 export function layoutHandwriting(text) {
   const strokes = [];
   let width = 0, time = 0;
   for (const letter of text) {
-    const [advance, ...paths] = LETTERS[letter];
+    if (!LETTERS[letter]) console.error(`Handwriting has no pen path for "${letter}" in "${text}".`);
+    const [advance, ...paths] = LETTERS[letter] ?? MISSING_LETTER;
     for (const path of paths) {
       const points = [];
       for (let i = 0; i < path.length; i += 2) {
