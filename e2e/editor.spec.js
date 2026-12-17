@@ -535,6 +535,38 @@ test('page tabs preserve each level, its layers and its undo history', async ({ 
   await expect(page.getByRole('button', { name: 'Select Block 1, 1 cell' })).toBeVisible();
 });
 
+test('right-clicking a page renames or deletes it, and deletions survive a reload', async ({ page }) => {
+  await page.goto('/');
+  const title = page.getByRole('textbox', { name: 'Page title' }), pageList = page.locator('#page-list');
+  const pagesTab = page.getByRole('tab', { name: 'Pages', exact: true }), dialog = page.getByRole('dialog');
+  const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name });
+  await pagesTab.click();
+  await page.getByRole('button', { name: 'Add page' }).click();
+  await pageList.getByRole('button', { name: 'Mind the margin' }).click({ button: 'right' });
+  await expect(title).toHaveValue('Mind the margin');
+  await menuItem('Rename page').click();
+  await page.getByRole('textbox', { name: 'Page name' }).fill('First route');
+  await page.getByRole('textbox', { name: 'Page name' }).press('Enter');
+  await expect(title).toHaveValue('First route');
+  await pageList.getByRole('button', { name: 'Untitled page' }).click({ button: 'right' });
+  await menuItem('Delete page…').click();
+  await expect(dialog.getByRole('heading')).toHaveText('Delete “Untitled page”?');
+  await dialog.getByRole('button', { name: 'Keep page' }).click();
+  await expect(pageList.getByRole('button')).toHaveText(['First route', 'Untitled page']);
+  await pageList.getByRole('button', { name: 'Untitled page' }).click({ button: 'right' });
+  await menuItem('Delete page…').click();
+  await dialog.getByRole('button', { name: 'Delete page' }).click();
+  await expect(title).toHaveValue('First route');
+  await page.reload();
+  await pagesTab.click();
+  await expect(pageList.getByRole('button')).toHaveText(['First route']);
+  await pageList.getByRole('button', { name: 'First route' }).click({ button: 'right' });
+  await menuItem('Delete page…').click();
+  await expect(dialog).toContainText('A blank page will take its place.');
+  await dialog.getByRole('button', { name: 'Delete page' }).click();
+  await expect(pageList.getByRole('button')).toHaveText(['Untitled page']);
+});
+
 test('opening a map adds a page and keeps the current page', async ({ page }) => {
   const open = async level => page.locator('#file').setInputFiles({ name: 'map.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   await page.goto('/');
