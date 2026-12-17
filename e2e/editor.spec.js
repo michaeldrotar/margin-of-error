@@ -584,6 +584,22 @@ test('right-clicking a layer renames and moves it', async ({ page }) => {
   await expect(page.locator('.layer-select .name')).toHaveText(['Ground', 'Layer 2']);
 });
 
+test('right-clicking an item in Layers or on the paper renames or deletes it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name, exact: true });
+  await draw(page, 4, 13); await draw(page, 8, 13);
+  await page.getByRole('button', { name: 'Select Block 1, 1 cell' }).click({ button: 'right' });
+  await menuItem('Rename').click();
+  await page.getByRole('textbox', { name: 'Group name' }).fill('Ledge');
+  await page.getByRole('textbox', { name: 'Group name' }).press('Enter');
+  const second = await cell(page, 8, 13);
+  await page.mouse.click(second.x, second.y, { button: 'right' });
+  await expect(page.getByRole('button', { name: 'Select Block 2, 1 cell' })).toHaveAttribute('aria-pressed', 'true');
+  await menuItem('Delete').click();
+  await expect(page.locator('.layer-item-name')).toHaveText(['Ledge']);
+});
+
 test('dragging a layer folds the item lists so it can drop between busy layers', async ({ page }) => {
   const stacked = emptyLevel(32, 18, 'Stacked', undefined, ['Bottom', 'Busy', 'Top']);
   for (let x = 0; x < 12; x++) paintObject(stacked, stacked.layers[1].id, TYPES.BLOCK, x * 2, 10);
