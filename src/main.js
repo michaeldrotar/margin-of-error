@@ -3,7 +3,7 @@ import './style.css';
 import {
   TYPES, TYPE_NAMES, VERSION, STUDIO_VERSION, SOURCES, START, MAX_ITEM_NAME, MAX_LAYERS, MAX_PAGE_NOTE, emptyLevel, sampleLevel, sampleStudioLevel, cloneLevel, nextId, addLayer,
   layerById, triggers, triggerAt, occupied, objectKey, triggerKey, triggerItemKey, cellKey, inside,
-  isMovable, brushType, canRotateTile, rotation, turnTile, paintObject, paintTrigger, extendTrigger, eraseCell, removeSelection, moveSelection, selectedObjects,
+  isMovable, brushType, canRotateTile, rotation, turnTile, paintObject, paintTrigger, extendTrigger, eraseCell, removeSelection, moveSelection, selectedObjects, layerShift, moveSelectionLayers,
   findTrigger, destination, moveDestinations, connectSelection, validDestination, MIN_SPEED, MAX_SPEED, playabilityIssues, triggerConflicts,
   movements, addClip, moveClip, removeClip, motionBaseline, upgradeToStudio, layerSummary,
 } from './level.js';
@@ -37,12 +37,13 @@ let pageIndex = active;
 let { level, activeLayer, undo, redo } = pages[pageIndex];
 let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), layerView = 'stack';
 let configId = null, clipId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, dirty = true;
-let marquee = null, layerDrag = null, layerRangeAnchor = null, treeRevision = 0, renderedTree = -1, pressCell = null;
+let marquee = null, layerDrag = null, itemDrag = null, layerRangeAnchor = null, treeRevision = 0, renderedTree = -1, pressCell = null;
 let canvasView = { x: 0, y: 0, width: level.width, height: level.height };
 let attempt = null, attempts = [], tear = null, recap = null, replayReturn = null;
 let motionLog = [];
 let sidePanel = studio ? 'animations' : 'layers';
 let message = 'Draw a group, select it, or play-test the example.', fileBusy = false;
+let inTheWay = [];
 
 function loadDraft() {
   try { const saved = localStorage.getItem(DRAFT); if (saved) { const level = parseLevel(saved); if (level.version === edition) return level; } }
@@ -305,7 +306,7 @@ function renameInline(button, value, label, save, allowEmpty = false, maxLength 
   input.maxLength = maxLength;
   input.autocomplete = 'off';
   input.setAttribute('aria-label', label);
-  const header = button.closest('.layer-row');
+  const header = button.closest('.layer-row, .layer-child');
   if (header) header.draggable = false;
   button.replaceWith(input);
   input.focus();
@@ -371,13 +372,27 @@ function attachLayerReorder(row, id) {
     layerDrag = id;
     event.dataTransfer.setData('text/plain', String(id));
     event.dataTransfer.effectAllowed = 'move';
-    // Fold item lists after the drag starts so every layer fits in view.
-    requestAnimationFrame(() => layerList.classList.toggle('reordering', layerDrag === id));
+    foldLayerList();
   });
   row.addEventListener('dragend', endLayerDrag);
 }
+// Fold item lists after a drag starts so every layer fits in view.
+const foldLayerList = () => requestAnimationFrame(() => layerList.classList.toggle('reordering', dragging()));
+// Dragging an item row carries the selection, or just that item when it is not selected.
+function attachItemDrag(child, item, layerId) {
+  child.addEventListener('dragstart', event => {
+    if (mode !== 'edit' || typing(event.target)) return;
+    if (!selection.has(item.key)) selectItems([item.key]);
+    activeLayer = itemDrag = layerId;
+    event.dataTransfer.setData('text/plain', item.name);
+    event.dataTransfer.effectAllowed = 'move';
+    refresh();
+    foldLayerList();
+  });
+  child.addEventListener('dragend', endLayerDrag);
+}
 function endLayerDrag() {
-  layerDrag = null;
+  layerDrag = itemDrag = null;
   layerList.classList.remove('reordering');
   markLayerDrop(null);
 }
@@ -391,27 +406,37 @@ function layerDropTarget(event) {
   if (gap < 0) gap = treeRows.length;
   if (from < 0 || gap === from || gap === from + 1) return null;
   const above = gap < treeRows.length;
-  return { ...treeRows[above ? gap : gap - 1], above };
+  return { ...treeRows[above ? gap : gap - 1], above, drop: above ? 'above' : 'below' };
+}
+// Dropped items land on the sheet under the pointer, and the rest of the selection keeps its spacing.
+function itemDropTarget(event) {
+  const target = treeRows.find(({ sheet }) => sheet.contains(event.target));
+  const index = id => level.layers.findIndex(layer => layer.id === id);
+  return target && target.id !== itemDrag ? { ...target, drop: 'onto', shift: index(target.id) - index(itemDrag) } : null;
 }
 function markLayerDrop(target) {
   for (const { sheet } of treeRows) {
-    if (sheet === target?.sheet) sheet.dataset.drop = target.above ? 'above' : 'below';
+    if (sheet === target?.sheet) sheet.dataset.drop = target.drop;
     else delete sheet.dataset.drop;
   }
 }
+const dragging = () => layerDrag !== null || itemDrag !== null;
+const dropTarget = event => itemDrag === null ? layerDropTarget(event) : itemDropTarget(event);
 layerList.addEventListener('dragover', event => {
-  if (layerDrag === null || mode !== 'edit') return;
+  if (!dragging() || mode !== 'edit') return;
   event.preventDefault();
   event.dataTransfer.dropEffect = 'move';
-  markLayerDrop(layerDropTarget(event));
+  markLayerDrop(dropTarget(event));
 });
 layerList.addEventListener('dragleave', event => { if (!layerList.contains(event.relatedTarget)) markLayerDrop(null); });
 layerList.addEventListener('drop', event => {
-  if (layerDrag === null || mode !== 'edit') return;
+  if (!dragging() || mode !== 'edit') return;
   event.preventDefault();
-  const id = layerDrag, target = layerDropTarget(event);
+  const id = layerDrag, target = dropTarget(event);
   endLayerDrag();
-  if (target) reorderLayer(id, target.id, target.above);
+  if (!target) return;
+  if (id === null) moveSelectionLayer(target.shift);
+  else reorderLayer(id, target.id, target.above);
 });
 
 let treeRows = [], treeItems = [];
@@ -541,11 +566,12 @@ function buildLayerTree() {
         activeLayer = layer.id;
         showSelectionMenu(event, item.key);
       });
+      attachItemDrag(child, item, layer.id);
       button.append(title, count);
       child.append(button);
       children.append(child);
       if (trigger) appendTriggerLinks(children, item.triggers, targetItems);
-      childRows.push({ item, button, rename });
+      childRows.push({ item, button, child, rename });
     }
     if (childRows.length) sheet.append(children);
     list.append(sheet);
@@ -563,7 +589,8 @@ function refreshLayers() {
     row.classList.toggle('active', id === activeLayer);
     row.draggable = mode === 'edit' && !row.querySelector('input');
     select.setAttribute('aria-pressed', String(items.length > 0 && items.every(item => selection.has(item.key))));
-    for (const { item, button } of childRows) {
+    for (const { item, button, child } of childRows) {
+      child.draggable = mode === 'edit' && !child.querySelector('input');
       button.disabled = mode === 'configure' && !canTarget(item);
       button.setAttribute('aria-pressed', String(selection.has(item.key)));
     }
@@ -953,11 +980,45 @@ function showSelectionMenu(event, key) {
     { label: 'Rename', disabled: chosen.length !== 1, action: renameItem },
     buttonMenuItem(groupingAction(chosen) || 'Group', 'group-items'),
     buttonMenuItem('Rotate', 'rotate-tiles'),
+    ...layerMoves.map(([direction, label]) => {
+      const shift = layerShift(level, selection, direction);
+      return { label, disabled: !shift, action: () => moveSelectionLayer(shift) };
+    }),
     buttonMenuItem('Copy', 'copy-items'),
     buttonMenuItem('Paste', 'paste-items'),
     { label: 'Delete', disabled: !selection.size, action: deleteSelection, danger: true },
   ]);
 }
+const layerMoves = [['front', 'Bring to front'], ['forward', 'Bring forward'], ['backward', 'Send backward'], ['back', 'Send to back']];
+// Moves the selection by whole layers with its spacing intact. The active layer follows it.
+function moveSelectionLayer(shift) {
+  if (!selection.size || mode !== 'edit' || gesture) return;
+  const before = cloneLevel(level), result = moveSelectionLayers(level, selection, shift);
+  if (result?.moved) {
+    const destinations = [...result.moved.values()];
+    activeLayer = result.moved.get(activeLayer) ?? destinations.at(-1);
+    recordChange(before, `Selection moved to ${new Intl.ListFormat('en').format(destinations.map(id => layerById(level, id).name))}.`);
+  } else if (result) {
+    const blockers = result.blocked.flatMap(blocked => blocked.inTheWay), one = blockers.length === 1;
+    const layers = new Intl.ListFormat('en').format(result.blocked.map(blocked => blocked.layer.name));
+    showMoveError(`Can't move there. ${one ? 'The highlighted cell' : `${blockers.length} highlighted cells`} on ${layers} ${one ? 'is' : 'are'} already taken.`, blockers);
+  } else showMoveError(`The selection can't move past the ${shift > 0 ? 'top' : 'bottom'} layer.`);
+}
+// A failed layer move shows as an error, with whatever is in the way highlighted, until the next click or key press.
+function showMoveError(text, blockers = []) {
+  inTheWay = blockers;
+  setMessage(text);
+  $('message').classList.add('error');
+  invalidate();
+}
+function clearMoveError() {
+  if (!$('message').classList.contains('error')) return;
+  inTheWay = [];
+  $('message').classList.remove('error');
+  invalidate();
+}
+window.addEventListener('pointerdown', clearMoveError, true);
+window.addEventListener('keydown', clearMoveError, true);
 function setTool(next) {
   if (mode !== 'edit' && !(mode === 'configure' && next === 'select')) return;
   tool = next;
@@ -1657,6 +1718,7 @@ $('play-mode').addEventListener('click', enterPlay); $('edit-mode').addEventList
 const bindings = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', ArrowUp: 'jump', KeyW: 'jump', Space: 'jump' };
 const toolShortcuts = { KeyV: 'select', KeyE: 'erase' };
 const nudges = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+const layerSteps = { BracketRight: 1, BracketLeft: -1 };
 window.addEventListener('keydown', event => {
   if (event.defaultPrevented || codeDialog.open || replayDialog.open || deleteDialog.open) return;
   if (event.code === 'Escape' && mode === 'configure') {
@@ -1684,6 +1746,15 @@ window.addEventListener('keydown', event => {
       selectLayerItems(layerItems(layerById(level, activeLayer)));
       refresh();
     }
+    return;
+  }
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && layerSteps[event.code]) {
+    // Without this, the browser would go back or forward in its history.
+    event.preventDefault();
+    if (mode !== 'edit' || !selection.size) return;
+    const step = layerSteps[event.code];
+    // At the top or bottom, the single step reports why nothing moved.
+    moveSelectionLayer((event.shiftKey && layerShift(level, selection, step > 0 ? 'front' : 'back')) || step);
     return;
   }
   if (browserModifier) return;
@@ -1785,7 +1856,7 @@ function frame(now) {
       drawPage(ctx, level, {
         mode, hidden: hiddenInView(), activeLayer, layerView, selected: selection, view: canvasView,
         trigger: currentTrigger(), movement: activeMovement(currentTrigger()), baseline: currentBaseline(), drag, hover, marquee,
-        brushPreview,
+        brushPreview, inTheWay,
         paths: drag && (drag.x || drag.y) ? [] : preview.map(movement => ({
           movement, baseline: studio ? motionBaseline(selected, movement.id) : undefined,
         })),
