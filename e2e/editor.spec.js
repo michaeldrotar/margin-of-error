@@ -567,6 +567,23 @@ test('right-clicking a page renames or deletes it, and deletions survive a reloa
   await expect(pageList.getByRole('button')).toHaveText(['Untitled page']);
 });
 
+test('right-clicking a layer renames and moves it', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name });
+  await layer(page, 'Layer 1').click({ button: 'right' });
+  await menuItem('Rename layer').click();
+  await page.getByRole('textbox', { name: 'Layer name' }).fill('Ground');
+  await page.getByRole('textbox', { name: 'Layer name' }).press('Enter');
+  await layer(page, 'Ground').click({ button: 'right' });
+  await menuItem('Add layer').click();
+  await expect(page.locator('.layer-select .name')).toHaveText(['Layer 2', 'Ground']);
+  await layer(page, 'Ground').click({ button: 'right' });
+  await expect(menuItem('Move layer down')).toBeDisabled();
+  await menuItem('Move layer up').click();
+  await expect(page.locator('.layer-select .name')).toHaveText(['Ground', 'Layer 2']);
+});
+
 test('opening a map adds a page and keeps the current page', async ({ page }) => {
   const open = async level => page.locator('#file').setInputFiles({ name: 'map.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   await page.goto('/');
