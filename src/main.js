@@ -380,8 +380,8 @@ function buildLayerTree() {
     select.append(preview, copy);
     select.addEventListener('click', event => {
       activeLayer = layer.id;
-      if (tool === 'select' || event.shiftKey || $('multi').checked) {
-        selectLayerItems(localItems, event.shiftKey || $('multi').checked ? 'toggle' : 'replace');
+      if (tool === 'select' || event.shiftKey) {
+        selectLayerItems(localItems, event.shiftKey ? 'toggle' : 'replace');
       } else layerRangeAnchor = null;
       refresh();
     });
@@ -423,7 +423,7 @@ function buildLayerTree() {
           selectLayerItems(range, 'extend');
           layerRangeAnchor = anchor;
         } else {
-          selectItems([item.key], event.shiftKey || $('multi').checked ? 'toggle' : 'replace');
+          selectItems([item.key], event.shiftKey ? 'toggle' : 'replace');
           if (selection.has(item.key)) layerRangeAnchor = item.key;
         }
         refresh();
@@ -954,7 +954,7 @@ canvas.addEventListener('pointerdown', event => {
     else Object.assign(gesture, { layerId: activeLayer, brush, group: nextId(level), overlaps: new Set() });
     paintCell(c.x, c.y); return;
   }
-  const cycle = event.altKey, hit = pick(c.x, c.y, cycle), multi = !cycle && (event.shiftKey || $('multi').checked);
+  const cycle = event.altKey, hit = pick(c.x, c.y, cycle), multi = !cycle && event.shiftKey;
   if (!hit || (mode === 'edit' && multi)) {
     gesture = { kind: 'box', pointer: event.pointerId, start: c, multi, hit };
     invalidate();
