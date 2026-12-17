@@ -41,7 +41,7 @@
       </div><div class="mode-group"><button id="edit-mode" class="mode">✎ Edit</button><button id="play-mode" class="mode play-cta">▶ Play test</button></div></div>
       <div id="layer-view" class="layer-view" aria-label="Layer viewing mode"><span class="tiny">LAYER VIEW</span><div class="view-buttons"><button data-layer-view="stack">Stack</button><button data-layer-view="light">Light table</button><button data-layer-view="solo">Solo</button></div><span id="layer-view-note" class="small"></span></div>
       <div id="config-banner" class="config-banner" hidden><div><strong>Editing trigger</strong><span> Drag an item or pick it in Layers and use the arrow keys. The shaded margin is off the page.</span></div></div>
-      <div id="paper-wrap" class="paper-wrap" role="group" aria-label="Game screen">
+      <div class="stage"><div id="paper-wrap" class="paper-wrap" role="group" aria-label="Game screen">
         <div class="paper-sheet">
           <p id="page-heading" class="sr-only" hidden></p>
           <canvas id="page" aria-label="Level canvas. Draw or select grid cells in editor; use arrows and space when playing."></canvas><canvas id="discarded-page" class="discarded-page" aria-hidden="true" hidden></canvas>
@@ -52,10 +52,10 @@
             <button id="retry-level" type="button" aria-label="Try again" aria-keyshortcuts="R"></button>
           </section>
         </div>
-      </div>
+      </div></div>
       <div id="page-footer" class="page-footer"><div id="message" role="status" aria-live="polite">Ready.</div><div id="play-stats" hidden><span id="coin-progress" aria-live="polite" hidden></span><span>Ink blots: <b id="deaths">0</b></span><button id="retry">↻ Retry</button></div><div id="active-layer-label" class="small" hidden></div><div id="coords" class="small">32 × 18</div></div>
       <section id="motion-log" class="motion-log" hidden><span class="tiny">LIVE MOTION EVENTS</span><div id="motion-events">Move into a trigger to see the chain.</div></section>
-      <div class="touch-controls" id="touch" hidden><div><button data-input="left" aria-label="Move left">←</button><button data-input="right" aria-label="Move right">→</button></div><button data-input="jump" aria-label="Jump">↑ Jump</button></div>
+      <div class="touch-controls" id="touch" hidden><div><button data-input="left" aria-label="Move left">←</button><button data-input="right" aria-label="Move right">→</button></div><div><button data-input="jump" aria-label="Jump">↑ Jump</button></div></div>
       <p class="canvas-help" id="warnings"></p>
       <div class="page-caption">
         <div class="code-meter"><span id="editor-code-size">Measuring…</span><progress data-code-progress aria-label="Chat code budget" max="1900" value="0"></progress></div>
