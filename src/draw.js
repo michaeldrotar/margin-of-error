@@ -300,7 +300,9 @@ function itemOutline(ctx, cells, color, inset = 2) {
   ctx.stroke(); ctx.restore();
 }
 
-function drawSelection(ctx, tiles, triggerCells, numbers) {
+const SELECTED = { wash: '#dfeef8da', fill: '#8db9d6', ink: BLUE }, IN_THE_WAY = { wash: '#f8e0dbf0', fill: '#e2a199', ink: RED };
+// Highlighted shapes draw above everything else in their cells so they read through any stack.
+function drawSelection(ctx, tiles, triggerCells, numbers, { wash, fill, ink } = SELECTED) {
   if (!tiles.length && !triggerCells.length) return;
   const cells = new Map(), items = new Map();
   for (const cell of [...tiles, ...triggerCells]) {
@@ -309,11 +311,11 @@ function drawSelection(ctx, tiles, triggerCells, numbers) {
     items.set(key, [...items.get(key) ?? [], cell]);
   }
   ctx.save();
-  ctx.fillStyle = '#dfeef8da';
+  ctx.fillStyle = wash;
   for (const { x, y } of cells.values()) ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
-  drawObjects(ctx, tiles, '#8db9d6', true, { tint: BLUE });
+  drawObjects(ctx, tiles, fill, true, { tint: ink });
   for (const { x, y, trigger } of triggerCells) triggerIcon(ctx, x, y, true, numbers?.get(trigger.id), trigger.source);
-  for (const itemCells of items.values()) itemOutline(ctx, itemCells, BLUE);
+  for (const itemCells of items.values()) itemOutline(ctx, itemCells, ink);
   ctx.restore();
 }
 
@@ -543,7 +545,7 @@ function drawEndingAction(ctx, id, box, unit, progress, circle) {
 
 export function drawPage(ctx, level, options = {}) {
   const { mode = 'edit', game, hidden = new Set(), selected = new Set(), activeLayer, layerView, trigger, movement = trigger,
-    baseline, paths = [], drag, hover, brushPreview, marquee, deathStain, recap, ending, animationTime = 0,
+    baseline, paths = [], drag, hover, brushPreview, marquee, inTheWay = [], deathStain, recap, ending, animationTime = 0,
     view = { x: 0, y: 0, width: level.width, height: level.height } } = options;
   const playing = mode === 'play', configuring = mode === 'configure', light = !playing && layerView === 'light';
   const spin = animationTime * 9;
@@ -671,6 +673,7 @@ export function drawPage(ctx, level, options = {}) {
     if (light) registrationMarks(ctx, w, h, level.layers.length - hidden.size);
     if (configuring) for (const c of trigger.cells) triggerIcon(ctx, c.x, c.y, true, numbers?.get(trigger.id), trigger.source);
     drawSelection(ctx, selectedTiles, selectedTriggerCells, numbers);
+    drawSelection(ctx, inTheWay.filter(item => !item.trigger), inTheWay.filter(item => item.trigger), numbers, IN_THE_WAY);
     for (const { from, to } of arrows) movementArrow(ctx, from, to);
     if (marquee) {
       const { left, top, right, bottom } = marquee;

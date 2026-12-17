@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { decodeLevel, encodeLevel, stringifyLevel } from '../src/format.js';
-import { TYPES, STUDIO_VERSION, objects, triggers, emptyLevel, paintObject, paintTrigger, addLayer, nextId } from '../src/level.js';
+import { TYPES, STUDIO_VERSION, objects, triggers, emptyLevel, paintObject, paintTrigger, addLayer, nextId, objectKey } from '../src/level.js';
 
 async function cell(page, x, y) {
   return page.locator('#page').evaluate(async (canvas, { x, y }) => {
@@ -20,6 +20,17 @@ async function draw(page, x1, y1, x2 = x1, y2 = y1) {
 }
 const palette = (page, name) => page.locator('#palette').getByRole('button', { name, exact: true });
 const layer = (page, name) => page.locator('.layer-select').filter({ hasText: name });
+// The layer list folds once a row starts dragging, so aim at the target only after it folds, as a person would.
+async function dragOnto(page, row, target) {
+  const from = await row.boundingBox();
+  await page.mouse.move(from.x + 20, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + 20, from.y + from.height / 2 + 12, { steps: 5 });
+  await expect(row).toBeHidden();
+  const to = await target.boundingBox();
+  await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 5 });
+  await page.mouse.up();
+}
 
 test('example playtest, quick failure, and return to the unchanged editor', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
@@ -275,6 +286,77 @@ test('select all targets the active layer, shift-click adds a range, and cmd/ctr
   await page.keyboard.down('ControlOrMeta'); await draw(page, 6, 9); await page.keyboard.up('ControlOrMeta');
   await expect(page.getByRole('button', { name: 'Select Trigger 1, 1 cell' })).toHaveAttribute('aria-pressed', 'true');
   await expect(selected).toHaveCount(4);
+});
+
+test('items move between layers from the menu, shortcuts or by dragging, and keep their trigger links in both editors', async ({ page }) => {
+  const level = emptyLevel(32, 18, 'Layer moves', 1, ['Back', 'Low', 'High', 'Front']), [back, , , front] = level.layers;
+  const step = paintObject(level, back.id, TYPES.BLOCK, 10, 14), ledge = paintObject(level, back.id, TYPES.BLOCK, 14, 14);
+  paintTrigger(level, front.id, 6, 13).targets = [{ id: step.id, x: 10, y: 16 }];
+  level.names = { [objectKey(step.group)]: 'Step', [objectKey(ledge.group)]: 'Ledge' };
+  const buffer = Buffer.from(await encodeLevel(level));
+  const sheet = name => page.locator('.layer-sheet').filter({ has: layer(page, name) });
+  const row = (item, name) => sheet(name).getByRole('button', { name: `Select ${item}, 1 cell` });
+  const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name, exact: true });
+  // Starting from the bottom, each route reaches a different layer with every move, so a wrong move type is caught.
+  // Each editor uses the menu for the moves the other editor makes with shortcuts.
+  const editors = [
+    { url: '/', moves: [['Bring to front', 'Front'], ['ControlOrMeta+BracketLeft', 'High'], ['Send to back', 'Back'], ['ControlOrMeta+BracketRight', 'Low']] },
+    { url: '/?studio=1', moves: [['ControlOrMeta+Shift+BracketRight', 'Front'], ['Send backward', 'High'], ['ControlOrMeta+Shift+BracketLeft', 'Back'], ['Bring forward', 'Low']] },
+  ];
+  for (const { url, moves } of editors) {
+    const studio = url !== '/';
+    await page.goto(url);
+    await page.locator('#file').setInputFiles({ name: 'layers.moe', mimeType: 'application/octet-stream', buffer });
+    if (studio) await page.getByRole('tab', { name: 'Layers', exact: true }).click();
+    let at = 'Back';
+    await row('Step', at).click();
+    for (const [input, to] of moves) {
+      if (input.startsWith('ControlOrMeta')) await page.keyboard.press(input);
+      else {
+        await row('Step', at).click({ button: 'right' });
+        if (at === 'Back' && !studio) await expect(menuItem('Send backward')).toBeDisabled();
+        await menuItem(input).click();
+      }
+      await expect(row('Step', to)).toHaveAttribute('aria-pressed', 'true');
+      at = to;
+    }
+    await expect(page.getByRole('button', { name: /Edit connection to Step$/ })).toBeVisible();
+
+    // Dragging a selection that spans layers moves it by the same number of layers and keeps the spacing.
+    if (studio) await row('Ledge', 'Back').click({ modifiers: ['ControlOrMeta'] });
+    await dragOnto(page, row('Step', 'Low'), layer(page, studio ? 'High' : 'Front'));
+    await expect(row('Step', studio ? 'High' : 'Front')).toHaveAttribute('aria-pressed', 'true');
+    if (studio) await expect(row('Ledge', 'Low')).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(row('Step', 'Low')).toBeVisible();
+    await expect(row('Ledge', 'Back')).toBeVisible();
+  }
+});
+
+test('a blocked layer move changes nothing, shows an error and highlights the cells in the way', async ({ page }) => {
+  const level = emptyLevel(32, 18, 'Blocked move', 1, ['Back', 'Middle', 'Front']), [, middle, front] = level.layers;
+  const group = nextId(level);
+  for (const x of [10, 11]) paintObject(level, front.id, TYPES.BLOCK, x, 14, group);
+  paintObject(level, middle.id, TYPES.SPIKE_UP, 11, 14);
+  level.names = { [objectKey(group)]: 'Step' };
+  await page.goto('/');
+  await page.locator('#file').setInputFiles({ name: 'blocked.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
+  const step = page.locator('.layer-sheet').filter({ has: layer(page, 'Front') }).getByRole('button', { name: 'Select Step, 2 cells' });
+  const redness = (x, y) => page.locator('#page').evaluate(async (canvas, { x, y }) => {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const [r, g, b] = canvas.getContext('2d').getImageData(Math.floor(canvas.width * (x + .5) / 32), Math.floor(canvas.height * (y + .5) / 18), 1, 1).data;
+    return r - (g + b) / 2;
+  }, { x, y });
+  await step.click();
+  await step.click({ button: 'right' });
+  await page.getByRole('menu').getByRole('menuitem', { name: 'Send backward', exact: true }).click();
+  await expect(page.locator('#message')).toHaveText("Can't move there. The highlighted cell on Middle is already taken.");
+  await expect.poll(() => redness(11, 14)).toBeGreaterThan(20);
+  expect(await redness(10, 14)).toBeLessThan(0);
+  await expect(step).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect.poll(() => redness(11, 14)).toBeLessThan(10);
 });
 
 test('erase removes the cells under the cursor and Delete removes the selected group', async ({ page }) => {
