@@ -122,6 +122,7 @@ function resizeCanvas(page) {
   const w = canvasView.width * pixelsPerCell, h = canvasView.height * pixelsPerCell;
   if (canvas.width !== Math.round(w) || canvas.height !== Math.round(h)) { canvas.width = Math.round(w); canvas.height = Math.round(h); }
   canvas.style.aspectRatio = `${canvasView.width} / ${canvasView.height}`;
+  $('paper-wrap').style.setProperty('--aspect', canvasView.width / canvasView.height);
   invalidate();
 }
 function recordChange(before, text, refreshOptions) {
