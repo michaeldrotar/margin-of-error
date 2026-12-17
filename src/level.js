@@ -248,23 +248,61 @@ function pruneReferences(level, removedIds) {
   }
 }
 
+// Splits a layer into the selected objects and triggers and what everything else keeps in each occupied cell.
+function selectedOnLayer(layer, selection) {
+  const chosenObject = o => selection.has(objectKey(o.group)), chosenTrigger = t => selection.has(triggerItemKey(t));
+  const objects = layer.objects.filter(chosenObject), triggers = layer.triggers.filter(chosenTrigger);
+  const fixed = new Map([
+    ...layer.objects.filter(o => !chosenObject(o)).map(o => [cellKey(o.x, o.y), o]),
+    ...layer.triggers.filter(t => !chosenTrigger(t)).flatMap(t => t.cells.map(c => [cellKey(c.x, c.y), { x: c.x, y: c.y, trigger: t }])),
+  ]);
+  return { objects, triggers, cells: [...objects, ...triggers.flatMap(t => t.cells)], fixed };
+}
+
 export function moveSelection(level, selection, dx, dy) {
   const moved = [];
   if (!dx && !dy) return false;
   for (const layer of level.layers) {
-    const movingObjects = layer.objects.filter(o => selection.has(objectKey(o.group)));
-    const movingTriggers = layer.triggers.filter(t => selection.has(triggerItemKey(t)));
-    const fixed = new Set([
-      ...layer.objects.filter(o => !selection.has(objectKey(o.group))).map(o => cellKey(o.x, o.y)),
-      ...layer.triggers.filter(t => !selection.has(triggerItemKey(t))).flatMap(t => t.cells.map(c => cellKey(c.x, c.y))),
-    ]);
-    for (const c of [...movingObjects, ...movingTriggers.flatMap(t => t.cells)]) {
+    const { cells, fixed } = selectedOnLayer(layer, selection);
+    for (const c of cells) {
       if (!inside(level, c.x + dx, c.y + dy) || fixed.has(cellKey(c.x + dx, c.y + dy))) return false;
       moved.push(c);
     }
   }
   for (const c of moved) { c.x += dx; c.y += dy; }
   return moved.length > 0;
+}
+
+// A selection moves between layers as a unit and keeps its spacing, so a move stops once any part reaches the edge.
+export function layerShift(level, selection, direction) {
+  const held = level.layers.flatMap((layer, index) => selectedOnLayer(layer, selection).cells.length ? [index] : []);
+  if (!held.length) return 0;
+  const bottom = held[0], top = held.at(-1), last = level.layers.length - 1;
+  return { front: last - top, forward: Math.min(1, last - top), backward: -Math.min(1, bottom), back: -bottom }[direction];
+}
+
+// Objects and triggers keep their IDs, so trigger links and names follow them to the new layer.
+// Nothing moves if other items fill any destination cell. Each blocked layer lists the objects and trigger cells in the way.
+export function moveSelectionLayers(level, selection, shift) {
+  const moves = level.layers
+    .map((layer, index) => ({ from: layer, to: level.layers[index + shift], ...selectedOnLayer(layer, selection) }))
+    .filter(move => move.cells.length);
+  if (!shift || !moves.length || moves.some(move => !move.to)) return null;
+  const blocked = moves.flatMap(({ to, cells }) => {
+    const { fixed } = selectedOnLayer(to, selection);
+    const inTheWay = cells.map(c => fixed.get(cellKey(c.x, c.y))).filter(Boolean);
+    return inTheWay.length ? [{ layer: to, inTheWay }] : [];
+  });
+  if (blocked.length) return { blocked };
+  for (const { from, objects, triggers } of moves) {
+    from.objects = from.objects.filter(o => !objects.includes(o));
+    from.triggers = from.triggers.filter(t => !triggers.includes(t));
+  }
+  for (const { to, objects, triggers } of moves) {
+    to.objects.push(...objects);
+    to.triggers.push(...triggers);
+  }
+  return { moved: new Map(moves.map(({ from, to }) => [from.id, to.id])) };
 }
 
 // Target staging is relative to previously authored destinations, not initial positions.

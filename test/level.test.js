@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { TYPES, STUDIO_VERSION, emptyLevel, sampleLevel, sampleStudioLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
+import { TYPES, STUDIO_VERSION, emptyLevel, sampleLevel, sampleStudioLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, layerShift, moveSelectionLayers, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
 import { encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, stringifyLevel, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
 import { box, copyItems, itemsInBox, itemsOnLayers, pasteItems, regroup } from '../src/selection.js';
 
@@ -107,6 +107,47 @@ test('painted groups move together, cannot collide on their layer, and can overl
   assert.equal(moveSelection(level, selection, 1, -1), true);
   assert.deepEqual([[a.x,a.y],[b.x,b.y],[blocker.x,blocker.y]], [[3,5],[4,5],[5,6]]);
   validateLevel(level);
+});
+
+test('selections move between layers as a unit and keep their trigger links and names', () => {
+  const level = emptyLevel(16, 12, 'Layers', 1, ['A', 'B', 'C', 'D', 'E']), [a, b, c, d, e] = level.layers;
+  const group = nextId(level);
+  const tiles = [3, 4].map(x => paintObject(level, c.id, TYPES.BLOCK, x, 6, group));
+  const trigger = paintTrigger(level, d.id, 3, 6);
+  trigger.targets = tiles.map(tile => ({ id: tile.id, x: tile.x, y: 9 }));
+  level.names = { [objectKey(group)]: 'Step' };
+  const step = new Set([objectKey(group)]), both = new Set([...step, triggerKey(trigger.id)]);
+  const shifts = selection => ['front', 'forward', 'backward', 'back'].map(direction => layerShift(level, selection, direction));
+  assert.deepEqual(shifts(step), [2, 1, -1, -2]);
+  assert.deepEqual(shifts(both), [1, 1, -1, -2]);
+
+  // The trigger lands on the step's cell as the step leaves it.
+  assert.deepEqual(moveSelectionLayers(level, both, -1), { moved: new Map([[c.id, b.id], [d.id, c.id]]) });
+  assert.deepEqual([b.objects, c.triggers, c.objects, d.triggers], [tiles, [trigger], [], []]);
+  assert.equal(moveSelectionLayers(level, both, -2), null);
+  assert.equal(moveSelectionLayers(level, both, 0), null);
+  assert.deepEqual(moveSelectionLayers(level, step, layerShift(level, step, 'front')), { moved: new Map([[b.id, e.id]]) });
+  assert.deepEqual([a.objects, b.objects, e.objects], [[], [], tiles]);
+  assert.deepEqual(shifts(step), [0, 0, -1, -4]);
+  assert.deepEqual(trigger.targets.map(target => target.id), tiles.map(tile => tile.id));
+  assert.equal(level.names[objectKey(group)], 'Step');
+  validateLevel(level);
+});
+
+test('a layer move is blocked by other items in any destination cell and reports those cells', () => {
+  const level = emptyLevel(16, 12, 'Layers', 1, ['Back', 'Middle', 'Front']), [back, middle, front] = level.layers;
+  const group = nextId(level);
+  for (const x of [3, 4, 5]) paintObject(level, front.id, TYPES.BLOCK, x, 6, group);
+  paintObject(level, middle.id, TYPES.BLOCK, 8, 6, group);
+  const spike = paintObject(level, middle.id, TYPES.SPIKE_UP, 4, 6);
+  const trigger = paintTrigger(level, back.id, 8, 6);
+  paintTrigger(level, back.id, 9, 6, trigger.id);
+  const before = structuredClone(level), selection = new Set([objectKey(group)]);
+
+  assert.deepEqual(moveSelectionLayers(level, selection, -1), {
+    blocked: [{ layer: back, inTheWay: [{ x: 8, y: 6, trigger }] }, { layer: middle, inTheWay: [spike] }],
+  });
+  assert.deepEqual(level, before);
 });
 
 test('erasing a cell preserves the rest of its group and removes only its movement target', () => {
