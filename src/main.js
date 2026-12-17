@@ -283,6 +283,8 @@ function showContextMenu(event, items) {
   contextMenu.style.top = `${Math.max(4, Math.min(y, innerHeight - menu.height - 4))}px`;
   contextMenu.querySelector('button:not(:disabled)')?.focus();
 }
+// A menu item that mirrors an editor button, including whether it is available.
+const buttonMenuItem = (label, id, danger) => ({ label, danger, disabled: $(id).disabled, action: () => $(id).click() });
 contextMenu.addEventListener('beforetoggle', event => {
   if (event.newState === 'closed' && contextMenu.contains(document.activeElement)) contextMenuSource?.focus({ preventScroll: true });
 });
@@ -473,13 +475,12 @@ function buildLayerTree() {
       if (mode !== 'edit') return;
       activeLayer = layer.id;
       refresh();
-      const layerButton = (label, id, danger) => ({ label, danger, disabled: $(id).disabled, action: () => $(id).click() });
       showContextMenu(event, [
         { label: 'Rename layer', action: renameLayer },
-        layerButton('Add layer', 'add-layer'),
-        layerButton('Move layer up', 'layer-up'),
-        layerButton('Move layer down', 'layer-down'),
-        layerButton('Delete layer', 'remove-layer', true),
+        buttonMenuItem('Add layer', 'add-layer'),
+        buttonMenuItem('Move layer up', 'layer-up'),
+        buttonMenuItem('Move layer down', 'layer-down'),
+        buttonMenuItem('Delete layer', 'remove-layer', true),
       ]);
     });
     attachLayerReorder(row, layer.id);
@@ -497,7 +498,7 @@ function buildLayerTree() {
       button.setAttribute('aria-label', `Select ${itemName}, ${suffix}`);
       const [trigger] = item.triggers;
       const editableTrigger = trigger && item.triggers.length === 1;
-      button.title = `${itemName} · ${suffix}. ${editableTrigger ? 'Double-click to edit trigger. F2 to rename.' : 'Double-click to rename.'}`;
+      button.title = `${itemName} · ${suffix}. ${editableTrigger ? 'Double-click to edit trigger. F2 to rename.' : 'Double-click to rename.'} Right-click for more.`;
       button.dataset.layerFocus = `item-${item.key}`;
       const child = document.createElement('div');
       child.className = 'layer-child';
@@ -522,7 +523,7 @@ function buildLayerTree() {
         }
         refresh();
       });
-      renameOnDoubleClick(button, () => renameInline(button, level.names?.[item.key] ?? '', 'Group name', value => {
+      const rename = () => renameInline(button, level.names?.[item.key] ?? '', 'Group name', value => {
         change(() => {
           if (value) {
             level.names ??= {};
@@ -532,12 +533,18 @@ function buildLayerTree() {
             if (!Object.keys(level.names).length) delete level.names;
           }
         }, 'Group name updated.');
-      }, true), editableTrigger ? () => beginConfigure(trigger.id) : undefined);
+      }, true);
+      renameOnDoubleClick(button, rename, editableTrigger ? () => beginConfigure(trigger.id) : undefined);
+      button.addEventListener('contextmenu', event => {
+        if (mode !== 'edit') return;
+        activeLayer = layer.id;
+        showSelectionMenu(event, item.key);
+      });
       button.append(title, count);
       child.append(button);
       children.append(child);
       if (trigger) appendTriggerLinks(children, item.triggers, targetItems);
-      childRows.push({ item, button });
+      childRows.push({ item, button, rename });
     }
     if (childRows.length) sheet.append(children);
     list.append(sheet);
@@ -823,7 +830,6 @@ function refreshInspector() {
     }
     parent.append(list);
   } else inspectorText(parent, 'Click a group, drag a selection box, or choose an item from Layers.');
-  if (selection.size) parent.append(inspectorButton('Delete selection', deleteSelection, 'danger'));
 }
 function refresh({ keepTriggerEditor = false } = {}) {
   const playing = mode === 'play', configuring = mode === 'configure', page = recap?.level ?? level;
@@ -928,6 +934,28 @@ function finishConfigure() {
 function deleteSelection() {
   if (!selection.size || mode !== 'edit') return;
   change(() => { removeSelection(level, selection); selection.clear(); }, 'Selection removed.');
+}
+// Right-clicking an item selects it unless it is already selected; empty space clears the selection.
+function showSelectionMenu(event, key) {
+  if (!key) selection.clear();
+  else if (!selection.has(key)) selectItems([key]);
+  else tool = 'select';
+  refresh();
+  const chosen = selectedItems(), trigger = selectedTrigger();
+  const renameItem = () => {
+    sidePanel = 'layers';
+    refresh();
+    treeRows.flatMap(row => row.childRows).find(row => row.item.key === chosen[0].key)?.rename();
+  };
+  showContextMenu(event, [
+    ...(trigger ? [{ label: 'Edit trigger', action: () => beginConfigure(trigger.id) }] : []),
+    { label: 'Rename', disabled: chosen.length !== 1, action: renameItem },
+    buttonMenuItem(groupingAction(chosen) || 'Group', 'group-items'),
+    buttonMenuItem('Rotate', 'rotate-tiles'),
+    buttonMenuItem('Copy', 'copy-items'),
+    buttonMenuItem('Paste', 'paste-items'),
+    { label: 'Delete', disabled: !selection.size, action: deleteSelection, danger: true },
+  ]);
 }
 function setTool(next) {
   if (mode !== 'edit' && !(mode === 'configure' && next === 'select')) return;
@@ -1067,6 +1095,12 @@ canvas.addEventListener('dblclick', event => {
   const { x, y } = cellFromPointer(event);
   const trigger = tool === 'select' ? pick(x, y)?.trigger : triggerAt(layerById(level, activeLayer), x, y);
   if (trigger) beginConfigure(trigger.id);
+});
+canvas.addEventListener('contextmenu', event => {
+  if (mode !== 'edit' || gesture) return;
+  const { x, y } = cellFromPointer(event), hit = pick(x, y);
+  if (hit) activeLayer = hit.layer;
+  showSelectionMenu(event, hit?.key);
 });
 canvas.addEventListener('pointermove', event => {
   if (mode === 'play') return;
