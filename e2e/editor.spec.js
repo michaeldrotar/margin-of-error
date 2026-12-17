@@ -236,7 +236,7 @@ test('ungroup and regroup a floor, preview its trigger, and copy a mixed group a
   await expect(page.locator('.layer-select').first()).toContainText('Layer 1');
 });
 
-test('select all targets the active layer and shift-click adds a range for grouping', async ({ page }) => {
+test('select all targets the active layer, shift-click adds a range, and cmd/ctrl-click toggles items', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
   await palette(page, 'Block').click();
@@ -262,6 +262,12 @@ test('select all targets the active layer and shift-click adds a range for group
   await expect(selected).toHaveCount(3);
   await page.keyboard.press('Meta+a');
   await expect(selected).toHaveCount(5);
+
+  await row(3).click({ modifiers: ['ControlOrMeta'] });
+  await expect(selected).toHaveCount(4);
+  await page.keyboard.down('ControlOrMeta'); await draw(page, 6, 9); await page.keyboard.up('ControlOrMeta');
+  await expect(page.getByRole('button', { name: 'Select Trigger 1, 1 cell' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(selected).toHaveCount(4);
 });
 
 test('erase removes the cells under the cursor and Delete removes the selected group', async ({ page }) => {
