@@ -73,6 +73,7 @@
       <section id="page-section" role="tabpanel" aria-labelledby="pages-tab" hidden>
         <div class="panel-heading"><h2>Pages</h2><button id="add-page">＋ Add page</button></div>
         <div id="page-list" class="page-list"></div>
+        <p class="small">Right-click a page to rename or delete it.</p>
       </section>
       <section id="layer-section" role="tabpanel" aria-labelledby="layers-tab">
       <div class="panel-heading"><h2 id="layer-heading">Layers</h2><span class="number">02</span></div>
@@ -99,6 +100,15 @@
       <button type="submit">Close</button>
       <button type="button" id="copy-map-code">Copy this map</button>
       <button type="button" id="open-map-code" class="mode play-cta">Open map</button>
+    </form>
+  </dialog>
+  <div id="context-menu" class="context-menu" role="menu" popover></div>
+  <dialog id="delete-page-dialog" class="panel map-code-dialog" aria-labelledby="delete-page-heading" aria-describedby="delete-page-help">
+    <h2 id="delete-page-heading">Delete page?</h2>
+    <p id="delete-page-help" class="small"></p>
+    <form method="dialog">
+      <button value="keep" autofocus>Keep page</button>
+      <button value="delete" class="delete-page-confirm">Delete page</button>
     </form>
   </dialog>
   <dialog id="replay-dialog" class="panel map-code-dialog" aria-labelledby="replay-dialog-title" aria-describedby="replay-dialog-help">

@@ -21,7 +21,7 @@ The editor and code dialog show a live progress bar for the 1,900-character chat
 
 ## Make a page
 
-1. Open **Pages** and choose **Add page**. A new page starts with **Layer 1**. Switch between levels in **Pages** and open **Layers** to work on the current level. Each page has its own undo history while the editor is open.
+1. Open **Pages** and choose **Add page**. A new page starts with **Layer 1**. Switch between levels in **Pages** and open **Layers** to work on the current level. Each page has its own undo history while the editor is open. Right-click a page to rename or delete it. Deleting asks first and can't be undone. A neighboring page opens in its place, or a blank page if it was the only one.
 2. Draw a floor, then place the **Ink blob** and **Door**. Use an additional layer for anything that should overlap terrain.
 3. Draw a **Trigger**, then choose **Edit trigger**. You can also double-click it in Layers or on the canvas with **Select** or **Trigger** active. Drag a tile or group to connect it and set its destination. The shaded margin accepts destinations off the page.
 4. In the trigger editor, pick targets on the canvas or in **Layers**. Add or remove connections and set each connection's offsets and speed. Use the arrow keys to nudge the selection. Close the editor with **Done** or **Esc**, then **Play test**.

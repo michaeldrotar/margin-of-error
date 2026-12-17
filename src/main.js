@@ -159,6 +159,10 @@ function switchPage(index, text) {
 
 function showPage(index, text) {
   syncPage();
+  openPage(index, text);
+}
+
+function openPage(index, text) {
   pageIndex = index;
   ({ level, activeLayer, undo, redo } = pages[index]);
   resetSelection();
@@ -172,9 +176,19 @@ function appendPage(next, text) {
   showPage(pages.length - 1, text);
 }
 
+const blankPage = () => emptyLevel(32, 18, 'Untitled page', edition, ['Layer 1']);
+
 function addPage() {
   if (mode !== 'edit' || fileBusy || gesture) return;
-  appendPage(emptyLevel(32, 18, 'Untitled page', edition, ['Layer 1']), 'Blank page. Draw a floor, place the ink blob and a door.');
+  appendPage(blankPage(), 'Blank page. Draw a floor, place the ink blob and a door.');
+}
+
+function deletePage() {
+  if (mode !== 'edit' || fileBusy || gesture) return;
+  const { name } = level;
+  pages.splice(pageIndex, 1);
+  if (!pages.length) pages.push(pageDraft(blankPage()));
+  openPage(Math.min(pageIndex, pages.length - 1), `Deleted ${name}.`);
 }
 
 function refreshPages() {
@@ -185,6 +199,15 @@ function refreshPages() {
       button = document.createElement('button');
       button.type = 'button';
       button.addEventListener('click', () => switchPage(index));
+      button.addEventListener('contextmenu', event => {
+        if (mode !== 'edit') return;
+        switchPage(index);
+        if (index !== pageIndex) return;
+        showContextMenu(event, [
+          { label: 'Rename page', action: () => renameInline(button, level.name, 'Page name', renamePage, false, $('title').maxLength) },
+          { label: 'Delete page…', action: confirmDeletePage, danger: true },
+        ]);
+      });
       list.append(button);
     }
     button.title = index === pageIndex ? level.name : page.level.name;
@@ -192,6 +215,7 @@ function refreshPages() {
     button.setAttribute('aria-pressed', String(index === pageIndex));
     button.disabled = mode !== 'edit' || fileBusy;
   }
+  while (list.children.length > pages.length) list.lastElementChild.remove();
   $('add-page').disabled = mode !== 'edit' || fileBusy;
 }
 
@@ -237,11 +261,45 @@ for (const [value, label, shortcut = String((paletteButtons.size + 1) % 10)] of 
   paletteKeys.set(shortcut.toLowerCase(), button);
 }
 
-function renameInline(button, value, label, save, allowEmpty = false) {
+const contextMenu = $('context-menu');
+let contextMenuSource = null;
+function showContextMenu(event, items) {
+  event.preventDefault();
+  contextMenuSource = event.currentTarget;
+  contextMenu.replaceChildren(...items.map(({ label, action, disabled = false, danger = false }) => {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.setAttribute('role', 'menuitem');
+    item.textContent = label;
+    item.disabled = disabled;
+    item.classList.toggle('danger', danger);
+    item.addEventListener('click', () => { contextMenu.hidePopover(); action(); });
+    return item;
+  }));
+  contextMenu.showPopover();
+  const source = contextMenuSource.getBoundingClientRect(), menu = contextMenu.getBoundingClientRect();
+  const x = event.clientX || event.clientY ? event.clientX : source.left, y = event.clientX || event.clientY ? event.clientY : source.bottom;
+  contextMenu.style.left = `${Math.max(4, Math.min(x, innerWidth - menu.width - 4))}px`;
+  contextMenu.style.top = `${Math.max(4, Math.min(y, innerHeight - menu.height - 4))}px`;
+  contextMenu.querySelector('button:not(:disabled)')?.focus();
+}
+contextMenu.addEventListener('beforetoggle', event => {
+  if (event.newState === 'closed' && contextMenu.contains(document.activeElement)) contextMenuSource?.focus({ preventScroll: true });
+});
+contextMenu.addEventListener('keydown', event => {
+  event.stopPropagation();
+  if (event.key === 'Tab') { event.preventDefault(); contextMenu.hidePopover(); return; }
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  event.preventDefault();
+  const items = [...contextMenu.querySelectorAll('button:not(:disabled)')];
+  items.at((items.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1)) % items.length)?.focus();
+});
+
+function renameInline(button, value, label, save, allowEmpty = false, maxLength = MAX_ITEM_NAME) {
   const input = document.createElement('input');
   input.className = 'inline-name';
   input.value = value;
-  input.maxLength = MAX_ITEM_NAME;
+  input.maxLength = maxLength;
   input.autocomplete = 'off';
   input.setAttribute('aria-label', label);
   const header = button.closest('.layer-row');
@@ -1046,11 +1104,21 @@ canvas.addEventListener('pointerleave', () => { if (!gesture) { hover = null; in
 
 $('new').addEventListener('click', addPage);
 $('add-page').addEventListener('click', addPage);
+const deleteDialog = $('delete-page-dialog');
+function confirmDeletePage() {
+  if (mode !== 'edit' || fileBusy || gesture) return;
+  $('delete-page-heading').textContent = `Delete “${level.name}”?`;
+  $('delete-page-help').textContent = `This page and everything on it will be erased from this device. You can’t undo this.${pages.length === 1 ? ' A blank page will take its place.' : ''}`;
+  deleteDialog.returnValue = '';
+  deleteDialog.showModal();
+}
+deleteDialog.addEventListener('close', () => { if (deleteDialog.returnValue === 'delete') deletePage(); });
 $('example').addEventListener('click', () => {
   replaceLevel(exampleLevel(), 'Example page loaded. Select a trigger to inspect it, or play-test.');
   if (studio) selectSequence(triggers(level)[0]);
 });
-$('title').addEventListener('change', () => { const name = $('title').value.trim(); if (name) change(() => { level.name = name; }, 'Page renamed.'); else refresh(); });
+const renamePage = name => change(() => { level.name = name; }, 'Page renamed.');
+$('title').addEventListener('change', () => { const name = $('title').value.trim(); if (name) renamePage(name); else refresh(); });
 pageNote.addEventListener('change', () => {
   const note = pageNote.value.trim();
   pageNote.value = note;
@@ -1517,7 +1585,7 @@ const bindings = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: '
 const toolShortcuts = { KeyV: 'select', KeyE: 'erase' };
 const nudges = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 window.addEventListener('keydown', event => {
-  if (event.defaultPrevented || codeDialog.open || replayDialog.open) return;
+  if (event.defaultPrevented || codeDialog.open || replayDialog.open || deleteDialog.open) return;
   if (event.code === 'Escape' && mode === 'configure') {
     event.preventDefault();
     if (typing(event.target)) event.target.blur();
