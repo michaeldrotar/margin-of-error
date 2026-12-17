@@ -419,7 +419,7 @@ function buildLayerTree() {
     select.type = 'button';
     select.className = 'layer-select';
     select.dataset.layerFocus = `layer-${layer.id}`;
-    select.title = 'Double-click to rename. Drag to reorder.';
+    select.title = 'Double-click to rename. Drag to reorder. Right-click for more.';
     const preview = document.createElement('canvas');
     preview.width = 120;
     preview.height = 68;
@@ -444,9 +444,23 @@ function buildLayerTree() {
       } else layerRangeAnchor = null;
       refresh();
     });
-    renameOnDoubleClick(select, () => renameInline(select, layerById(level, layer.id).name, 'Layer name', value => {
+    const renameLayer = () => renameInline(select, layerById(level, layer.id).name, 'Layer name', value => {
       change(() => { layerById(level, layer.id).name = value; }, 'Layer renamed.');
-    }));
+    });
+    renameOnDoubleClick(select, renameLayer);
+    select.addEventListener('contextmenu', event => {
+      if (mode !== 'edit') return;
+      activeLayer = layer.id;
+      refresh();
+      const layerButton = (label, id, danger) => ({ label, danger, disabled: $(id).disabled, action: () => $(id).click() });
+      showContextMenu(event, [
+        { label: 'Rename layer', action: renameLayer },
+        layerButton('Add layer', 'add-layer'),
+        layerButton('Move layer up', 'layer-up'),
+        layerButton('Move layer down', 'layer-down'),
+        layerButton('Delete layer', 'remove-layer', true),
+      ]);
+    });
     attachLayerReorder(row, layer.id);
     row.append(select);
     sheet.append(row);
