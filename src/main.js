@@ -8,7 +8,7 @@ import {
   movements, addClip, moveClip, removeClip, motionBaseline, upgradeToStudio, layerSummary,
 } from './level.js';
 import { validateLevel, stringifyLevel, parseLevel, toWire, fromWire, encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, MAP_FORMAT, MAX_COMPRESSED, MAX_CODE_LENGTH } from './format.js';
-import { layerItems, namedItems, connectionIndex, movementConnections, box, itemsInBox, groupingAction, regroup, mergePaintedGroups, copyItems, pasteItems } from './selection.js';
+import { layerItems, namedItems, newestFirst, connectionIndex, movementConnections, box, itemsInBox, groupingAction, regroup, mergePaintedGroups, copyItems, pasteItems } from './selection.js';
 import { startGame, stepGame, STEP } from './engine.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } from './replay.js';
@@ -455,7 +455,7 @@ function buildLayerTree() {
   const targetItems = connectionIndex(treeItems);
   treeRows = [];
   const childrenByOwner = new Map();
-  for (const item of treeItems) {
+  for (const item of newestFirst(treeItems)) {
     if (!childrenByOwner.has(item.owner)) childrenByOwner.set(item.owner, []);
     childrenByOwner.get(item.owner).push(item);
   }

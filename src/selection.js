@@ -37,11 +37,13 @@ export function itemsOnLayers(layers) {
 }
 
 export const layerItems = layer => itemsOnLayers([layer]);
+// An item key ends with its group or trigger ID, and newer items get higher IDs.
+const itemId = item => Number(item.key.slice(2));
+export const newestFirst = items => [...items].sort((a, b) => itemId(b) - itemId(a));
 
 export function namedItems(level) {
   const items = itemsOnLayers(level.layers), byLabel = new Map();
-  const id = item => Number(item.key.slice(2));
-  for (const item of [...items].sort((a, b) => id(a) - id(b))) {
+  for (const item of newestFirst(items).reverse()) {
     const [tile] = item.tiles;
     if (item.cells.length === 1 && isUnique(tile?.type)) {
       item.name = level.names?.[item.key] || item.label;

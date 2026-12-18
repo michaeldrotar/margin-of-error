@@ -273,7 +273,7 @@ test('select all targets the active layer, shift-click adds a range, and cmd/ctr
 
   await row(4).click();
   await row(2).click({ modifiers: ['Shift'] });
-  await expect(selected).toHaveText(['Block 2', 'Block 3', 'Block 4']);
+  await expect(selected).toHaveText(['Block 4', 'Block 3', 'Block 2']);
   await page.keyboard.press('g');
   await expect(terrain.getByRole('button', { name: 'Select Block Group 1, 3 cells' })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('g');
@@ -357,6 +357,15 @@ test('a blocked layer move changes nothing, shows an error and highlights the ce
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
   await page.keyboard.press('Escape');
   await expect.poll(() => redness(11, 14)).toBeLessThan(10);
+});
+
+test('layers list their newest items first', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await palette(page, 'Block').click(); await draw(page, 4, 13, 5, 13);
+  await palette(page, 'Trigger').click(); await draw(page, 7, 12);
+  await palette(page, 'Spike').click(); await draw(page, 9, 13);
+  await expect(page.locator('.layer-item-name')).toHaveText(['Spike 1', 'Trigger 1', 'Block Group 1']);
 });
 
 test('erase removes the cells under the cursor and Delete removes the selected group', async ({ page }) => {
