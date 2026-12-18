@@ -72,7 +72,8 @@ export function movementConnections(movement, byId, baseline) {
     connections.get(item.key).tiles.push({ target, origin });
   }
   const common = values => values.every(value => value === values[0]) ? values[0] : null;
-  return [...connections.values()].map(({ item, tiles }) => ({
+  // New connections join the end of the targets, so reversing lists the newest first.
+  return [...connections.values()].reverse().map(({ item, tiles }) => ({
     item, tiles,
     dx: common(tiles.map(({ target, origin }) => target.x - origin.x)),
     dy: common(tiles.map(({ target, origin }) => target.y - origin.y)),

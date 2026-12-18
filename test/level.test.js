@@ -181,16 +181,17 @@ test('trigger destinations can be staged separately and then translated as a mul
   const level = emptyLevel(18, 12), [terrain, events] = level.layers;
   const a = paintObject(level, terrain.id, TYPES.BLOCK, 2, 6), b = paintObject(level, terrain.id, TYPES.BLOCK, 7, 6);
   const trigger = paintTrigger(level, events.id, 1, 1);
-  assert.ok(moveDestinations(level, trigger, new Set([objectKey(a.group)]), 4, 0));
+  assert.ok(moveDestinations(level, trigger, new Set([objectKey(b.group)]), 4, 0));
   const selection = new Set([objectKey(a.group), objectKey(b.group)]);
+  // The existing connection keeps its place and the new one joins the end.
   assert.ok(moveDestinations(level, trigger, selection, 2, -3));
-  assert.deepEqual(trigger.targets, [{id:a.id,x:8,y:3},{id:b.id,x:9,y:3}]);
+  assert.deepEqual(trigger.targets, [{id:b.id,x:13,y:3},{id:a.id,x:4,y:3}]);
   assert.deepEqual([a.x,a.y,b.x,b.y],[2,6,7,6]);
   // Editing authored positions is independent of the fixed destinations.
   assert.ok(moveSelection(level, new Set([objectKey(a.group)]), 0, 1));
-  assert.equal(trigger.targets[0].y,3);
+  assert.equal(trigger.targets[1].y,3);
   removeSelection(level, new Set([objectKey(a.group)]));
-  assert.deepEqual(trigger.targets,[{id:b.id,x:9,y:3}]);
+  assert.deepEqual(trigger.targets,[{id:b.id,x:13,y:3}]);
   validateLevel(level);
 });
 

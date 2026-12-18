@@ -368,6 +368,26 @@ test('layers list their newest items first', async ({ page }) => {
   await expect(page.locator('.layer-item-name')).toHaveText(['Spike 1', 'Trigger 1', 'Block Group 1']);
 });
 
+test('triggers list their newest connections first in the trigger editor and in Layers', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await palette(page, 'Block').click();
+  for (const x of [4, 8, 12]) await draw(page, x, 14);
+  await palette(page, 'Trigger').click(); await draw(page, 2, 12);
+  await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).dblclick();
+  const add = page.getByRole('combobox', { name: 'Add connection' });
+  await add.selectOption({ label: 'Block 1' });
+  await draw(page, 12, 14, 12, 16);
+  await add.selectOption({ label: 'Block 2' });
+  const newestFirst = [/^Block 2/, /^Block 3/, /^Block 1/];
+  await expect(page.locator('.connection-select')).toHaveText(newestFirst);
+  // Moving an existing destination keeps its place in the list.
+  await draw(page, 4, 14, 4, 16);
+  await expect(page.getByRole('spinbutton', { name: 'Vertical offset' })).toHaveValue('2');
+  await expect(page.locator('.connection-select')).toHaveText(newestFirst);
+  await expect(page.locator('.trigger-link')).toHaveText(newestFirst);
+});
+
 test('erase removes the cells under the cursor and Delete removes the selected group', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
