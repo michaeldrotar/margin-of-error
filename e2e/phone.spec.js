@@ -66,6 +66,16 @@ test.describe('a phone held sideways', () => {
     await page.clock.runFor(600);
     await expectFitsScreen(page, playfield, [replay.getByRole('button', { name: 'Replay ending' }), replay.getByRole('button', { name: 'Try again' })]);
   });
+
+  test('the touch buttons hide for a keyboard and come back on touch', async ({ page }) => {
+    await page.goto('/?play=1');
+    const jump = page.getByRole('button', { name: 'Jump' });
+    await expect(jump).toBeVisible();
+    await page.keyboard.press('ArrowRight');
+    await expect(jump).toBeHidden();
+    await page.getByLabel('Level playfield').tap();
+    await expect(jump).toBeVisible();
+  });
 });
 
 for (const name of ['iPhone 13 landscape', 'iPhone 13']) {

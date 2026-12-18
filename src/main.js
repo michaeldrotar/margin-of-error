@@ -1699,6 +1699,11 @@ window.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('keyup', event => keys.delete(event.code)); window.addEventListener('blur', () => keys.clear());
+// The touch buttons follow the input in use: a touch shows them, and a game key or controller hides them.
+const touchInput = on => document.body.classList.toggle('touch-input', on);
+touchInput(matchMedia('(pointer:coarse)').matches);
+window.addEventListener('pointerdown', event => { if (event.pointerType === 'touch') touchInput(true); }, true);
+window.addEventListener('keydown', event => { if (bindings[event.code] && !typing(event.target)) touchInput(false); });
 for (const button of document.querySelectorAll('[data-input]')) {
   const input = button.dataset.input;
   button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); keys.add(input); });
@@ -1707,6 +1712,7 @@ for (const button of document.querySelectorAll('[data-input]')) {
 function input() {
   let pad; try { pad = navigator.getGamepads?.()[0]; } catch { /* Some WebViews deny gamepad access. */ }
   const axis = pad?.axes[0] || 0, result = { left: axis < -.3 || !!pad?.buttons[14]?.pressed, right: axis > .3 || !!pad?.buttons[15]?.pressed, jump: !!pad?.buttons[0]?.pressed };
+  if (result.left || result.right || result.jump) touchInput(false);
   for (const key of keys) result[bindings[key] || key] = true;
   return result;
 }
