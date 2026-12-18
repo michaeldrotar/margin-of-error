@@ -755,6 +755,7 @@ test('the standalone game opens the bundled page and replays inside the game scr
   const replay = screen.getByRole('region', { name: 'Attempt replay' });
   await expect(replay).toBeHidden();
   await expect(screen.getByLabel('Level playfield')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Jump' })).toBeHidden();
 
   await page.keyboard.down('ArrowRight');
   await page.clock.runFor(1090);
