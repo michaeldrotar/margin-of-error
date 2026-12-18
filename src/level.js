@@ -332,8 +332,9 @@ export function moveDestinations(level, movement, selection, dx, dy, baseline) {
   if (!dx && !dy) return false;
   const moved = selectedDestinations(level, movement, selection, baseline).map(t => ({ ...t, x: t.x + dx, y: t.y + dy }));
   if (!moved.length || moved.some(t => !validDestination(level, t.x, t.y))) return false;
-  const ids = new Set(moved.map(t => t.id));
-  movement.targets = movement.targets.filter(t => !ids.has(t.id)).concat(moved);
+  // Connections keep their order, and newly connected items join the end.
+  const connected = new Set(movement.targets.map(t => t.id)), updates = new Map(moved.map(t => [t.id, t]));
+  movement.targets = movement.targets.map(t => updates.get(t.id) ?? t).concat(moved.filter(t => !connected.has(t.id)));
   return true;
 }
 
