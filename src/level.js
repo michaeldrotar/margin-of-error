@@ -129,6 +129,20 @@ export function extendTrigger(level, layerId, strokeId, targetId) {
   return target;
 }
 
+// Gives every cell after the first its own trigger with the same settings and motion.
+export function splitTrigger(level, trigger) {
+  const layer = level.layers.find(l => l.triggers.includes(trigger));
+  let id = nextId(level);
+  const parts = trigger.cells.slice(1).map(cell => {
+    const part = { ...cloneLevel(trigger), id: id++, cells: [cell] };
+    for (const clip of part.clips ?? []) clip.id = id++;
+    return part;
+  });
+  trigger.cells = trigger.cells.slice(0, 1);
+  layer.triggers.splice(layer.triggers.indexOf(trigger) + 1, 0, ...parts);
+  return [trigger, ...parts];
+}
+
 export const movements = trigger => trigger.clips || [trigger];
 
 export function addClip(level, trigger) {

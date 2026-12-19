@@ -320,7 +320,7 @@ test('erase follows the visible stack and leaves items beneath the stroke', asyn
   await expect(play).toBeEnabled();
 });
 
-test('a brush stroke joins matching groups, replaces different tiles, and can be undone in one step', async ({ page }) => {
+test('a brush stroke joins matching groups, replaces different tiles, and can be undone in one step, and triggers ungroup by cell', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
   await palette(page, 'Block').click();
@@ -363,6 +363,14 @@ test('a brush stroke joins matching groups, replaces different tiles, and can be
   await page.keyboard.press('Escape');
   await palette(page, 'Block').click(); await draw(page, 7, 9);
   await expect(page.getByRole('button', { name: 'Select Trigger Group 1, 4 cells' })).toBeVisible();
+
+  const singleTriggers = page.getByRole('button', { name: /^Select Trigger \d, 1 cell$/ });
+  await page.getByRole('button', { name: 'Select Trigger Group 1, 4 cells' }).click();
+  await page.keyboard.press('g');
+  await expect(singleTriggers).toHaveCount(4);
+  await page.getByRole('button', { name: 'Select Trigger 2, 1 cell' }).click();
+  await page.getByRole('button', { name: 'Edit trigger', exact: true }).click();
+  await expect(repeatable).toBeChecked();
 });
 
 test('trigger editing moves groups off the page and saves individual connection settings', async ({ page }) => {
