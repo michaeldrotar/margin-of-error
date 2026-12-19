@@ -127,11 +127,12 @@ export function regroup(level, items, existingGroup) {
   return selection;
 }
 
-export function mergePaintedGroups(level, strokeGroup, overlaps) {
-  const [first] = overlaps;
-  const keys = new Set([...overlaps, strokeGroup].map(objectKey));
+// Items a stroke touched join one group, keeping the first touched item's group.
+export function mergePaintedGroups(level, keys) {
+  const [first] = keys;
   const items = itemsOnLayers(level.layers).filter(item => keys.has(item.key));
-  if (items.length > 1) regroup(level, items, first);
+  const kept = items.find(item => item.key === first);
+  if (items.length > 1) regroup(level, items, kept?.tiles[0]?.group ?? kept?.triggers[0]?.group);
 }
 
 export function copyItems(level, selection) {
