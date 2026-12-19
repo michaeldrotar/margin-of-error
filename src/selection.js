@@ -1,6 +1,6 @@
 import {
-  TYPES, TYPE_NAMES, MAX_LAYERS, objects, cloneLevel, nextId, layerById, cellKey, objectKey,
-  triggerKey, triggerItemKey, isMovable, movements, targetSpeed, validDestination, removeSelection,
+  TYPE_NAMES, MAX_LAYERS, objects, cloneLevel, nextId, layerById, cellKey, objectKey,
+  triggerKey, triggerItemKey, isMovable, isUnique, movements, targetSpeed, validDestination, removeSelection,
 } from './level.js';
 
 export function itemsOnLayers(layers) {
@@ -44,7 +44,7 @@ export function namedItems(level) {
   const id = item => Number(item.key.slice(2));
   for (const item of [...items].sort((a, b) => id(a) - id(b))) {
     const [tile] = item.tiles;
-    if (item.memberCount === 1 && (tile?.type === TYPES.SPAWN || tile?.type === TYPES.EXIT)) {
+    if (item.memberCount === 1 && isUnique(tile?.type)) {
       item.name = level.names?.[item.key] || item.label;
       continue;
     }
@@ -161,7 +161,7 @@ function pasteOffset(level, plans) {
 
 export function pasteItems(level, copy, activeLayer) {
   if (!copy.layers.some(layer => layer.objects.length || layer.triggers.length)) throw new Error('There is nothing to paste.');
-  const unique = new Set(objects(level).filter(o => o.type === TYPES.SPAWN || o.type === TYPES.EXIT).map(o => o.type));
+  const unique = new Set(objects(level).filter(o => isUnique(o.type)).map(o => o.type));
   for (const o of objects(copy)) if (unique.has(o.type)) throw new Error(`This page already has a ${TYPE_NAMES[o.type].toLowerCase()}.`);
   const next = cloneLevel(level);
   let id = nextId(next);

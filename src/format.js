@@ -1,4 +1,4 @@
-import { VERSION, RULES, STUDIO_VERSION, STUDIO_RULES, SOURCES, START, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, TYPES, TYPE_NAMES, movements, triggers, inside, validDestination, cellKey, isMovable, objectKey, triggerItemKey } from './level.js';
+import { VERSION, RULES, STUDIO_VERSION, STUDIO_RULES, SOURCES, START, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, TYPES, TYPE_NAMES, movements, triggers, inside, validDestination, cellKey, isMovable, isUnique, objectKey, triggerItemKey } from './level.js';
 import { packWire, unpackWire } from './packed.js';
 import { codeLimit, decodeCode, encodeCode, gunzipFile, gzipFile } from './portable.js';
 
@@ -44,7 +44,7 @@ export function validateLevel(level) {
       require(record(object) && Number.isInteger(object.type) && object.type >= TYPES.BLOCK && object.type < TYPE_NAMES.length && validId(object.group), 'Invalid object.');
       claim(object.id); claimCell(object); byId.set(object.id, object);
       groups.add(object.group);
-      if ([TYPES.SPAWN, TYPES.EXIT].includes(object.type)) {
+      if (isUnique(object.type)) {
         require(!uniqueTypes.has(object.type), 'Only one spawn and one exit are allowed.'); uniqueTypes.add(object.type);
       }
     }

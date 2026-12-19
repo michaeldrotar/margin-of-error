@@ -33,6 +33,7 @@ export const turnTile = type => brushType(type) + (rotation(type) + 1) % 4;
 export const isSpring = type => type >= TYPES.SPRING && type <= TYPES.SPRING_LEFT;
 export const isSpike = type => (type >= TYPES.SPIKE_UP && type <= TYPES.SPIKE_LEFT) || (type >= TYPES.SMALL_SPIKE_UP && type <= TYPES.SPIKE_LINE_LEFT);
 export const isMovable = type => type !== TYPES.SPAWN;
+export const isUnique = type => type === TYPES.SPAWN || type === TYPES.EXIT;
 export const cellKey = (x, y) => `${x},${y}`;
 export const objectKey = group => `o:${group}`;
 export const triggerKey = id => `t:${id}`;
@@ -85,7 +86,7 @@ export function addLayer(level, name = 'New layer') {
 export function paintObject(level, layerId, type, x, y, group = nextId(level)) {
   const layer = layerById(level, layerId);
   if (!layer || !inside(level, x, y) || occupied(layer, x, y)) return null;
-  if (type === TYPES.EXIT || type === TYPES.SPAWN) {
+  if (isUnique(type)) {
     for (const source of level.layers) {
       const existing = source.objects.find(o => o.type === type);
       if (existing) {
