@@ -37,7 +37,7 @@ let pageIndex = active;
 let { level, activeLayer, undo, redo } = pages[pageIndex];
 let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), layerView = 'stack';
 let configId = null, clipId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, dirty = true;
-let marquee = null, layerDrag = null, layerRangeAnchor = null, treeRevision = 0, renderedTree = -1;
+let marquee = null, layerDrag = null, layerRangeAnchor = null, treeRevision = 0, renderedTree = -1, pressCell = null;
 let canvasView = { x: 0, y: 0, width: level.width, height: level.height };
 let attempt = null, attempts = [], tear = null, recap = null, replayReturn = null;
 let motionLog = [];
@@ -1069,6 +1069,7 @@ canvas.addEventListener('pointerdown', event => {
   layerRangeAnchor = null;
   if (typing(document.activeElement)) document.activeElement.blur();
   const c = cellFromPointer(event);
+  pressCell = c;
   if (mode !== 'configure' && !inside(level, c.x, c.y)) return;
   canvas.setPointerCapture(event.pointerId);
   if (mode === 'edit' && (tool === 'paint' || tool === 'erase')) {
@@ -1095,6 +1096,8 @@ canvas.addEventListener('pointerdown', event => {
 canvas.addEventListener('dblclick', event => {
   if (mode !== 'edit' || (tool !== 'select' && !(tool === 'paint' && brush === 'trigger'))) return;
   const { x, y } = cellFromPointer(event);
+  // A quick press after a click counts as a double-click even when it drags, so ignore presses that moved.
+  if (x !== pressCell?.x || y !== pressCell?.y) return;
   const trigger = tool === 'select' ? pick(x, y)?.trigger : triggerAt(layerById(level, activeLayer), x, y);
   if (trigger) beginConfigure(trigger.id);
 });

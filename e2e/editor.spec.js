@@ -421,6 +421,18 @@ test('trigger editing moves groups off the page and saves individual connection 
   expect(objects(saved).find(o => o.type === TYPES.EXIT).x).toBe(11);
 });
 
+test('a quick drag after a click box-selects instead of opening the trigger it ends on', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await palette(page, 'Trigger').click(); await draw(page, 5, 8, 9, 8);
+  await page.keyboard.press('v');
+  const empty = await cell(page, 4, 6), end = await cell(page, 8, 8);
+  await page.mouse.click(empty.x, empty.y);
+  await page.mouse.down({ clickCount: 2 }); await page.mouse.move(end.x, end.y, { steps: 5 }); await page.mouse.up({ clickCount: 2 });
+  await expect(page.getByRole('button', { name: 'Select Trigger Group 1, 5 cells' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#trigger-editor')).toBeHidden();
+});
+
 test('dragging an unselected item moves it, and stacked items can be picked on the canvas and in trigger Layers', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
