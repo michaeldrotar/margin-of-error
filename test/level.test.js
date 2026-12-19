@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { TYPES, emptyLevel, sampleLevel, sampleStudioLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
+import { TYPES, STUDIO_VERSION, emptyLevel, sampleLevel, sampleStudioLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
 import { encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, stringifyLevel, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
 import { box, copyItems, itemsInBox, itemsOnLayers, pasteItems, regroup } from '../src/selection.js';
 
@@ -75,6 +75,23 @@ test('mixed groups retain trigger links across layers when ungrouped, copied, or
   removeSelection(level, selection, events.id);
   assert.equal(terrain.objects.length, 4);
   assert.equal(events.triggers.length, 0);
+  validateLevel(level);
+});
+
+test('ungrouping a trigger gives each cell its own trigger with the same settings and motion', () => {
+  const level = emptyLevel(16, 12, 'Split', STUDIO_VERSION), [terrain, events] = level.layers;
+  const block = paintObject(level, terrain.id, TYPES.BLOCK, 2, 8);
+  const trigger = paintTrigger(level, events.id, 3, 7);
+  for (const x of [4, 5]) paintTrigger(level, events.id, x, 7, trigger.id);
+  trigger.repeat = true;
+  trigger.clips[0].targets = [{ id: block.id, x: 2, y: 4 }];
+  const selection = regroup(level, itemsOnLayers([events]));
+  assert.deepEqual(events.triggers.map(t => t.cells), [3, 4, 5].map(x => [{ x, y: 7 }]));
+  assert.deepEqual(selection, new Set(events.triggers.map(triggerItemKey)));
+  for (const part of events.triggers) {
+    assert.equal(part.repeat, true);
+    assert.deepEqual(part.clips[0].targets, trigger.clips[0].targets);
+  }
   validateLevel(level);
 });
 

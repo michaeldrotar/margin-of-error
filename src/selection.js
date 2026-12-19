@@ -1,6 +1,6 @@
 import {
   TYPE_NAMES, MAX_LAYERS, objects, cloneLevel, nextId, layerById, cellKey, objectKey,
-  triggerKey, triggerItemKey, isMovable, isUnique, movements, targetSpeed, validDestination, removeSelection,
+  triggerKey, triggerItemKey, isMovable, isUnique, movements, targetSpeed, validDestination, removeSelection, splitTrigger,
 } from './level.js';
 
 export function itemsOnLayers(layers) {
@@ -27,7 +27,6 @@ export function itemsOnLayers(layers) {
   return Array.from(groups.values(), item => {
     const labels = new Set(item.tiles.map(tile => TYPE_NAMES[tile.type]));
     if (item.triggers.length) labels.add('Trigger');
-    item.memberCount = item.tiles.length + item.triggers.length;
     if (labels.size > 1) item.label = 'Group';
     else {
       const label = labels.values().next().value;
@@ -44,7 +43,7 @@ export function namedItems(level) {
   const id = item => Number(item.key.slice(2));
   for (const item of [...items].sort((a, b) => id(a) - id(b))) {
     const [tile] = item.tiles;
-    if (item.memberCount === 1 && isUnique(tile?.type)) {
+    if (item.cells.length === 1 && isUnique(tile?.type)) {
       item.name = level.names?.[item.key] || item.label;
       continue;
     }
@@ -102,7 +101,7 @@ export function itemsInBox(level, bounds, hidden, position, onlyMovable) {
 
 export function groupingAction(items) {
   if (items.length > 1) return 'Group';
-  if (items[0]?.memberCount > 1) return 'Ungroup';
+  if (items[0]?.cells.length > 1) return 'Ungroup';
   return null;
 }
 
@@ -120,7 +119,7 @@ export function regroup(level, items, existingGroup) {
     for (const trigger of item.triggers) {
       if (action === 'Group') trigger.group = group;
       else delete trigger.group;
-      selection.add(triggerItemKey(trigger));
+      for (const part of action === 'Group' ? [trigger] : splitTrigger(level, trigger)) selection.add(triggerItemKey(part));
     }
   }
   if (name && action === 'Group') level.names[key] = name;
