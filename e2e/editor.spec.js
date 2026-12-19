@@ -368,6 +368,10 @@ test('a brush stroke joins matching groups, replaces different tiles, and can be
   await page.getByRole('button', { name: 'Select Trigger Group 1, 4 cells' }).click();
   await page.keyboard.press('g');
   await expect(singleTriggers).toHaveCount(4);
+  await palette(page, 'Trigger').click();
+  await draw(page, 3, 9, 4, 9);
+  await expect(page.getByRole('button', { name: 'Select Trigger Group 1, 2 cells' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(singleTriggers).toHaveCount(2);
   await page.getByRole('button', { name: 'Select Trigger 2, 1 cell' }).click();
   await page.getByRole('button', { name: 'Edit trigger', exact: true }).click();
   await expect(repeatable).toBeChecked();

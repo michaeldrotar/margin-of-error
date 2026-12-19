@@ -2,7 +2,7 @@ import '@fontsource/caveat/latin-700.css';
 import './style.css';
 import {
   TYPES, TYPE_NAMES, VERSION, STUDIO_VERSION, SOURCES, START, MAX_ITEM_NAME, MAX_LAYERS, MAX_PAGE_NOTE, emptyLevel, sampleLevel, sampleStudioLevel, cloneLevel, nextId, addLayer,
-  layerById, triggers, triggerAt, occupied, objectKey, triggerItemKey, cellKey, inside,
+  layerById, triggers, triggerAt, occupied, objectKey, triggerKey, triggerItemKey, cellKey, inside,
   isMovable, brushType, canRotateTile, rotation, turnTile, paintObject, paintTrigger, extendTrigger, eraseCell, removeSelection, moveSelection, selectedObjects,
   findTrigger, destination, moveDestinations, connectSelection, validDestination, MIN_SPEED, MAX_SPEED, playabilityIssues, triggerConflicts,
   movements, addClip, moveClip, removeClip, motionBaseline, upgradeToStudio, layerSummary,
@@ -1010,8 +1010,8 @@ function paintCell(x, y) {
     if (!layer) return;
     const existing = occupied(layer, x, y);
     if (matchesBrush(existing, brush)) {
-      const id = brush === 'trigger' ? existing.id : existing.group;
-      if (id !== group) overlaps.add(id);
+      const key = brush === 'trigger' ? triggerItemKey(existing) : objectKey(existing.group);
+      if (key !== strokeKey(gesture)) { overlaps.add(key); gesture.joined ??= existing.id; }
     } else {
       if (existing) eraseCell(level, layerId, x, y);
       if (brush === 'trigger') selectPaintedTrigger(paintTrigger(level, layerId, x, y, group));
@@ -1020,6 +1020,7 @@ function paintCell(x, y) {
   }
   invalidate();
 }
+const strokeKey = ({ brush, group }) => brush === 'trigger' ? triggerKey(group) : objectKey(group);
 function selectPaintedTrigger(trigger) {
   if (!trigger) return;
   selection = new Set([triggerItemKey(trigger)]);
@@ -1143,10 +1144,9 @@ function endGesture(event, cancelled = false) {
   }
   if (cancelled) { level = current.before; treeRevision++; drag = null; selection.clear(); refresh(); return; }
   if (current.kind === 'paint' && current.overlaps.size) {
-    if (current.brush === 'trigger') {
-      const [first] = current.overlaps;
-      selectPaintedTrigger(extendTrigger(level, current.layerId, current.group, first));
-    } else mergePaintedGroups(level, current.group, current.overlaps);
+    const trigger = current.brush === 'trigger' && extendTrigger(level, current.layerId, current.group, current.joined);
+    mergePaintedGroups(level, new Set([...current.overlaps, strokeKey(current)]));
+    selectPaintedTrigger(trigger);
   }
   if (current.kind === 'move') {
     const { x, y } = drag ?? {}; drag = null;
