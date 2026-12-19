@@ -191,7 +191,6 @@ function advanceObjects(state) {
   for (const { object, old, dx, dy } of moved) {
     const b = solidRect(object);
     if (!b) {
-      if (object.type === TYPES.ONE_WAY) continue;
       const face = directionalFace(object.type), { axis, direction, edge } = face;
       const offset = direction > 0 ? p[bodySize(axis)] : 0;
       const leading = p[axis] + offset;
