@@ -188,8 +188,15 @@ test('ungroup and regroup a floor, preview its trigger, and copy a mixed group a
   await expect.poll(async () => Number(await progress.getAttribute('value'))).toBeGreaterThan(initial);
   await page.keyboard.press('v');
   await draw(page, 5, 13);
+  const seam = () => page.locator('#page').evaluate(async canvas => {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    const ctx = canvas.getContext('2d');
+    return ctx.getImageData(Math.floor(canvas.width * (6 - 2 / 30) / 32), Math.floor(canvas.height * 13.5 / 18), 1, 1).data[0];
+  });
+  const groupedSeam = await seam();
   await page.keyboard.press('g');
   await expect(page.locator('#inspector')).toContainText('6 groups selected');
+  expect(await seam()).toBeLessThan(groupedSeam - 30);
   await draw(page, 7, 12, 9, 13);
   await page.keyboard.press('g');
   await expect(page.locator('#inspector')).toContainText('3 cells · Layer 1');

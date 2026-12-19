@@ -282,16 +282,38 @@ function drawSpawn(ctx, { x, y }) {
   inkBlob(ctx, x + (1 - PLAYER.w) / 2, y + 1 - PLAYER.h, PLAYER.w, PLAYER.h, 1, 0, 0, true);
 }
 
+// Traces one outline around an item's cells, so a selected group reads as one shape and separate items keep their own boxes.
+function itemOutline(ctx, cells, color, inset = 2) {
+  const unique = new Map(cells.map(cell => [`${cell.x},${cell.y}`, cell])), has = (x, y) => unique.has(`${x},${y}`), half = CELL / 2;
+  ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.lineCap = 'square'; ctx.beginPath();
+  for (const { x, y } of unique.values()) for (const [nx, ny] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) {
+    if (has(x + nx, y + ny)) continue;
+    // Each edge stops short at an outer corner, reaches past an inner corner and runs straight into a neighbor's edge.
+    const reach = side => {
+      const ax = x - side * ny, ay = y + side * nx;
+      return !has(ax, ay) ? half - inset : has(ax + nx, ay + ny) ? half + inset : half;
+    };
+    const cx = (x + .5) * CELL + nx * (half - inset), cy = (y + .5) * CELL + ny * (half - inset);
+    ctx.moveTo(cx + ny * reach(-1), cy - nx * reach(-1));
+    ctx.lineTo(cx - ny * reach(1), cy + nx * reach(1));
+  }
+  ctx.stroke(); ctx.restore();
+}
+
 function drawSelection(ctx, tiles, triggerCells, numbers) {
   if (!tiles.length && !triggerCells.length) return;
-  const cells = new Map();
-  for (const cell of [...tiles, ...triggerCells]) cells.set(`${cell.x},${cell.y}`, cell);
+  const cells = new Map(), items = new Map();
+  for (const cell of [...tiles, ...triggerCells]) {
+    cells.set(`${cell.x},${cell.y}`, cell);
+    const key = cell.trigger ? triggerItemKey(cell.trigger) : objectKey(cell.group);
+    items.set(key, [...items.get(key) ?? [], cell]);
+  }
   ctx.save();
   ctx.fillStyle = '#dfeef8da';
   for (const { x, y } of cells.values()) ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
   drawObjects(ctx, tiles, '#8db9d6', true, { tint: BLUE });
   for (const { x, y, trigger } of triggerCells) triggerIcon(ctx, x, y, true, numbers?.get(trigger.id), trigger.source);
-  for (const { x, y } of cells.values()) cellOutline(ctx, x, y, BLUE);
+  for (const itemCells of items.values()) itemOutline(ctx, itemCells, BLUE);
   ctx.restore();
 }
 
