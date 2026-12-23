@@ -43,6 +43,7 @@ export const objects = level => level.layers.flatMap(layer => layer.objects);
 export const triggers = level => level.layers.flatMap(layer => layer.triggers);
 export const inside = (level, x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= 0 && y >= 0 && x < level.width && y < level.height;
 export const validDestination = (level, x, y) => Number.isInteger(x) && Number.isInteger(y) && x >= -level.width && y >= -level.height && x < 2 * level.width && y < 2 * level.height;
+export const validPlacement = (level, x, y, type) => (Number.isInteger(type) && isMovable(type) ? validDestination : inside)(level, x, y);
 export function nextId(level) {
   let max = 0;
   for (const layer of level.layers) {
@@ -85,7 +86,7 @@ export function addLayer(level, name = 'New layer') {
 // Each brush stroke shares a stable group ID; individual tile IDs remain targetable.
 export function paintObject(level, layerId, type, x, y, group = nextId(level)) {
   const layer = layerById(level, layerId);
-  if (!layer || !inside(level, x, y) || occupied(layer, x, y)) return null;
+  if (!layer || !validPlacement(level, x, y, type) || occupied(layer, x, y)) return null;
   if (isUnique(type)) {
     for (const source of level.layers) {
       const existing = source.objects.find(o => o.type === type);
@@ -104,7 +105,7 @@ export function paintObject(level, layerId, type, x, y, group = nextId(level)) {
 
 export function paintTrigger(level, layerId, x, y, id = nextId(level)) {
   const layer = layerById(level, layerId);
-  if (!layer || !inside(level, x, y) || occupied(layer, x, y)) return null;
+  if (!layer || !validPlacement(level, x, y) || occupied(layer, x, y)) return null;
   let trigger = layer.triggers.find(t => t.id === id);
   if (!trigger) {
     trigger = level.version === STUDIO_VERSION
@@ -265,7 +266,7 @@ export function moveSelection(level, selection, dx, dy) {
   for (const layer of level.layers) {
     const { cells, fixed } = selectedOnLayer(layer, selection);
     for (const c of cells) {
-      if (!inside(level, c.x + dx, c.y + dy) || fixed.has(cellKey(c.x + dx, c.y + dy))) return false;
+      if (!validPlacement(level, c.x + dx, c.y + dy, c.type) || fixed.has(cellKey(c.x + dx, c.y + dy))) return false;
       moved.push(c);
     }
   }
