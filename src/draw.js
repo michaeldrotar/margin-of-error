@@ -96,7 +96,7 @@ function drawPaper(ctx, width, height, header = 0) {
   for (let y = Math.max(CELL, header); y < h; y += CELL) {
     ctx.strokeStyle = '#8fa9be4d'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y + .35); ctx.lineTo(w, y + .35); ctx.stroke();
   }
-  if (header < h) pencilLine(ctx, [[46, header], [46.4, header + (h - header) * .32], [45.8, header + (h - header) * .71], [46, h]], '#d3908769', 1.35, 17);
+  pencilLine(ctx, [[46, 0], [46.4, h * .32], [45.8, h * .71], [46, h]], '#d3908769', 1.35, 17);
   for (const y of [h * .16, h * .5, h * .84]) {
     ctx.fillStyle = '#b2a58955'; ctx.beginPath(); ctx.ellipse(13.5, y, 5.4, 5.9, -.1, 0, Math.PI * 2); ctx.fill();
     ctx.strokeStyle = '#8e816b2b'; ctx.lineWidth = 1; ctx.stroke();
