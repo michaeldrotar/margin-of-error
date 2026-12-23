@@ -18,6 +18,13 @@ async function draw(page, x1, y1, x2 = x1, y2 = y1) {
   const a = await cell(page, x1, y1), b = await cell(page, x2, y2);
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 10 }); await page.mouse.up();
 }
+const pixels = (page, points) => page.locator('#page').evaluate(async (canvas, positions) => {
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  const ctx = canvas.getContext('2d'), view = ctx.getTransform();
+  return positions.map(([x, y]) => Array.from(ctx.getImageData(
+    Math.floor(view.e + x * 30 * view.a), Math.floor(view.f + y * 30 * view.d), 1, 1,
+  ).data));
+}, points);
 const palette = (page, name) => page.locator('#palette').getByRole('button', { name, exact: true });
 const layer = (page, name) => page.locator('.layer-select').filter({ hasText: name });
 // The layer list folds once a row starts dragging, so aim at the target only after it folds, as a person would.
@@ -73,14 +80,13 @@ test('author grouped terrain and destinations, then round-trip a compressed file
   await palette(page, 'Block').click(); await draw(page, 9, 10, 10, 10); await draw(page, 13, 10);
   await page.getByRole('button', { name: 'Undo' }).click(); await page.getByRole('button', { name: 'Redo' }).click();
   await layer(page, 'Layer 2').click(); await palette(page, 'Trigger').click(); await draw(page, 5, 13, 6, 13);
-  await page.getByRole('button', { name: 'Edit trigger', exact: true }).click();
+  await page.keyboard.press('t');
   await draw(page, 9, 10, 11, 10);
   await expect(page.locator('.connection-card')).toHaveCount(1);
   await page.keyboard.down('Shift'); await draw(page, 13, 10); await page.keyboard.up('Shift');
   await draw(page, 11, 10, 12, 11);
   await expect(page.locator('.connection-card')).toHaveCount(2);
   await page.getByRole('checkbox', { name: 'Repeatable' }).check();
-  await page.getByRole('button', { name: /^Done/ }).click();
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
   const download = await downloaded, bytes = await readFile(await download.path());
   const saved = await decodeLevel(bytes);
@@ -106,13 +112,11 @@ test('motion studio edits a sequence, preserves classic drafts, and plays an obj
   await expect(page.locator('#title')).toHaveValue('Chain reaction');
   await expect(page.locator('.sequence-card')).toHaveCount(2);
   await page.getByRole('button', { name: 'Edit T1 movement 2, After previous' }).click();
-  await expect(page.locator('#config-banner')).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Movement', exact: true })).toBeVisible();
   await draw(page, 17, 8, 17, 9); // the current clip begins at the preceding movement's destination
-  await page.getByRole('button', { name: /^Done/ }).click();
   await page.getByRole('button', { name: 'Add movement' }).click();
   await page.getByRole('combobox', { name: 'Start movement' }).selectOption('1');
   await draw(page, 29, 13, 28, 13);
-  await page.getByRole('button', { name: /^Done/ }).click();
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
   const bytes = await readFile(await (await downloaded).path()), exported = await decodeLevel(bytes);
   expect(exported.version).toBe(2);
@@ -150,10 +154,11 @@ test('layer thumbnails, light table and solo are available in both editors', asy
     await page.getByRole('button', { name: 'Solo', exact: true }).click();
     await expect(page.locator('#layer-view-note')).toContainText(studio ? 'Hidden ink teeth' : 'Hidden spikes');
     // The spike is visible, while the neighboring floor on another layer is absent.
-    await expect.poll(async () => page.locator('#page').evaluate((c, x) => {
-      const ctx = c.getContext('2d'), px = tile => ctx.getImageData(Math.floor(tile * c.width / 32), Math.floor(14.65 * c.height / 18), 1, 1).data[0];
-      return px(x - 1) - px(x);
-    }, studio ? 20.5 : 21.5)).toBeGreaterThan(100);
+    const x = studio ? 20.5 : 21.5;
+    await expect.poll(async () => {
+      const [[empty], [spike]] = await pixels(page, [[x - 1, 14.65], [x, 14.65]]);
+      return empty - spike;
+    }).toBeGreaterThan(100);
     await page.getByRole('button', { name: 'Stack', exact: true }).click();
     await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'stack');
   }
@@ -168,13 +173,7 @@ test('selecting a covered spike reveals its shape in Stack view', async ({ page 
   await page.locator('#file').setInputFiles({ name: 'stacked.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   const spike = page.getByRole('button', { name: 'Select Spike 1, 1 cell' });
   await expect(spike).toBeVisible();
-  const colors = () => page.locator('#page').evaluate(async canvas => {
-    await new Promise(resolve => requestAnimationFrame(resolve));
-    const ctx = canvas.getContext('2d');
-    return [10.5, 10.12, 11.5].map(x => Array.from(ctx.getImageData(
-      Math.floor(x * canvas.width / 32), Math.floor(8.62 * canvas.height / 18), 1, 1,
-    ).data));
-  });
+  const colors = () => pixels(page, [[10.5, 8.62], [10.12, 8.62], [11.5, 8.62]]);
   const [covered, , neighbor] = await colors();
   await spike.click();
   await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'stack');
@@ -199,11 +198,7 @@ test('ungroup and regroup a floor, preview its trigger, and copy a mixed group a
   await expect.poll(async () => Number(await progress.getAttribute('value'))).toBeGreaterThan(initial);
   await page.keyboard.press('v');
   await draw(page, 5, 13);
-  const seam = () => page.locator('#page').evaluate(async canvas => {
-    await new Promise(resolve => requestAnimationFrame(resolve));
-    const ctx = canvas.getContext('2d');
-    return ctx.getImageData(Math.floor(canvas.width * (6 - 2 / 30) / 32), Math.floor(canvas.height * 13.5 / 18), 1, 1).data[0];
-  });
+  const seam = async () => (await pixels(page, [[6 - 2 / 30, 13.5]]))[0][0];
   const groupedSeam = await seam();
   await page.keyboard.press('g');
   await expect(page.locator('#inspector')).toContainText('6 groups selected');
@@ -224,17 +219,14 @@ test('ungroup and regroup a floor, preview its trigger, and copy a mixed group a
   await page.getByRole('button', { name: 'Add layer' }).click();
   await page.keyboard.press('5');
   await draw(page, 7, 12);
-  const previewPixel = () => page.locator('#page').evaluate(canvas => {
-    const ctx = canvas.getContext('2d');
-    return ctx.getImageData(Math.floor(canvas.width * 7.25 / 32), Math.floor(canvas.height * 15.25 / 18), 1, 1).data[0];
-  });
+  const previewPixel = async () => (await pixels(page, [[7.25, 15.25]]))[0][0];
   const background = await previewPixel();
   await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).dblclick();
   await draw(page, 7, 13, 7, 15);
-  await page.getByRole('button', { name: /^Done/ }).click();
   await expect(page.getByRole('button', { name: 'Edit connection to Trap floor' })).toBeVisible();
   await expect.poll(previewPixel).toBeLessThan(background - 15);
 
+  await page.keyboard.press('v');
   await terrain.getByRole('button', { name: 'Select Trap floor, 3 cells' }).click();
   await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).click({ modifiers: ['Shift'] });
   await expect(page.locator('#inspector')).toContainText('2 groups selected across 2 layers');
@@ -342,11 +334,10 @@ test('a blocked layer move changes nothing, shows an error and highlights the ce
   await page.goto('/');
   await page.locator('#file').setInputFiles({ name: 'blocked.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   const step = page.locator('.layer-sheet').filter({ has: layer(page, 'Front') }).getByRole('button', { name: 'Select Step, 2 cells' });
-  const redness = (x, y) => page.locator('#page').evaluate(async (canvas, { x, y }) => {
-    await new Promise(resolve => requestAnimationFrame(resolve));
-    const [r, g, b] = canvas.getContext('2d').getImageData(Math.floor(canvas.width * (x + .5) / 32), Math.floor(canvas.height * (y + .5) / 18), 1, 1).data;
+  const redness = async (x, y) => {
+    const [[r, g, b]] = await pixels(page, [[x + .5, y + .5]]);
     return r - (g + b) / 2;
-  }, { x, y });
+  };
   await step.click();
   await step.click({ button: 'right' });
   await page.getByRole('menu').getByRole('menuitem', { name: 'Send backward', exact: true }).click();
@@ -368,13 +359,13 @@ test('layers list their newest items first', async ({ page }) => {
   await expect(page.locator('.layer-item-name')).toHaveText(['Spike 1', 'Trigger 1', 'Block Group 1']);
 });
 
-test('triggers list their newest connections first in the trigger editor and in Layers', async ({ page }) => {
+test('triggers list their newest connections first in the inspector and in Layers', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
   await palette(page, 'Block').click();
   for (const x of [4, 8, 12]) await draw(page, x, 14);
   await palette(page, 'Trigger').click(); await draw(page, 2, 12);
-  await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).dblclick();
+  await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).click();
   const add = page.getByRole('combobox', { name: 'Add connection' });
   await add.selectOption({ label: 'Block 1' });
   await draw(page, 12, 14, 12, 16);
@@ -468,17 +459,13 @@ test('a brush stroke joins matching groups, replaces different tiles, and can be
   await palette(page, 'Trigger').click();
   await draw(page, 5, 9, 6, 9);
   const repeatable = page.getByRole('checkbox', { name: 'Repeatable' });
-  await page.getByRole('button', { name: 'Edit trigger', exact: true }).click();
   await repeatable.check();
-  await page.keyboard.press('Escape');
   await palette(page, 'Trigger').click();
   await draw(page, 3, 9, 7, 9);
   const zone = page.getByRole('button', { name: 'Select Trigger Group 1, 5 cells' });
   await expect(zone).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Select Block 1, 1 cell' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Edit trigger', exact: true }).click();
   await expect(repeatable).toBeChecked();
-  await page.keyboard.press('Escape');
   await palette(page, 'Block').click(); await draw(page, 7, 9);
   await expect(page.getByRole('button', { name: 'Select Trigger Group 1, 4 cells' })).toBeVisible();
 
@@ -491,11 +478,10 @@ test('a brush stroke joins matching groups, replaces different tiles, and can be
   await expect(page.getByRole('button', { name: 'Select Trigger Group 1, 2 cells' })).toHaveAttribute('aria-pressed', 'true');
   await expect(singleTriggers).toHaveCount(2);
   await page.getByRole('button', { name: 'Select Trigger 2, 1 cell' }).click();
-  await page.getByRole('button', { name: 'Edit trigger', exact: true }).click();
   await expect(repeatable).toBeChecked();
 });
 
-test('trigger editing moves groups off the page and saves individual connection settings', async ({ page }) => {
+test('trigger connections move groups off the page and save individual connection settings', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
   await palette(page, 'Block').click(); await draw(page, 4, 14, 5, 14);
@@ -504,9 +490,9 @@ test('trigger editing moves groups off the page and saves individual connection 
   await expect(page.getByRole('button', { name: 'Select Door, 1 cell', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Select Ink blob, 1 cell', exact: true })).toBeVisible();
   await palette(page, 'Trigger').click(); await draw(page, 3, 12);
-  const at = await cell(page, 3, 12);
-  await page.mouse.dblclick(at.x, at.y);
-  await expect(page.getByRole('tab', { name: 'Layers' })).toBeHidden();
+  const triggerCell = await cell(page, 3, 12);
+  await page.mouse.dblclick(triggerCell.x, triggerCell.y);
+  await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
 
   await draw(page, 4, 14, 4, 19);
   const vertical = page.getByRole('spinbutton', { name: 'Vertical offset' });
@@ -539,7 +525,103 @@ test('trigger editing moves groups off the page and saves individual connection 
   expect(objects(saved).find(o => o.type === TYPES.EXIT).x).toBe(11);
 });
 
-test('a quick drag after a click box-selects instead of opening the trigger it ends on', async ({ page }) => {
+test('switch triggers on the canvas and pull newly painted tiles in from the margin', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'New page' }).click();
+  await palette(page, 'Trigger').click();
+  await draw(page, 4, 12);
+  await draw(page, 6, 12);
+  await palette(page, 'Block').click();
+  await draw(page, -2, 8, -1, 8);
+  await page.keyboard.press('t');
+  await draw(page, 4, 12);
+  await draw(page, -2, 8, 8, 8);
+  await page.getByRole('checkbox', { name: 'Repeatable' }).check();
+
+  await draw(page, 6, 12);
+  await expect(page.getByRole('checkbox', { name: 'Repeatable' })).not.toBeChecked();
+  await palette(page, 'Spike').click();
+  await draw(page, 12, 19);
+  await page.keyboard.press('t');
+  await draw(page, 12, 19, 12, 13);
+
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export .moe' }).click();
+  const level = await decodeLevel(await readFile(await (await downloaded).path()));
+  const [left, right, spike] = objects(level);
+  expect(objects(level).map(({ x, y }) => [x, y])).toEqual([[-2, 8], [-1, 8], [12, 19]]);
+  expect(triggers(level).map(t => t.targets)).toEqual([
+    [{ id: left.id, x: 8, y: 8 }, { id: right.id, x: 9, y: 8 }],
+    [{ id: spike.id, x: 12, y: 13 }],
+  ]);
+  await page.reload();
+  await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).click();
+  await expect(page.getByRole('checkbox', { name: 'Repeatable' })).toBeChecked();
+  await expect(page.getByRole('button', { name: 'Remove connection to Block Group 1' })).toBeVisible();
+});
+
+test('the Trigger tool distinguishes destination edits from normal moves and clears on an empty click or Escape', async ({ page }) => {
+  const draft = emptyLevel(), [terrain, events] = draft.layers;
+  const group = nextId(draft);
+  paintObject(draft, terrain.id, TYPES.BLOCK, 10, 8, group);
+  paintObject(draft, terrain.id, TYPES.BLOCK, 11, 8, group);
+  paintTrigger(draft, events.id, 4, 12);
+  await page.addInitScript(level => localStorage.setItem('margin-of-error:page:v1', level), stringifyLevel(draft));
+  await page.goto('/');
+  const selectTool = page.getByRole('button', { name: 'Select (V)' });
+  const triggerTool = page.getByRole('button', { name: 'Trigger tool (T)' });
+  const triggerRow = page.getByRole('button', { name: 'Select Trigger 1, 1 cell' });
+  await triggerRow.click();
+  await expect(selectTool).toHaveAttribute('aria-pressed', 'true');
+  await draw(page, 10, 8, 11, 8);
+
+  await page.keyboard.press('t');
+  await expect(triggerTool).toHaveAttribute('aria-pressed', 'true');
+  await draw(page, 4, 12);
+  const triggerColor = () => pixels(page, [[4 + 2 / 30, 12.8]]);
+  const highlight = await triggerColor();
+  expect(highlight[0][0] - highlight[0][1]).toBeGreaterThan(50);
+  const groupColors = () => pixels(page, [[11 - 1 / 30, 8.5], [13 + 1 / 30, 8.5], [12, 8.5], [11.5, 8.5]]);
+  const tile = await cell(page, 11, 8), blank = await cell(page, 22, 10);
+  const restingColors = await groupColors();
+  await page.mouse.move(tile.x, tile.y);
+  await expect.poll(async () => {
+    const [left, right] = await groupColors();
+    return Math.min(left[0] - left[1], right[0] - right[1]);
+  }).toBeGreaterThan(30);
+  expect((await groupColors()).slice(2)).toEqual(restingColors.slice(2));
+
+  await draw(page, 11, 8, 14, 8);
+  await expect(triggerRow).toHaveAttribute('aria-current', 'true');
+  expect(await triggerColor()).toEqual(highlight);
+  const [[red, , blue]] = await pixels(page, [[14.15, 8.8]]);
+  expect(blue - red).toBeGreaterThan(40);
+  await page.mouse.move(blank.x, blank.y);
+  const connectedColors = await groupColors();
+  await page.mouse.move(tile.x, tile.y);
+  expect(await groupColors()).toEqual(connectedColors);
+
+  await page.mouse.click(blank.x, blank.y);
+  await expect(selectTool).toHaveAttribute('aria-pressed', 'true');
+  await expect(triggerRow).not.toHaveAttribute('aria-current', 'true');
+  expect(await triggerColor()).not.toEqual(highlight);
+
+  const marked = await cell(page, 4, 12);
+  await page.mouse.dblclick(marked.x, marked.y);
+  await expect(triggerTool).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(selectTool).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByRole('checkbox', { name: 'Repeatable' })).toBeHidden();
+
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export .moe' }).click();
+  const saved = await decodeLevel(await readFile(await (await downloaded).path()));
+  const blocks = objects(saved);
+  expect(blocks.map(({ x, y }) => [x, y])).toEqual([[11, 8], [12, 8]]);
+  expect(triggers(saved)[0].targets).toEqual(blocks.map(({ id }, index) => ({ id, x: 14 + index, y: 8 })));
+});
+
+test('box-selecting a single trigger shows its settings inline', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
   await palette(page, 'Trigger').click(); await draw(page, 5, 8, 9, 8);
@@ -548,7 +630,9 @@ test('a quick drag after a click box-selects instead of opening the trigger it e
   await page.mouse.click(empty.x, empty.y);
   await page.mouse.down({ clickCount: 2 }); await page.mouse.move(end.x, end.y, { steps: 5 }); await page.mouse.up({ clickCount: 2 });
   await expect(page.getByRole('button', { name: 'Select Trigger Group 1, 5 cells' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('#trigger-editor')).toBeHidden();
+  await expect(page.getByRole('checkbox', { name: 'Repeatable' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Select (V)' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('dragging an unselected item moves it, and stacked items can be picked on the canvas and in trigger Layers', async ({ page }) => {
@@ -579,7 +663,7 @@ test('dragging an unselected item moves it, and stacked items can be picked on t
   await page.getByRole('button', { name: 'Undo' }).click();
 
   await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).dblclick();
-  const layers = page.getByRole('region', { name: 'Layers' });
+  const layers = page.getByRole('tabpanel', { name: 'Layers' });
   await expect(layers).toBeVisible();
   await layers.getByRole('button', { name: 'Select Block 1, 1 cell' }).click();
   await page.keyboard.press('ArrowRight');
@@ -599,10 +683,7 @@ test('spike brushes and springs rotate before and after drawing', async ({ page 
   await page.getByRole('button', { name: 'New page' }).click();
   const spike = palette(page, 'Spike');
   await spike.click();
-  const sample = () => page.locator('#page').evaluate(canvas => {
-    const pixel = canvas.getContext('2d').getImageData(Math.floor(canvas.width * 12.2 / 32), Math.floor(canvas.height * 10.5 / 18), 1, 1);
-    return pixel.data[0];
-  });
+  const sample = async () => (await pixels(page, [[12.2, 10.5]]))[0][0];
   const blank = await sample();
   await page.keyboard.press('r');
   const at = await cell(page, 12, 10);
