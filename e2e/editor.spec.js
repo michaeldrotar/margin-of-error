@@ -761,6 +761,27 @@ test('dragging a layer folds the item lists so it can drop between busy layers',
   await expect(firstBlock).toBeVisible();
 });
 
+test('adding a layer reveals it and dragging to the bottom scrolls past the last layer', async ({ page }) => {
+  const stacked = emptyLevel(32, 18, 'Stacked', undefined, Array.from({ length: 10 }, (_, i) => `Sheet ${i + 1}`));
+  await page.addInitScript(draft => localStorage.setItem('margin-of-error:page:v1', draft), stringifyLevel(stacked));
+  await page.goto('/');
+  const list = page.locator('#layer-list');
+  await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await expect(layer(page, 'Sheet 10')).not.toBeInViewport();
+  await page.getByRole('button', { name: 'Add layer' }).click();
+  const added = layer(page, 'Layer 11');
+  await expect(added).toBeInViewport({ ratio: 1 });
+
+  const top = await added.boundingBox(), pane = await list.boundingBox();
+  await page.mouse.move(top.x + 30, top.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(top.x + 30, pane.y + pane.height - 5, { steps: 12 });
+  const bottom = list.locator('.layer-sheet').last();
+  await expect(bottom).toHaveAttribute('data-drop', 'below');
+  await page.mouse.up();
+  await expect(list.locator('.layer-select .name').last()).toHaveText('Layer 11');
+});
+
 test('opening a map adds a page and keeps the current page', async ({ page }) => {
   const open = async level => page.locator('#file').setInputFiles({ name: 'map.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   await page.goto('/');

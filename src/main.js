@@ -366,6 +366,7 @@ function reorderLayer(id, targetId, above) {
 }
 
 const layerList = $('layer-list');
+let layerDragY = null, layerScrollFrame = 0;
 function attachLayerReorder(row, id) {
   row.addEventListener('dragstart', event => {
     if (mode !== 'edit' || typing(event.target)) return;
@@ -376,8 +377,11 @@ function attachLayerReorder(row, id) {
   });
   row.addEventListener('dragend', endLayerDrag);
 }
-// Fold item lists after a drag starts so every layer fits in view.
-const foldLayerList = () => requestAnimationFrame(() => layerList.classList.toggle('reordering', dragging()));
+// Fold the item lists during a drag so only the layer rows remain.
+const foldLayerList = () => requestAnimationFrame(() => {
+  layerList.classList.toggle('reordering', dragging());
+  layerList.classList.toggle('dragging-layer', layerDrag !== null);
+});
 // Dragging an item row carries the selection, or just that item when it is not selected.
 function attachItemDrag(child, item, layerId) {
   child.addEventListener('dragstart', event => {
@@ -393,15 +397,16 @@ function attachItemDrag(child, item, layerId) {
 }
 function endLayerDrag() {
   layerDrag = itemDrag = null;
-  layerList.classList.remove('reordering');
+  layerDragY = null;
+  layerList.classList.remove('reordering', 'dragging-layer');
   markLayerDrop(null);
 }
 // The dragged layer lands in the gap between sheets nearest the pointer.
-function layerDropTarget(event) {
+function layerDropTarget(y) {
   const from = treeRows.findIndex(({ id }) => id === layerDrag);
-  let gap = treeRows.findIndex(({ sheet }) => {
-    const rect = sheet.getBoundingClientRect();
-    return event.clientY < rect.top + rect.height / 2;
+  let gap = treeRows.findIndex(({ row }) => {
+    const rect = row.getBoundingClientRect();
+    return y < rect.top + rect.height / 2;
   });
   if (gap < 0) gap = treeRows.length;
   if (from < 0 || gap === from || gap === from + 1) return null;
@@ -421,14 +426,39 @@ function markLayerDrop(target) {
   }
 }
 const dragging = () => layerDrag !== null || itemDrag !== null;
-const dropTarget = event => itemDrag === null ? layerDropTarget(event) : itemDropTarget(event);
-layerList.addEventListener('dragover', event => {
+const dropTarget = event => itemDrag === null ? layerDropTarget(event.clientY) : itemDropTarget(event);
+function scrollLayerDrag() {
+  layerScrollFrame = 0;
+  if (layerDrag === null || layerDragY === null) return;
+  const { top, bottom } = layerList.getBoundingClientRect();
+  const edge = 24;
+  const step = Math.max(0, layerDragY - (bottom - edge)) - Math.max(0, top + edge - layerDragY);
+  const before = layerList.scrollTop;
+  layerList.scrollTop += step / 2;
+  if (layerList.scrollTop === before) return;
+  layerScrollFrame = requestAnimationFrame(scrollLayerDrag);
+}
+function trackLayerDrag(event) {
   if (!dragging() || mode !== 'edit') return;
   event.preventDefault();
   event.dataTransfer.dropEffect = 'move';
   markLayerDrop(dropTarget(event));
+  if (layerDrag !== null) {
+    layerDragY = event.clientY;
+    if (!layerScrollFrame) layerScrollFrame = requestAnimationFrame(scrollLayerDrag);
+  }
+}
+layerList.addEventListener('dragenter', trackLayerDrag);
+layerList.addEventListener('dragover', trackLayerDrag);
+layerList.addEventListener('scroll', () => {
+  if (layerDrag !== null && layerDragY !== null) markLayerDrop(layerDropTarget(layerDragY));
 });
-layerList.addEventListener('dragleave', event => { if (!layerList.contains(event.relatedTarget)) markLayerDrop(null); });
+layerList.addEventListener('dragleave', event => {
+  if (!layerList.contains(event.relatedTarget)) {
+    layerDragY = null;
+    markLayerDrop(null);
+  }
+});
 layerList.addEventListener('drop', event => {
   if (!dragging() || mode !== 'edit') return;
   event.preventDefault();
@@ -1261,7 +1291,12 @@ pageNote.addEventListener('change', () => {
     else delete level.note;
   }, 'Page note updated.');
 });
-$('add-layer').addEventListener('click', () => change(() => { const layer = addLayer(level, `Layer ${level.layers.length + 1}`); if (layer) activeLayer = layer.id; }, 'Layer added.'));
+$('add-layer').addEventListener('click', () => {
+  if (change(() => {
+    const layer = addLayer(level, `Layer ${level.layers.length + 1}`);
+    if (layer) activeLayer = layer.id;
+  }, 'Layer added.')) layerList.scrollTop = 0;
+});
 function nudgeLayer(delta) {
   const index = level.layers.findIndex(layer => layer.id === activeLayer);
   const target = level.layers[index + delta];

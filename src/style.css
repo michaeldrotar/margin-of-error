@@ -62,6 +62,7 @@ kbd{font:600 10px var(--mono);color:var(--muted);border:1px solid var(--line);bo
 .layer-sheet[data-drop=below]{box-shadow:0 3px 0 var(--blue)}
 .layer-sheet[data-drop=onto]{outline:2px dashed var(--blue);outline-offset:-2px;border-radius:4px}
 .layer-list.reordering .layer-children{display:none}
+.layer-list.dragging-layer::after{content:"";flex:0 0 16px}
 .layer-children{display:grid;gap:3px;border-left:1px solid var(--line);margin:3px 0 3px 17px;padding-left:5px}
 .layer-child{display:flex;gap:2px;min-width:0}
 .layer-child .layer-item{flex:1;min-width:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px;text-align:left;border-color:transparent;background:transparent;min-height:30px;padding:4px 5px}
