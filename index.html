@@ -25,7 +25,7 @@
   <main class="workbench">
     <aside id="tools" class="panel tools" aria-label="Editor tools">
       <div class="panel-heading"><h2>Make a mark</h2><span class="number">01</span></div>
-      <div class="tool-row" aria-label="Tools"><button data-tool="select" class="tool" aria-label="Select (V)"><span>⌖</span> Select <kbd>V</kbd></button><button data-tool="erase" class="tool" aria-label="Erase (E)"><span>⌫</span> Erase <kbd>E</kbd></button><button id="rotate-tiles" class="tool" aria-label="Rotate (R)"><span>↻</span> Rotate <kbd>R</kbd></button><button id="group-items" class="tool" aria-label="Group or ungroup (G)"><span>▧</span> <b id="group-action">Group</b> <kbd>G</kbd></button></div>
+      <div class="tool-row" aria-label="Tools"><button data-tool="select" class="tool" aria-label="Select (V)"><span>⌖</span> Select <kbd>V</kbd></button><button data-tool="trigger" class="tool" aria-label="Trigger tool (T)"><span>ϟ</span> Trigger <kbd>T</kbd></button><button data-tool="erase" class="tool" aria-label="Erase (E)"><span>⌫</span> Erase <kbd>E</kbd></button><button id="rotate-tiles" class="tool" aria-label="Rotate (R)"><span>↻</span> Rotate <kbd>R</kbd></button><button id="group-items" class="tool" aria-label="Group or ungroup (G)"><span>▧</span> <b id="group-action">Group</b> <kbd>G</kbd></button></div>
       <div class="divider"></div><h3>What to draw?</h3>
       <div class="palette" id="palette" aria-label="Object palette"></div>
       <div class="divider"></div>
@@ -40,7 +40,6 @@
         <label><span class="tiny">PAGE NOTE</span><input id="page-note" aria-label="Page note" placeholder="A hint or a taunt…" autocomplete="off"></label>
       </div><div class="mode-group"><button id="edit-mode" class="mode">✎ Edit</button><button id="play-mode" class="mode play-cta">▶ Play test</button></div></div>
       <div id="layer-view" class="layer-view" aria-label="Layer viewing mode"><span class="tiny">LAYER VIEW</span><div class="view-buttons"><button data-layer-view="stack">Stack</button><button data-layer-view="light">Light table</button><button data-layer-view="solo">Solo</button></div><span id="layer-view-note" class="small"></span></div>
-      <div id="config-banner" class="config-banner" hidden><div><strong>Editing trigger</strong><span> Drag an item or pick it in Layers and use the arrow keys. The shaded margin is off the page.</span></div></div>
       <div class="stage"><div id="paper-wrap" class="paper-wrap" role="group" aria-label="Game screen">
         <div class="paper-sheet">
           <p id="page-heading" class="sr-only" hidden></p>
@@ -63,12 +62,6 @@
       </div>
     </section>
     <aside id="layers-panel" class="panel layers" aria-label="Layers and selection">
-      <section id="trigger-editor" aria-labelledby="trigger-editor-title" hidden>
-        <div class="panel-heading"><h2 id="trigger-editor-title" tabindex="-1">Trigger editor</h2><button id="finish-config" title="Done (Esc)">Done <kbd>Esc</kbd></button></div>
-        <div id="trigger-controls" class="inspector"></div>
-        <h3 class="connections-heading">Connections</h3>
-        <div id="trigger-connections" class="inspector"></div>
-      </section>
       <div id="editor-tabs" class="editor-tabs" role="tablist" aria-label="Notebook panels"><button id="pages-tab" role="tab" aria-controls="page-section" data-side-panel="pages">Pages</button><button id="layers-tab" role="tab" aria-controls="layer-section" data-side-panel="layers">Layers</button><button id="movements-tab" role="tab" aria-controls="animation-pane" data-side-panel="animations" hidden>Movements</button></div>
       <section id="page-section" role="tabpanel" aria-labelledby="pages-tab" hidden>
         <div class="panel-heading"><h2>Pages</h2><button id="add-page">＋ Add page</button></div>
@@ -80,7 +73,14 @@
       <div class="layer-controls"><button id="add-layer" title="Add layer" aria-label="Add layer">＋ Add</button><button id="layer-up" title="Move layer up" aria-label="Move layer up">↑</button><button id="layer-down" title="Move layer down" aria-label="Move layer down">↓</button><button id="remove-layer" title="Delete layer" aria-label="Delete layer">−</button></div>
       <div id="layer-list" class="layer-list"></div>
       </section>
-      <section id="animation-pane" role="tabpanel" aria-labelledby="movements-tab" class="animation-pane" hidden><div class="panel-heading"><h2>Trigger movements</h2></div><p class="small">Choose a trigger to preview its paths. Choose a movement to drag its targets.</p><div id="sequence-list" class="sequence-list"></div></section>
+      <section id="animation-pane" role="tabpanel" aria-labelledby="movements-tab" class="animation-pane" hidden><div class="panel-heading"><h2>Trigger movements</h2></div><p class="small">Choose a movement to set where its tiles go.</p><div id="sequence-list" class="sequence-list"></div></section>
+      <section id="trigger-settings" aria-labelledby="trigger-settings-title" hidden>
+        <div class="divider"></div>
+        <div class="panel-heading"><h2 id="trigger-settings-title"></h2></div>
+        <div id="trigger-controls" class="inspector"></div>
+        <h3 class="connections-heading">Connections</h3>
+        <div id="trigger-connections" class="inspector"></div>
+      </section>
       <div id="selection-panel">
       <div class="divider"></div>
       <div class="panel-heading"><h2>Selection</h2><span id="selection-number" class="number">03</span></div>
