@@ -26,6 +26,20 @@ test('invalid or unsupported levels cannot silently load', async () => {
   assert.throws(() => fromWire(wire), /invalid or duplicate target/);
 });
 
+test('off-page tiles retain their positions and packed trigger offsets in drafts and shared maps', async () => {
+  const level = emptyLevel(8, 6), [terrain, events] = level.layers, group = nextId(level);
+  const tiles = [-3, -2, -1].map(x => paintObject(level, terrain.id, TYPES.BLOCK, x, 4, group));
+  const trigger = paintTrigger(level, events.id, 1, 4);
+  trigger.targets = tiles.map(tile => ({ id: tile.id, x: tile.x + 5, y: tile.y }));
+  assert.ok(paintObject(level, terrain.id, TYPES.EXIT, 8, 6));
+  assert.equal(paintObject(level, terrain.id, TYPES.SPAWN, -1, 0), null);
+  assert.equal(paintTrigger(level, events.id, 8, 4), null);
+  assert.deepEqual(parseLevel(stringifyLevel(level)), level);
+  assert.deepEqual(await decodeLevelCode(await encodeLevelCode(level)), level);
+  const copy = pasteItems(level, copyItems(level, new Set([objectKey(group)])), terrain.id);
+  assert.deepEqual(copy.level.layers[0].objects.slice(-3).map(tile => tile.x), [-3, -2, -1]);
+});
+
 test('compact codes preserve group names and animation paths, and older files and codes still open', async () => {
   const legacyJson = '{"v":1,"r":1,"n":"Legacy","s":[8,6],"l":[[1,"Graphite",[[2,0,36,2]],[]]]}';
   const legacy = Buffer.concat([Buffer.from('MOE1'), gzipSync(legacyJson)]);

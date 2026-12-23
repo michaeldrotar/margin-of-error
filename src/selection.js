@@ -1,6 +1,6 @@
 import {
   TYPE_NAMES, MAX_LAYERS, objects, cloneLevel, nextId, layerById, cellKey, objectKey,
-  triggerKey, triggerItemKey, isMovable, isUnique, movements, targetSpeed, validDestination, removeSelection, splitTrigger,
+  triggerKey, triggerItemKey, isMovable, isUnique, movements, targetSpeed, inside, validDestination, validPlacement, removeSelection, splitTrigger,
 } from './level.js';
 
 export function itemsOnLayers(layers) {
@@ -90,7 +90,7 @@ export function box(from, to) {
 
 const inBox = ({ x, y }, { left, right, top, bottom }) => x >= left && x <= right && y >= top && y <= bottom;
 
-export function itemsInBox(level, bounds, hidden, position, onlyMovable) {
+export function itemsInBox(level, bounds, hidden, position = cell => cell, onlyMovable) {
   const selected = new Set();
   for (const layer of level.layers) {
     if (hidden.has(layer.id)) continue;
@@ -148,17 +148,21 @@ export function copyItems(level, selection) {
 
 function pasteOffset(level, plans) {
   const allCells = plans.flatMap(plan => plan.cells);
-  const bounds = allCells.reduce((b, c) => ({
-    left: Math.min(b.left, c.x), right: Math.max(b.right, c.x),
-    top: Math.min(b.top, c.y), bottom: Math.max(b.bottom, c.y),
-  }), { left: Infinity, right: -Infinity, top: Infinity, bottom: -Infinity });
+  const bounds = allCells.reduce((b, c) => {
+    const margin = !inside(level, c.x, c.y);
+    const width = margin ? level.width : 0, height = margin ? level.height : 0;
+    return {
+      left: Math.max(b.left, -width - c.x), right: Math.min(b.right, level.width + width - c.x),
+      top: Math.max(b.top, -height - c.y), bottom: Math.min(b.bottom, level.height + height - c.y),
+    };
+  }, { left: -Infinity, right: Infinity, top: -Infinity, bottom: Infinity });
   const offsets = [];
-  for (let y = -bounds.top; y < level.height - bounds.bottom; y++) {
-    for (let x = -bounds.left; x < level.width - bounds.right; x++) offsets.push({ x, y });
+  for (let y = bounds.top; y < bounds.bottom; y++) {
+    for (let x = bounds.left; x < bounds.right; x++) offsets.push({ x, y });
   }
   offsets.sort((a, b) => (Math.abs(a.x) + Math.abs(a.y)) - (Math.abs(b.x) + Math.abs(b.y)) || b.y - a.y || b.x - a.x);
   return offsets.find(({ x, y }) => plans.every(plan =>
-    plan.cells.every(c => !plan.occupied.has(cellKey(c.x + x, c.y + y))) &&
+    plan.cells.every(c => validPlacement(level, c.x + x, c.y + y, c.type) && !plan.occupied.has(cellKey(c.x + x, c.y + y))) &&
     plan.targets.every(t => validDestination(level, t.x + x, t.y + y))));
 }
 

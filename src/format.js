@@ -1,5 +1,5 @@
-import { VERSION, RULES, STUDIO_VERSION, STUDIO_RULES, SOURCES, START, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, TYPES, TYPE_NAMES, movements, triggers, inside, validDestination, cellKey, isMovable, isUnique, objectKey, triggerItemKey } from './level.js';
-import { packWire, unpackWire } from './packed.js';
+import { VERSION, RULES, STUDIO_VERSION, STUDIO_RULES, SOURCES, START, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, TYPES, TYPE_NAMES, movements, triggers, inside, validDestination, validPlacement, cellKey, isMovable, isUnique, objectKey, triggerItemKey } from './level.js';
+import { packWire, unpackWire, tileIndex, tilePosition, tileIndexLimit } from './packed.js';
 import { codeLimit, decodeCode, encodeCode, gunzipFile, gzipFile } from './portable.js';
 
 export const MAP_FORMAT = 'MOE1';
@@ -34,15 +34,15 @@ export function validateLevel(level) {
     require(record(layer) && string(layer.name, 60) && Array.isArray(layer.objects) && Array.isArray(layer.triggers), 'Invalid layer.');
     claim(layer.id);
     const cells = new Set();
-    const claimCell = cell => {
-      require(record(cell) && inside(level, cell.x, cell.y), 'A cell is outside the page.');
+    const claimCell = (cell, type) => {
+      require(record(cell) && validPlacement(level, cell.x, cell.y, type), 'A cell is outside the allowed area.');
       const key = cellKey(cell.x, cell.y);
       require(!cells.has(key), 'Two things occupy the same cell on a layer.');
       cells.add(key);
     };
     for (const object of layer.objects) {
       require(record(object) && Number.isInteger(object.type) && object.type >= TYPES.BLOCK && object.type < TYPE_NAMES.length && validId(object.group), 'Invalid object.');
-      claim(object.id); claimCell(object); byId.set(object.id, object);
+      claim(object.id); claimCell(object, object.type); byId.set(object.id, object);
       groups.add(object.group);
       if (isUnique(object.type)) {
         require(!uniqueTypes.has(object.type), 'Only one spawn and one exit are allowed.'); uniqueTypes.add(object.type);
@@ -84,11 +84,12 @@ export function validateLevel(level) {
 export function toWire(level) {
   validateLevel(level);
   const index = c => c.y * level.width + c.x;
+  const hasMarginTiles = level.layers.some(layer => layer.objects.some(o => !inside(level, o.x, o.y)));
   const targets = movement => movement.targets.map(o => o.speed === undefined ? [o.id, o.x, o.y] : [o.id, o.x, o.y, o.speed]);
   return { v: level.version, r: level.rules, n: level.name, ...(level.note ? { t: level.note } : {}),
-    ...(level.names ? { g: level.names } : {}), s: [level.width, level.height], l: level.layers.map(layer => [
+    ...(level.names ? { g: level.names } : {}), ...(hasMarginTiles ? { m: 1 } : {}), s: [level.width, level.height], l: level.layers.map(layer => [
     layer.id, layer.name,
-    layer.objects.map(o => [o.id, o.type, index(o), o.group]),
+    layer.objects.map(o => [o.id, o.type, tileIndex(level, o), o.group]),
     layer.triggers.map(t => {
       const row = level.version === STUDIO_VERSION
         ? [t.id, Number(t.repeat), t.source, t.cells.map(index), t.clips.map(c => [c.id, c.start, c.speed, targets(c)])]
@@ -102,15 +103,23 @@ export function toWire(level) {
 function validateHeader(wire) {
   require(record(wire), 'Invalid level data.');
   requireVersions(wire.v, wire.r);
+  require(wire.m === undefined || wire.m === 1, 'Unsupported tile placement format.');
   require(tuple(wire.s, 2) && Number.isInteger(wire.s[0]) && Number.isInteger(wire.s[1]) && wire.s[0] >= 8 && wire.s[0] <= MAX_DIMENSION && wire.s[1] >= 6 && wire.s[1] <= MAX_DIMENSION && Array.isArray(wire.l) && wire.l.length <= MAX_LAYERS, 'Invalid page data.');
 }
 
 export function fromWire(wire) {
   validateHeader(wire);
   const [width, height] = wire.s;
+  const limit = tileIndexLimit(wire);
   const cell = index => {
     require(Number.isInteger(index) && index >= 0 && index < width * height, 'Invalid grid position.');
     return { x: index % width, y: Math.floor(index / width) };
+  };
+  const tileCell = index => {
+    require(Number.isInteger(index) && index >= 0 && index < limit, 'Invalid grid position.');
+    const position = tilePosition(width, height, index);
+    require(index < width * height || !inside({ width, height }, position.x, position.y), 'Invalid grid position.');
+    return position;
   };
   const targets = data => {
     require(Array.isArray(data), 'Invalid target list.');
@@ -123,7 +132,7 @@ export function fromWire(wire) {
   const layers = wire.l.map(row => {
     require(tuple(row, 4) && Array.isArray(row[2]) && Array.isArray(row[3]), 'Invalid layer tuple.');
     return { id: row[0], name: row[1], objects: row[2].map(o => {
-      require(tuple(o, 4), 'Invalid object tuple.'); return { id: o[0], type: o[1], ...cell(o[2]), group: o[3] };
+      require(tuple(o, 4), 'Invalid object tuple.'); return { id: o[0], type: o[1], ...tileCell(o[2]), group: o[3] };
     }), triggers: row[3].map(t => {
       require((tuple(t, 5) || tuple(t, 6)) && (t[1] === 0 || t[1] === 1) && Array.isArray(t[3]) && Array.isArray(t[4]), 'Invalid trigger tuple.');
       const base = { id: t[0], repeat: !!t[1], cells: t[3].map(cell) };

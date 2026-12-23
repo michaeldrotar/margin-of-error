@@ -49,6 +49,19 @@ test('crossing any page edge ends the attempt on that tick', () => {
   assert.equal(touching.status, 'playing');
 });
 
+test('a trigger can pull a door onto the page during play', () => {
+  const level = emptyLevel(12, 8), [terrain, events] = level.layers;
+  for (let x = 0; x < level.width; x++) paintObject(level, terrain.id, TYPES.BLOCK, x, 6);
+  paintObject(level, terrain.id, TYPES.SPAWN, 2, 5);
+  const door = paintObject(level, terrain.id, TYPES.EXIT, 14, 5);
+  paintTrigger(level, events.id, 4, 5).targets = [{ id: door.id, x: 8, y: 5 }];
+  const state = startGame(level);
+  assert.equal(state.objects.get(door.id).x, 14);
+  for (let frame = 0; frame < 240 && state.status === 'playing'; frame++) stepGame(state, { right: true });
+  assert.equal(state.objects.get(door.id).x, 8);
+  assert.equal(state.status, 'won');
+});
+
 test('the door requires 90 percent of the ink blob inside its cell', () => {
   const level = emptyLevel(12, 8), [{ id }] = level.layers;
   paintObject(level, id, TYPES.SPAWN, 2, 5);
