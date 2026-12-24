@@ -56,7 +56,7 @@ async function dragOnto(page, row, target) {
 
 test('example playtest, quick failure, and return to the unchanged editor', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto('/');
+  await page.goto('/editor');
   await expect(page.locator('#title')).toHaveValue('Mind the margin');
   await expect(page.getByRole('textbox', { name: 'Page note' })).toHaveValue("Walk to the door. That's it. Promise.");
   await expect(page.locator('#play-mode')).toBeEnabled();
@@ -72,7 +72,7 @@ test('example playtest, quick failure, and return to the unchanged editor', asyn
 
 test('author grouped terrain and destinations, then round-trip a compressed file', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto('/'); await addPage(page);
+  await page.goto('/editor'); await addPage(page);
   await page.locator('#title').fill('Browser-created page'); await page.locator('#title').press('Tab');
   const note = page.getByRole('textbox', { name: 'Page note' });
   await expect(note).toHaveValue('');
@@ -122,7 +122,7 @@ test('author grouped terrain and destinations, then round-trip a compressed file
 });
 
 test('layer thumbnails, light table and solo show the layers in different ways', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   const hazard = layer(page, 'Hidden spikes');
   await expect(hazard).toContainText('1 spike');
   await expect(hazard.locator('.layer-thumbnail')).toBeVisible();
@@ -142,7 +142,7 @@ test('selecting a covered spike reveals its shape in Stack view', async ({ page 
   paintObject(level, below.id, TYPES.SPIKE_UP, 10, 8);
   paintObject(level, above.id, TYPES.BLOCK, 10, 8);
   paintObject(level, above.id, TYPES.BLOCK, 11, 8);
-  await page.goto('/');
+  await page.goto('/editor');
   await page.locator('#file').setInputFiles({ name: 'stacked.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   const spike = page.getByRole('button', { name: 'Select Spike 1, 1 cell' });
   await expect(spike).toBeVisible();
@@ -158,7 +158,7 @@ test('selecting a covered spike reveals its shape in Stack view', async ({ page 
 
 test('ungroup and regroup a floor, preview its trigger, and copy a mixed group across layers', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   const size = page.locator('#editor-code-size');
   await expect(size).toContainText('Fits chat');
@@ -220,7 +220,7 @@ test('ungroup and regroup a floor, preview its trigger, and copy a mixed group a
 });
 
 test('select all targets the active layer, shift-click adds a range, and cmd/ctrl-click toggles items', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await palette(page, 'Block').click();
   for (let x = 4; x < 9; x++) await draw(page, x, 10);
@@ -267,7 +267,7 @@ test('items move between layers from the menu, shortcuts or by dragging, and kee
     ['Bring to front', 'Front'], ['ControlOrMeta+BracketLeft', 'High'], ['Send to back', 'Back'], ['ControlOrMeta+BracketRight', 'Low'],
     ['ControlOrMeta+Shift+BracketRight', 'Front'], ['Send backward', 'High'], ['ControlOrMeta+Shift+BracketLeft', 'Back'], ['Bring forward', 'Low'],
   ];
-  await page.goto('/');
+  await page.goto('/editor');
   await page.locator('#file').setInputFiles({ name: 'layers.moe', mimeType: 'application/octet-stream', buffer });
   let at = 'Back';
   await row('Step', at).click();
@@ -301,7 +301,7 @@ test('a blocked layer move changes nothing, shows an error and highlights the ce
   for (const x of [10, 11]) paintObject(level, front.id, TYPES.BLOCK, x, 14, group);
   paintObject(level, middle.id, TYPES.SPIKE_UP, 11, 14);
   level.names = { [objectKey(group)]: 'Step' };
-  await page.goto('/');
+  await page.goto('/editor');
   await page.locator('#file').setInputFiles({ name: 'blocked.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   const step = page.locator('.layer-sheet').filter({ has: layer(page, 'Front') }).getByRole('button', { name: 'Select Step, 2 cells' });
   const redness = async (x, y) => {
@@ -321,7 +321,7 @@ test('a blocked layer move changes nothing, shows an error and highlights the ce
 });
 
 test('layers list their newest items first', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await palette(page, 'Block').click(); await draw(page, 4, 13, 5, 13);
   await palette(page, 'Trigger').click(); await draw(page, 7, 12);
@@ -330,7 +330,7 @@ test('layers list their newest items first', async ({ page }) => {
 });
 
 test('triggers list their newest connections first', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await palette(page, 'Block').click();
   for (const x of [4, 8, 12]) await draw(page, x, 14);
@@ -349,7 +349,7 @@ test('triggers list their newest connections first', async ({ page }) => {
 });
 
 test('erase removes the cells under the cursor and Delete removes the selected group', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await palette(page, 'Block').click();
   await draw(page, 4, 10, 7, 10);
@@ -376,7 +376,7 @@ test('erase follows the visible stack and leaves items beneath the stroke', asyn
   paintTrigger(level, events.id, 6, 10);
   paintObject(level, marks.id, TYPES.SPAWN, 5, 10);
   paintObject(level, marks.id, TYPES.EXIT, 8, 10);
-  await page.goto('/');
+  await page.goto('/editor');
   await page.locator('#file').setInputFiles({ name: 'erase.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   await expect(page.locator('#title')).toHaveValue(level.name);
 
@@ -399,7 +399,7 @@ test('erase follows the visible stack and leaves items beneath the stroke', asyn
 });
 
 test('a brush stroke joins matching groups, replaces different tiles, and can be undone in one step, and triggers ungroup by cell', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await palette(page, 'Block').click();
   await draw(page, 5, 10, 6, 10);
@@ -450,7 +450,7 @@ test('a brush stroke joins matching groups, replaces different tiles, and can be
 });
 
 test('trigger connections move groups off the page and save individual connection settings', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await palette(page, 'Block').click(); await draw(page, 4, 14, 5, 14);
   await palette(page, 'Door').click(); await draw(page, 10, 13);
@@ -494,7 +494,7 @@ test('trigger connections move groups off the page and save individual connectio
 });
 
 test('the cue sheet sets speeds by preset, number or bar without disturbing the page', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   const [fall, pop] = [cue(page, 'Trigger 1'), cue(page, 'Trigger Group 1')];
   const speed = fall.getByRole('spinbutton', { name: 'Speed (cells/s)' });
   const drawing = async () => JSON.stringify(await pixels(page, [[10.5, 14.5], [10.5, 16.5], [10.5, 18.5], [10.5, 19.5]]));
@@ -520,7 +520,7 @@ test('the cue sheet sets speeds by preset, number or bar without disturbing the 
 });
 
 test('previewing a trigger plays its movement until a click returns to editing', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   const fall = cue(page, 'Trigger 1'), preview = fall.getByRole('button', { name: 'Preview Trigger 1' });
   const connection = fall.getByRole('button', { name: 'Edit connection to Block Group 2' });
   await fall.getByRole('spinbutton', { name: 'Speed (cells/s)' }).fill('1');
@@ -542,7 +542,7 @@ test('previewing a trigger plays its movement until a click returns to editing',
 });
 
 test('switch triggers on the canvas and pull newly painted tiles in from the margin', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await palette(page, 'Trigger').click();
   await draw(page, 4, 12);
@@ -583,7 +583,7 @@ test('the Trigger tool distinguishes destination edits from normal moves and cle
   paintObject(draft, terrain.id, TYPES.BLOCK, 11, 8, group);
   paintTrigger(draft, events.id, 4, 12);
   await page.addInitScript(level => localStorage.setItem('margin-of-error:page:v1', level), stringifyLevel(draft));
-  await page.goto('/');
+  await page.goto('/editor');
   const selectTool = page.getByRole('button', { name: 'Select (V)' });
   const triggerTool = page.getByRole('button', { name: 'Trigger tool (T)' });
   const triggerRow = page.getByRole('button', { name: 'Select Trigger 1, 1 cell' });
@@ -638,7 +638,7 @@ test('the Trigger tool distinguishes destination edits from normal moves and cle
 });
 
 test('box-selecting a single trigger marks it on the cue sheet', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await palette(page, 'Trigger').click(); await draw(page, 5, 8, 9, 8);
   await page.keyboard.press('v');
@@ -652,7 +652,7 @@ test('box-selecting a single trigger marks it on the cue sheet', async ({ page }
 });
 
 test('dragging an unselected item moves it, and stacked items can be picked on the canvas and in trigger Layers', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await palette(page, 'Block').click(); await draw(page, 4, 10);
   await page.getByRole('button', { name: 'Add layer' }).click();
@@ -695,7 +695,7 @@ test('dragging an unselected item moves it, and stacked items can be picked on t
 });
 
 test('spike brushes and springs rotate before and after drawing', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   const spike = palette(page, 'Spike');
   await spike.click();
@@ -740,7 +740,7 @@ test('page tabs preserve each level, its layers and its undo history', async ({ 
   const first = emptyLevel(32, 18, 'First route');
   paintObject(first, first.layers[0].id, TYPES.BLOCK, 8, 10);
   await page.addInitScript(draft => localStorage.setItem('margin-of-error:page:v1', draft), stringifyLevel(first));
-  await page.goto('/');
+  await page.goto('/editor');
   const title = page.getByRole('textbox', { name: 'Page title' });
   const pages = page.getByRole('tab', { name: 'Pages', exact: true }), layers = page.getByRole('tab', { name: 'Layers', exact: true });
   const pageList = page.getByRole('tabpanel', { name: 'Pages' });
@@ -775,7 +775,7 @@ test('page tabs preserve each level, its layers and its undo history', async ({ 
 });
 
 test('right-clicking a page renames or deletes it, and deletions survive a reload', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   const title = page.getByRole('textbox', { name: 'Page title' }), pageList = page.locator('#page-list');
   const pagesTab = page.getByRole('tab', { name: 'Pages', exact: true }), dialog = page.getByRole('dialog');
   const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name });
@@ -807,7 +807,7 @@ test('right-clicking a page renames or deletes it, and deletions survive a reloa
 });
 
 test('the example link opens the bundled page beside the others without piling up copies', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   const title = page.getByRole('textbox', { name: 'Page title' }), pages = page.locator('#page-list').getByRole('button');
   await title.fill('My route'); await title.press('Tab');
   for (let visit = 0; visit < 2; visit++) {
@@ -825,7 +825,7 @@ test('the example link opens the bundled page beside the others without piling u
 });
 
 test('right-clicking a layer renames and moves it', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name });
   await layer(page, 'Layer 1').click({ button: 'right' });
@@ -842,7 +842,7 @@ test('right-clicking a layer renames and moves it', async ({ page }) => {
 });
 
 test('right-clicking an item in Layers or on the paper renames or deletes it', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name, exact: true });
   await draw(page, 4, 13); await draw(page, 8, 13);
@@ -861,7 +861,7 @@ test('dragging a layer folds the item lists so it can drop between busy layers',
   const stacked = emptyLevel(32, 18, 'Stacked', ['Bottom', 'Busy', 'Top']);
   for (let x = 0; x < 12; x++) paintObject(stacked, stacked.layers[1].id, TYPES.BLOCK, x * 2, 10);
   await page.addInitScript(draft => localStorage.setItem('margin-of-error:page:v1', draft), stringifyLevel(stacked));
-  await page.goto('/');
+  await page.goto('/editor');
   const names = page.locator('.layer-select .name'), firstBlock = page.getByRole('button', { name: 'Select Block 1, 1 cell' });
   await expect(names).toHaveText(['Top', 'Busy', 'Bottom']);
   const top = await layer(page, 'Top').boundingBox();
@@ -879,7 +879,7 @@ test('dragging a layer folds the item lists so it can drop between busy layers',
 test('adding a layer reveals it and dragging to the bottom scrolls past the last layer', async ({ page }) => {
   const stacked = emptyLevel(32, 18, 'Stacked', Array.from({ length: 14 }, (_, i) => `Sheet ${i + 1}`));
   await page.addInitScript(draft => localStorage.setItem('margin-of-error:page:v1', draft), stringifyLevel(stacked));
-  await page.goto('/');
+  await page.goto('/editor');
   const list = page.locator('#layer-list');
   await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
   await expect(layer(page, 'Sheet 14')).not.toBeInViewport();
@@ -899,7 +899,7 @@ test('adding a layer reveals it and dragging to the bottom scrolls past the last
 
 test('opening a map adds a page and keeps the current page', async ({ page }) => {
   const open = async level => page.locator('#file').setInputFiles({ name: 'map.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
-  await page.goto('/');
+  await page.goto('/editor');
   const title = page.getByRole('textbox', { name: 'Page title' });
   const pagesTab = page.getByRole('tab', { name: 'Pages', exact: true }), pageList = page.locator('#page-list');
   await title.fill('My draft'); await title.press('Tab');
@@ -933,7 +933,7 @@ test('a failed sheet tears away cleanly and its ink and traps return in the comp
   const trap = paintTrigger(puzzle, triggersLayer.id, 3, 13);
   trap.speed = 20;
   trap.targets = [{ id: floor.id, x: 12, y: 16 }, { id: spikes.id, x: 10, y: 13 }];
-  await page.goto('/');
+  await page.goto('/editor');
   await page.locator('#file').setInputFiles({ name: 'fresh-sheet.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(puzzle)) });
   await expect(page.locator('#title')).toHaveValue('Fresh sheet');
   await page.evaluate(() => document.fonts.ready);
@@ -1012,7 +1012,7 @@ test('the standalone game opens the bundled page and replays inside the game scr
   const now = new Date('2026-01-01T12:00:00Z');
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now.getTime() + 1000);
-  await page.goto('/');
+  await page.goto('/editor');
   await addPage(page);
   await page.getByRole('link', { name: 'Play game' }).click();
   await expect(page).toHaveURL('/play');
