@@ -39,10 +39,11 @@ const pageFilesPlugin = {
   },
   generateBundle(_, bundle) {
     const files = {};
-    for (const name of ['index', 'home', 'maps']) { files[name] = bundle[`${name}.html`].source; delete bundle[`${name}.html`]; }
+    for (const name of ['index', 'home']) { files[name] = bundle[`${name}.html`].source; delete bundle[`${name}.html`]; }
     const emit = (name, source) => this.emitFile({ type: 'asset', fileName: `${name}.html`, source });
     for (const [path, page] of Object.entries(PAGES)) {
-      emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
+      // The gallery's file already has the right name.
+      if (page !== 'maps') emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
     }
     // A map that was shared as a link is only for the people who have it.
     emit('map', files.index.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'));
