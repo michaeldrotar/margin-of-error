@@ -1,0 +1,122 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { convexTest } from 'convex-test';
+import { api, internal } from '../convex/_generated/api.js';
+import schema from '../convex/schema.js';
+import { packLevel, unpackLevel } from '../src/format.js';
+import { sampleLevel } from '../src/level.js';
+
+const modules = {
+  '../convex/_generated/api.js': () => import('../convex/_generated/api.js'),
+  '../convex/maps.js': () => import('../convex/maps.js'),
+};
+const PAGE = 'abcdefgh12', OTHER = 'zyxwvuts98';
+
+const pageData = name => packLevel({ ...sampleLevel(), name }).buffer;
+const nameOf = data => unpackLevel(new Uint8Array(data)).name;
+const firstPage = { paginationOpts: { numItems: 24, cursor: null } };
+
+function setUp() {
+  const guest = convexTest(schema, modules);
+  return { guest, ada: guest.withIdentity({ subject: 'ada' }), ben: guest.withIdentity({ subject: 'ben' }) };
+}
+const refuses = (promise, message) => assert.rejects(promise, error => message.test(String(error.data ?? error.message)));
+
+const loadPage = async (as, page = PAGE) => { const { revision, beaten, data } = await as.query(api.maps.draft, { page }); return [nameOf(data), revision, beaten]; };
+
+test('a page stays private to its owner until it is published', async () => {
+  const { guest, ada, ben } = setUp();
+  await refuses(guest.mutation(api.maps.save, { page: PAGE, data: pageData('Secret'), base: 0, beaten: false }), /Sign in/);
+  assert.deepEqual(await ada.mutation(api.maps.save, { page: PAGE, data: pageData('Secret'), base: 0, beaten: false }), { revision: 1 });
+  assert.deepEqual((await ada.query(api.maps.mine)).maps, [{ page: PAGE, revision: 1, beaten: false, live: false, changed: false }]);
+  assert.deepEqual(await loadPage(ada), ['Secret', 1, false]);
+
+  assert.deepEqual((await ben.query(api.maps.mine)).maps, []);
+  assert.equal(await ben.query(api.maps.draft, { page: PAGE }), null);
+  assert.equal(await guest.query(api.maps.shared, { page: PAGE }), null);
+  await refuses(ben.mutation(api.maps.save, { page: PAGE, data: pageData('Mine now'), base: 1, beaten: false }), /isn’t in your account/);
+  await refuses(ben.mutation(api.maps.publish, { page: PAGE, revision: 1, maker: 'Ben' }), /isn’t in your account/);
+  await ben.mutation(api.maps.remove, { page: PAGE });
+  assert.equal((await ada.query(api.maps.mine)).maps.length, 1);
+});
+
+test('saving an outdated copy reports a conflict and keeps the newer page', async () => {
+  const { ada } = setUp();
+  const save = (name, base) => ada.mutation(api.maps.save, { page: PAGE, data: pageData(name), base, beaten: false });
+  await save('One', 0);
+  assert.equal((await save('Two', 1)).revision, 2);
+  assert.deepEqual(await save('Late', 1), { revision: 2, conflict: true });
+  assert.deepEqual(await save('Two', 1), { revision: 2 }, 'a repeated save changes nothing');
+  assert.deepEqual(await loadPage(ada), ['Two', 2, false]);
+});
+
+test('only a beaten page can be published', async () => {
+  const { ada } = setUp();
+  const save = (name, base, beaten) => ada.mutation(api.maps.save, { page: PAGE, data: pageData(name), base, beaten });
+  await save('Beatable', 0, false);
+  await refuses(ada.mutation(api.maps.publish, { page: PAGE, revision: 1, maker: 'Ada' }), /Beat this page/);
+  await save('Beatable', 1, true);
+  assert.deepEqual(await loadPage(ada), ['Beatable', 1, true], 'beating a page does not edit it');
+  await save('Beatable', 1, false);
+  assert.deepEqual(await loadPage(ada), ['Beatable', 1, true], 'a device that has not heard of the win does not undo it');
+});
+
+test('players see the published version until its maker beats and publishes the new one', async () => {
+  const { guest, ada } = setUp();
+  const save = (name, base, beaten = false) => ada.mutation(api.maps.save, { page: PAGE, data: pageData(name), base, beaten });
+  const publish = revision => ada.mutation(api.maps.publish, { page: PAGE, revision, maker: ' Ada ' });
+  const status = async () => { const { maps: [{ beaten, live, changed }] } = await ada.query(api.maps.mine); return { beaten, live, changed }; };
+  const listed = async () => {
+    const { page: maps } = await guest.query(api.maps.gallery, firstPage), map = await guest.query(api.maps.shared, { page: PAGE });
+    assert.deepEqual(maps, map ? [map] : []);
+    return map && [nameOf(map.data), map.title, map.maker];
+  };
+  await save('First', 0, true);
+  assert.equal(await listed(), null);
+  await publish(1);
+  assert.deepEqual(await listed(), ['First', 'First', 'Ada']);
+  await save('Second', 1);
+  assert.deepEqual(await status(), { beaten: false, live: true, changed: true });
+  await refuses(publish(2), /Beat this page/);
+  assert.deepEqual(await listed(), ['First', 'First', 'Ada']);
+
+  await save('Second', 2, true);
+  await save('First', 2, true);
+  assert.deepEqual(await status(), { beaten: true, live: true, changed: false }, 'going back to the published version leaves nothing to publish');
+  await save('Second', 3, true);
+  await refuses(publish(3), /changed on another device/);
+  await publish(4);
+  assert.deepEqual(await listed(), ['Second', 'Second', 'Ada']);
+
+  await ada.mutation(api.maps.unpublish, { page: PAGE });
+  assert.equal(await listed(), null);
+  assert.deepEqual(await status(), { beaten: true, live: false, changed: false });
+  await publish(4);
+  await guest.mutation(internal.maps.takeDown, { page: PAGE });
+  assert.equal(await listed(), null);
+});
+
+test('two players cannot share a name', async () => {
+  const { ada, ben } = setUp();
+  await ada.mutation(api.maps.save, { page: PAGE, data: pageData('A'), base: 0, beaten: true });
+  await ben.mutation(api.maps.save, { page: OTHER, data: pageData('B'), base: 0, beaten: true });
+  await ada.mutation(api.maps.publish, { page: PAGE, revision: 1, maker: 'Inky' });
+  await refuses(ben.mutation(api.maps.publish, { page: OTHER, revision: 1, maker: 'INKY' }), /already uses/);
+  await refuses(ben.mutation(api.maps.publish, { page: OTHER, revision: 1, maker: '  ' }), /Choose a player name/);
+});
+
+test('deleting a page removes its link and everything kept for it', async () => {
+  const { guest, ada } = setUp();
+  await ada.mutation(api.maps.save, { page: PAGE, data: pageData('Gone'), base: 0, beaten: true });
+  await ada.mutation(api.maps.publish, { page: PAGE, revision: 1, maker: 'Ada' });
+  await ada.mutation(api.maps.remove, { page: PAGE });
+  assert.equal(await guest.query(api.maps.shared, { page: PAGE }), null);
+  assert.deepEqual(await guest.run(async ctx => [...await ctx.db.query('maps').collect(), ...await ctx.db.query('bodies').collect()]), []);
+});
+
+test('unreadable or oversized pages are refused', async () => {
+  const { ada } = setUp();
+  const save = data => ada.mutation(api.maps.save, { page: PAGE, data, base: 0, beaten: false });
+  await refuses(save(new TextEncoder().encode('{"v":1}').buffer), /version|Invalid/);
+  await refuses(save(new ArrayBuffer(600 * 1024)), /too large/);
+});
