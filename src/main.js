@@ -14,7 +14,7 @@ import { createCueSheet } from './cues.js';
 import { beforeStep, openStage, waking, watchStep } from './stage.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } from './replay.js';
-import { decodeReplay, decodeReplayCode, encodeReplay, MAX_REPLAY_FILE, REPLAY_EXTENSION, REPLAY_PREFIX, replayCode } from './replay-format.js';
+import { decodeReplay, decodeReplayCode, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayCode, replayLink } from './replay-format.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
@@ -1309,7 +1309,11 @@ openCode.addEventListener('click', () => withMapCode(async () => {
 }));
 
 const replayDialog = $('replay-dialog'), replayInput = $('replay-code'), replayShareStatus = $('replay-share-status');
-const replayExport = $('export-replay'), replayCopy = $('copy-replay-code');
+const replayExport = $('export-replay'), replayCopyCode = $('copy-replay-code'), replayCopyLink = $('copy-replay-link');
+const replayShareButtons = [replayExport, replayCopyCode, replayCopyLink];
+const LONG_LINK = 2000;
+// A link to an offline copy would only work on this device, so it points to the website instead.
+const replayPage = location.protocol.startsWith('http') ? location.href : document.querySelector('link[rel=canonical]').href;
 const replayOpenFile = $('open-replay-file'), replayWatch = $('watch-replay-code'), replayFile = $('replay-file');
 let replayDialogRevision = 0, replayBytes = null;
 
@@ -1321,13 +1325,12 @@ async function showReplayDialog({ share = false, text = '' } = {}) {
   if (share && !source) return;
   replayBytes = null;
   $('replay-dialog-title').textContent = share ? 'Share replay' : 'Open replay';
-  $('replay-dialog-help').textContent = share ? 'Send the replay file or paste the code into a message.' : 'Paste a replay code or open a .moe-replay file.';
+  $('replay-dialog-help').textContent = share ? 'Send a link, a code or the replay file.' : 'Paste a replay link or code, or open a .moe-replay file.';
   replayInput.value = text;
   replayInput.readOnly = share;
-  replayInput.placeholder = share ? '' : 'MOE-REPLAY:…';
-  replayCopy.hidden = replayExport.hidden = !share;
+  replayInput.placeholder = share ? '' : 'https://… or MOE-REPLAY:…';
+  for (const button of replayShareButtons) { button.hidden = !share; button.disabled = true; }
   replayOpenFile.hidden = replayWatch.hidden = share;
-  replayCopy.disabled = replayExport.disabled = true;
   replayOpenFile.disabled = replayWatch.disabled = false;
   $('replay-code-size').hidden = true;
   replayShareStatus.textContent = share ? 'Preparing replay…' : '';
@@ -1338,11 +1341,12 @@ async function showReplayDialog({ share = false, text = '' } = {}) {
     const bytes = await encodeReplay(source.level, source.runs);
     if (!currentReplayDialog(revision)) return;
     replayBytes = bytes;
-    replayInput.value = replayCode(bytes);
+    replayInput.value = replayLink(bytes, replayPage);
     const size = $('replay-code-size');
-    size.textContent = `${replayInput.value.length.toLocaleString()} characters · ${bytes.length.toLocaleString()} bytes as a file`;
+    size.textContent = `${replayInput.value.length.toLocaleString()} character link · ${bytes.length.toLocaleString()} bytes as a file` +
+      (replayInput.value.length > LONG_LINK ? '. Some chat apps cut off links this long, so the file is safer to send.' : '');
     size.hidden = false;
-    replayCopy.disabled = replayExport.disabled = false;
+    for (const button of replayShareButtons) button.disabled = false;
     replayShareStatus.textContent = '';
   } catch (error) { if (currentReplayDialog(revision)) replayShareStatus.textContent = error.message; }
 }
@@ -1375,14 +1379,24 @@ replayFile.addEventListener('change', () => {
   });
 });
 replayWatch.addEventListener('click', () => receiveReplay(() => decodeReplayCode(replayInput.value)));
-replayCopy.addEventListener('click', async () => {
+async function copyReplay(kind, text) {
   const revision = replayDialogRevision;
+  replayInput.value = text;
   const copied = await copyField(replayInput);
-  if (currentReplayDialog(revision)) replayShareStatus.textContent = copied ? 'Replay code copied.' : 'Replay code selected. Copy it to share.';
-});
+  if (currentReplayDialog(revision)) replayShareStatus.textContent = copied ? `Replay ${kind} copied.` : `Replay ${kind} selected. Copy it to share.`;
+}
+replayCopyCode.addEventListener('click', () => copyReplay('code', replayCode(replayBytes)));
+replayCopyLink.addEventListener('click', () => copyReplay('link', replayLink(replayBytes, replayPage)));
 replayExport.addEventListener('click', () => {
   if (replayBytes && recap) downloadFile(replayBytes, recap.level.name, REPLAY_EXTENSION);
 });
+
+function openLinkedReplay() {
+  if (!isReplayText(location.hash)) return;
+  showReplayDialog({ text: location.href });
+  receiveReplay(() => decodeReplayCode(location.hash));
+}
+window.addEventListener('hashchange', openLinkedReplay);
 
 const SELECTION_PREFIX = 'MOE-SELECTION:';
 let copiedItems = '';
@@ -1425,7 +1439,7 @@ window.addEventListener('copy', event => {
 window.addEventListener('paste', event => {
   if (codeDialog.open || replayDialog.open || typing(event.target)) return;
   const text = event.clipboardData?.getData('text/plain') ?? '';
-  if (text.trimStart().startsWith(REPLAY_PREFIX) && !fileBusy && !gesture) {
+  if (isReplayText(text) && !fileBusy && !gesture) {
     event.preventDefault(); showReplayDialog({ text }); return;
   }
   if (mode !== 'edit') return;
@@ -1570,6 +1584,7 @@ function closeSharedReplay() {
   ({ mode, recap } = replayReturn);
   discarded.hidden = replayReturn.discardedHidden;
   replayReturn = null; keys.clear();
+  if (isReplayText(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   refresh(); placeEndingButtons(); $('open-replay').focus({ preventScroll: true });
 }
 function drawRecap() {
@@ -1795,4 +1810,5 @@ if (standalone) {
   // A reload then returns to this page as it was left.
   history.replaceState(null, '', location.pathname);
 } else { updateCodeSize(); refresh(); }
+openLinkedReplay();
 document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);

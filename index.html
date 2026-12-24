@@ -106,7 +106,7 @@
   <dialog id="replay-dialog" class="panel map-code-dialog" aria-labelledby="replay-dialog-title" aria-describedby="replay-dialog-help">
     <h2 id="replay-dialog-title">Open replay</h2>
     <p id="replay-dialog-help" class="small"></p>
-    <textarea id="replay-code" aria-label="Replay code" rows="4" autofocus spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+    <textarea id="replay-code" aria-label="Replay code or link" rows="4" autofocus spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
     <p id="replay-code-size" class="small" hidden></p>
     <p id="replay-share-status" class="small" role="status"></p>
     <form method="dialog">
@@ -114,7 +114,8 @@
       <button type="button" id="open-replay-file">Open file</button>
       <button type="button" id="watch-replay-code" class="mode play-cta">Watch replay</button>
       <button type="button" id="export-replay" hidden>Export replay</button>
-      <button type="button" id="copy-replay-code" class="mode play-cta" hidden>Copy replay code</button>
+      <button type="button" id="copy-replay-code" hidden>Copy replay code</button>
+      <button type="button" id="copy-replay-link" class="mode play-cta" hidden>Copy link</button>
     </form>
     <input id="replay-file" type="file" accept=".moe-replay,application/octet-stream" hidden>
   </dialog>

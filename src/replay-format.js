@@ -6,7 +6,8 @@ import { codeLimit, decodeCode, encodeCode, gunzipFile, gzipFile } from './porta
 
 const POSES_MAGIC = 'MOR1'; // Sampled positions, for runs without recorded key presses.
 const INPUTS_MAGIC = 'MOR2'; // Key presses, rerun by the engine when the replay is opened.
-export const REPLAY_PREFIX = 'MOE-REPLAY:';
+const REPLAY_PREFIX = 'MOE-REPLAY:';
+const REPLAY_HASH = '#replay=';
 export const REPLAY_EXTENSION = '.moe-replay';
 export const MAX_REPLAY_FILE = 2 * 1024 * 1024;
 const MAX_REPLAY_DATA = 12 * 1024 * 1024;
@@ -188,4 +189,18 @@ export async function decodeReplay(input) {
 }
 
 export const replayCode = bytes => encodeCode(REPLAY_PREFIX, bytes);
-export const decodeReplayCode = async code => decodeReplay(decodeCode(REPLAY_PREFIX, code, codeLimit(REPLAY_PREFIX, MAX_REPLAY_FILE), 'Replay'));
+export const isReplayText = text => text.trimStart().startsWith(REPLAY_PREFIX) || text.includes(REPLAY_HASH);
+
+// The fragment stays in the browser, so a long replay never reaches the server's URL limit.
+export function replayLink(bytes, page) {
+  const url = new URL(page);
+  url.search = '?play=1';
+  url.hash = REPLAY_HASH + encodeCode('', bytes);
+  return url.href;
+}
+
+export async function decodeReplayCode(text) {
+  const start = text.indexOf(REPLAY_HASH);
+  const code = start < 0 ? text : REPLAY_PREFIX + text.slice(start + REPLAY_HASH.length);
+  return decodeReplay(decodeCode(REPLAY_PREFIX, code, codeLimit(REPLAY_PREFIX, MAX_REPLAY_FILE), 'Replay'));
+}

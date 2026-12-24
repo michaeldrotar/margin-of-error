@@ -62,7 +62,7 @@ test('share a playable map between two offline copies of the HTML', async ({ bro
   }
 });
 
-test('open the same completed replay from a pasted code and a file offline', async ({ browser, context, page }, testInfo) => {
+test('open the same completed replay from a link, a pasted code and a file offline', async ({ browser, context, page }, testInfo) => {
   const url = await buildOffline(testInfo);
   const level = emptyLevel(16, 10, 'A shared run'), { id } = level.layers[0];
   for (let x = 0; x < level.width; x++) paintObject(level, id, TYPES.BLOCK, x, 8);
@@ -102,8 +102,13 @@ test('open the same completed replay from a pasted code and a file offline', asy
   const share = page.getByRole('dialog', { name: 'Share replay' });
   await share.getByRole('button', { name: 'Copy replay code' }).click();
   await expect(share.getByRole('status')).toHaveText('Replay code selected. Copy it to share.');
-  const code = await share.getByRole('textbox', { name: 'Replay code' }).evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd));
+  const selected = () => share.getByRole('textbox', { name: 'Replay code' }).evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd));
+  const code = await selected();
   expect(code).toMatch(/^MOE-REPLAY:[A-Za-z0-9_-]+$/);
+  await share.getByRole('button', { name: 'Copy link' }).click();
+  await expect(share.getByRole('status')).toHaveText('Replay link selected. Copy it to share.');
+  const link = await selected();
+  expect(link).toMatch(/^https:\/\/playmarginoferror\.com\/\?play=1#replay=[A-Za-z0-9_-]+$/);
   const downloaded = page.waitForEvent('download');
   await share.getByRole('button', { name: 'Export replay' }).click();
   const file = await downloaded;
@@ -113,16 +118,17 @@ test('open the same completed replay from a pasted code and a file offline', asy
   const recipientContext = await browser.newContext({ offline: true });
   try {
     const recipient = await recipientContext.newPage();
-    await recipient.goto(url);
-    await recipient.getByRole('button', { name: 'Open replay' }).click();
+    await recipient.goto(url + new URL(link).hash);
+    const playfield = recipient.getByLabel('Level playfield');
+    await expect(playfield).toHaveAccessibleDescription(level.name);
+    await recipient.getByRole('button', { name: 'Close replay' }).click();
+    await expect(recipient).toHaveURL(url);
     const open = recipient.getByRole('dialog', { name: 'Open replay' });
-    const input = open.getByRole('textbox', { name: 'Replay code' });
-    await input.fill('MOE-REPLAY:broken!');
-    await open.getByRole('button', { name: 'Watch replay' }).click();
+    await recipient.goto(`${url}#replay=broken!`);
     await expect(open.getByRole('status')).toHaveText('Replay code is invalid.');
+    const input = open.getByRole('textbox', { name: 'Replay code' });
     await input.fill(` ${code.slice(0, 100)}\n${code.slice(100)} `);
     await open.getByRole('button', { name: 'Watch replay' }).click();
-    const playfield = recipient.getByLabel('Level playfield');
     await expect(playfield).toHaveAccessibleDescription(level.name);
     await expect(recipient.locator('#replay-status')).toHaveText('2 runs layered together · 1 ink splat revealed.');
     await recipient.getByRole('button', { name: 'Close replay' }).click();

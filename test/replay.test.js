@@ -4,7 +4,7 @@ import { gunzipSync, gzipSync } from 'node:zlib';
 import { DEATH_CAUSE, PLAYER, STEP, startGame, stepGame } from '../src/engine.js';
 import { TYPES, paintObject, sampleLevel, triggers } from '../src/level.js';
 import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayDuration, replayFrame, rerunAttempt } from '../src/replay.js';
-import { decodeReplay, decodeReplayCode, encodeReplay, replayCode } from '../src/replay-format.js';
+import { decodeReplay, decodeReplayCode, encodeReplay, replayCode, replayLink } from '../src/replay-format.js';
 import { decodeCode } from '../src/portable.js';
 
 const RECORDED = 'MOE-REPLAY:TU9SMh-LCAAAAAAAABM9kUloFEEUhq3qTnVNUEREvTYl6MFnnFddNfbMRUTBBQTB7dAMGMmQtEkmYWYQiSiC24AoCu4R9SJqFNGDQjQRETG4JWr0IIhGRRA9aFxAowepmo6Hbur7X9Vb_kcO9wy8ZMPuFrFJ5BBEyf6LIidWxMUmv9JS8NsbS81xUYCoiJxY19jW6lc6bKCpo6PU4K9uaazMLvtxpcFfWepoj8uFBgGi3eYpi1wUSMAwD6JN5KIoALE0bmoqFP1yZ9xaKAuIIgwCQFCZbB4iDEKQaQgyGObzEJkPQSwpNXa2xJWCua0hDUqFoAHTJmo5TI-zNKxRjnNgWalxVva-Ds0xY49ZUNrQfEPZdEKhJUwoa5JIWSOdthQkhIa0Skha0gkFJksmDToAaarPt0JW_heygc2l_guIVtGZRElMkCBWl-Lm5kLJWJa3rpn2pYZIyYwR7GQawrw1LTDjYAiRCnQ-MVkiYJCEzUQoIVJK1sIa5pqECFKP70HVrpsHCsSyYqs_yy9sjiu1pSnIgDKbtY81KKVr3eZBdIqc3Or3rifV1NeTjrvdO8v5wnMvCammXk_zxtjvOjxFcG2vd_gZJdXUo_1k-kc26uBzgoMEwzmV0xQ3YBe2YLGbrp-846FDqqkbe-jEV-yph8tPUxwhuJt8IJ3F0UWkmjq_3XHfsfuc6zd9psiR3477g31gfB99fI2yMfbH4-9dfpHuLJFq6uZlx73LvnM-49sn4p7y_nh81YXZdMQddUbeU7fH-8z4F3L0DKm_y7o9XI4bhig-cIadwVemj13HKbtlij1mfF7fGlJNfT9o9J5B4l5iu1J85tt6d4x1e_wLOTZA2SF2lfOhOv6TDO0wze2-7dRfYm853-tgFy7udxr6_xr9Rzj9Ud01hgcodvVTvEx76cZBgtcJbpvTR7079ARdcPGn8WvClCfsoYeLX1C8QqbeI_iLeLco3qaTntB_mhujqdEDAAA';
@@ -154,6 +154,9 @@ test('shared replays preserve moving traps, coins, stains and handwritten reacti
   const bytes = await encodeReplay(level, originalRuns), code = replayCode(bytes);
   const shared = await decodeReplayCode(` ${code.slice(0, 40)}\n${code.slice(40)} `);
   assert.deepEqual(shared, { level, runs: originalRuns });
+  const link = replayLink(bytes, 'https://example.com/game/?example=1#replay=old');
+  assert.match(link, /^https:\/\/example\.com\/game\/\?play=1#replay=[\w-]+$/);
+  assert.deepEqual(await decodeReplayCode(link), shared);
   const posesOnly = originalRuns.map(({ inputs, ...run }) => run);
   assert.deepEqual(await decodeReplay(await encodeReplay(level, posesOnly)), { level, runs: posesOnly });
   const unshaped = posesOnly.map(run => ({ ...run, stain: run.stain && { ...run.stain, seed: undefined } }));
