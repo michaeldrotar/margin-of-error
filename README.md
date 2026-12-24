@@ -50,7 +50,11 @@ The ink blob shuffles along the ground and squashes and stretches as it jumps an
 
 ### Share a replay
 
-Finish a level and choose **Share replay**. Copy its code or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. A recipient can choose **Open replay** in the editor or standalone game, then paste the code and select **Watch replay** or choose **Open file**. **Close replay** returns to their own page or game. Both formats work in the offline HTML.
+Finish a level and choose **Share replay**. Choose **Copy link** for a link that opens the replay on the website, copy its code, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. A recipient can open the link, or choose **Open replay** in the editor or standalone game, then paste the link or code and select **Watch replay** or choose **Open file**. **Close replay** returns to their own page or game. Links, codes and files all open in the offline HTML.
+
+The link holds the whole replay after the `#`, so nothing is uploaded. Many long attempts or a large level make a longer link. The dialog warns when some chat apps may cut it off.
+
+A replay stores the level and the keys pressed in each attempt, and the game plays them again when it opens. Raise `PHYSICS` in [src/engine.js](src/engine.js) with any change that makes the same key presses play out differently. A replay from another physics version shows an error.
 
 ### Movement reference
 
