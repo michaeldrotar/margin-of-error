@@ -80,6 +80,22 @@ test.describe('a phone held sideways', () => {
     await page.getByLabel('Level playfield').tap();
     await expect(jump).toBeVisible();
   });
+
+  test('holding a control never opens the browser menu', async ({ page }) => {
+    await page.goto('/play');
+    await page.evaluate(() => {
+      window.longPresses = [];
+      window.addEventListener('contextmenu', event => window.longPresses.push(event.defaultPrevented ? 'blocked' : 'menu'));
+    });
+    const cdp = await page.context().newCDPSession(page);
+    for (const name of ['Move right', 'Retry']) {
+      const box = await page.getByRole('button', { name }).boundingBox();
+      await cdp.send('Input.synthesizeTapGesture', {
+        x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), duration: 1000, gestureSourceType: 'touch',
+      });
+    }
+    expect(await page.evaluate(() => window.longPresses)).toEqual(['blocked', 'blocked']);
+  });
 });
 
 for (const name of ['iPhone 13 landscape', 'iPhone 13']) {

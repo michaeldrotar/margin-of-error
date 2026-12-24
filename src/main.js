@@ -1901,6 +1901,8 @@ const touchInput = on => document.body.classList.toggle('touch-input', on);
 touchInput(matchMedia('(pointer:coarse)').matches);
 window.addEventListener('pointerdown', event => { if (event.pointerType === 'touch') touchInput(true); }, true);
 window.addEventListener('keydown', event => { if (bindings[event.code] && !typing(event.target)) touchInput(false); });
+// A thumb held on the play screen is playing, so the browser's long-press menu stays shut.
+document.querySelector('.page-area').addEventListener('contextmenu', event => { if (document.body.matches('.playing.touch-input')) event.preventDefault(); });
 for (const button of document.querySelectorAll('[data-input]')) {
   const input = button.dataset.input;
   button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); keys.add(input); });
