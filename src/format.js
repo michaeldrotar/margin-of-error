@@ -1,4 +1,4 @@
-import { VERSION, RULES, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, TYPES, TYPE_NAMES, triggers, inside, validDestination, validPlacement, cellKey, isMovable, isUnique, objectKey, triggerItemKey } from './level.js';
+import { VERSION, RULES, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NAME, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, TYPES, TYPE_NAMES, triggers, inside, validDestination, validPlacement, cellKey, isMovable, isUnique, objectKey, triggerItemKey } from './level.js';
 import { packWire, unpackWire, tileIndex, tilePosition, tileIndexLimit } from './packed.js';
 import { codeLimit, decodeCode, encodeCode, gunzipFile, gzipFile } from './portable.js';
 
@@ -24,7 +24,7 @@ function requireVersions(version, rules) {
 export function validateLevel(level) {
   require(record(level), 'The level is not a record.');
   requireVersions(level.version, level.rules);
-  require(string(level.name, 100), 'Give the page a name (1–100 characters).');
+  require(string(level.name, MAX_PAGE_NAME), `Give the page a name (1–${MAX_PAGE_NAME} characters).`);
   if (Object.hasOwn(level, 'note')) require(string(level.note, MAX_PAGE_NOTE), `Use up to ${MAX_PAGE_NOTE} characters for the page note.`);
   require(Number.isInteger(level.width) && Number.isInteger(level.height) && level.width >= 8 && level.height >= 6 && level.width <= MAX_DIMENSION && level.height <= MAX_DIMENSION, 'Invalid page dimensions.');
   require(Array.isArray(level.layers) && level.layers.length > 0 && level.layers.length <= MAX_LAYERS, 'Invalid number of layers.');

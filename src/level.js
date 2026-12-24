@@ -2,6 +2,7 @@ export const VERSION = 1;
 export const RULES = 1;
 export const MAX_DIMENSION = 64;
 export const MAX_LAYERS = 32;
+export const MAX_PAGE_NAME = 100;
 export const MAX_PAGE_NOTE = 120;
 export const MAX_ITEM_NAME = 60;
 export const TYPES = Object.freeze({

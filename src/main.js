@@ -10,6 +10,7 @@ import {
 } from './level.js';
 import { validateLevel, stringifyLevel, gameplayText, parseLevel, toWire, fromWire, encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, MAX_COMPRESSED, MAX_CODE_LENGTH } from './format.js';
 import { layerItems, namedItems, newestFirst, box, itemsInBox, groupingAction, regroup, mergePaintedGroups, copyItems, pasteItems } from './selection.js';
+import { copyLevel } from './copy.js';
 import { startGame, stepGame, STEP } from './engine.js';
 import { createCueSheet } from './cues.js';
 import { beforeStep, openStage, waking, watchStep } from './stage.js';
@@ -245,6 +246,18 @@ function addPage() {
   appendPage(blankPage(), 'Blank page. Draw a floor, place the ink blob and a door.');
 }
 
+// A new page of the player's own, made from a level that is theirs or someone else's. `pages` is where it goes.
+function copyPage(source, pages, beaten) {
+  return pageDraft(copyLevel(source, pages.map(page => levelOf(page).name)), account && unsaved(), beaten);
+}
+
+function duplicatePage() {
+  if (mode !== 'edit' || fileBusy || gesture) return;
+  const { name } = level, index = pageIndex + 1;
+  pages.splice(index, 0, copyPage(level, pages, isBeaten(activePage())));
+  showPage(index, `Duplicated ${name}.`);
+}
+
 // Opens the built-in page next to the others, or the untouched copy that is already there.
 function openExample() {
   const example = sampleLevel(), text = stringifyLevel(example), index = pages.findIndex(page => stringifyLevel(page.level) === text);
@@ -273,6 +286,7 @@ function refreshPages() {
         if (index !== pageIndex) return;
         showContextMenu(event, [
           { label: 'Rename page', action: () => renameInline(button, level.name, 'Page name', renamePage, false, $('title').maxLength) },
+          { label: 'Duplicate page', action: duplicatePage },
           { label: 'Delete page…', action: confirmDeletePage, danger: true },
         ]);
       });
