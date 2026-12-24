@@ -20,5 +20,6 @@ export function pageAddress(href) {
   return url;
 }
 
-const isReplay = ({ pathname }) => pathname === '/replays';
+// `/replays#<data>` carries a whole replay, and `/replays/<id>` names one that is kept online.
+const isReplay = ({ pathname }) => /^\/replays(\/[^/]+)?$/.test(pathname);
 export const pageAt = url => PAGES[url.pathname] ?? (mapAt(url) ? 'map' : isReplay(url) ? 'replay' : PAGES['/']);

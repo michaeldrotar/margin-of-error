@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { PAGES, mapAt, pageAddress, pageAt } from './src/routes.js';
+import { PAGES, pageAddress, pageAt } from './src/routes.js';
 
 // Search engines and link previews need absolute URLs. Vercel supplies the production domain at build time.
 const siteUrl = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || 'playmarginoferror.com'}`;
@@ -33,9 +33,10 @@ const pageFilesPlugin = {
       next();
     });
   },
-  // Every published map opens the same file. vercel.json does this on the site.
+  // Every published map opens the same file, and so does every replay. vercel.json does this on the site.
   configurePreviewServer({ middlewares }) {
-    middlewares.use((request, _, next) => { if (mapAt(new URL(request.url, siteUrl))) request.url = '/map.html'; next(); });
+    const files = { map: '/map.html', replay: '/replays.html' };
+    middlewares.use((request, _, next) => { request.url = files[pageAt(new URL(request.url, siteUrl))] ?? request.url; next(); });
   },
   generateBundle(_, bundle) {
     const files = {};
