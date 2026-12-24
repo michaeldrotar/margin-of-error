@@ -13,7 +13,7 @@ const COIN_INK = '#8b631f';
 const SHEET_TINTS = ['#ad5363', '#3c718a', '#98652d', '#716293', '#42796a', '#9e5840'];
 export const sheetTint = index => SHEET_TINTS[index % SHEET_TINTS.length];
 const FONT = '"Caveat", "Bradley Hand", "Segoe Print", "Marker Felt", "Comic Sans MS", cursive';
-const handFont = size => `700 ${size}px ${FONT}`;
+export const handFont = size => `700 ${size}px ${FONT}`;
 let paperCache;
 const random = seed => () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
@@ -528,19 +528,22 @@ const ENDING_WORDS = {
   'watch-replay': layoutHandwriting('Replay'),
   'skip-replay': layoutHandwriting('Skip'),
   'retry-level': layoutHandwriting('Try again'),
+  'open-map': layoutHandwriting('To the map'),
 };
 
-export function endingLayout(level, displayWidth) {
+// `toMap` leaves room for a way back to the starter map.
+export function endingLayout(level, displayWidth, { toMap = false } = {}) {
   const width = level.width * CELL, height = level.height * CELL;
   const unit = Math.min(width / 820, height / 154);
   const touchHeight = Math.min(height * .42, 44 * width / Math.max(1, displayWidth));
   const primary = { x: width - 221 * unit, y: 14 * unit, w: 194 * unit, h: Math.max(56 * unit, touchHeight) };
   const secondary = { ...primary, y: primary.y + primary.h + 3 * unit, h: Math.max(47 * unit, touchHeight) };
+  const third = { ...secondary, y: secondary.y + secondary.h + 3 * unit };
   const stamp = { x: width * .46 - 121 * unit, y: 17 * unit, w: 242 * unit, h: 74 * unit };
   return {
     width, height, unit, stamp,
     staple: { x: 17 * unit, y: 17 * unit, w: 66 * unit, h: 32 * unit },
-    actions: { 'watch-replay': primary, 'skip-replay': primary, 'retry-level': secondary },
+    actions: { 'watch-replay': primary, 'skip-replay': primary, 'retry-level': secondary, ...(toMap && { 'open-map': third }) },
   };
 }
 
@@ -668,7 +671,7 @@ function drawEndingAction(ctx, id, box, unit, progress, circle) {
 
 export function drawPage(ctx, level, options = {}) {
   const { mode = 'edit', game, hidden = new Set(), selected = new Set(), activeLayer, layerView, trigger, triggerTool, showPath,
-    drag, draggingTargets, hover, connectionOutline, brushPreview, marquee, inTheWay = [], suggested = [], deathStain, stage, leaving = -1, recap, ending, animationTime = 0,
+    drag, draggingTargets, hover, connectionOutline, brushPreview, marquee, inTheWay = [], suggested = [], deathStain, stage, leaving = -1, recap, ending, behindBlob, animationTime = 0,
     view = { x: 0, y: 0, width: level.width, height: level.height } } = options;
   const playing = mode === 'play', light = !playing && layerView === 'light';
   const frame = Math.floor(animationTime * doodle.fps) % 4;
@@ -732,11 +735,12 @@ export function drawPage(ctx, level, options = {}) {
       ctx.restore(); sprites.flush();
       for (const ghost of recap.ghosts) if (ghost.won) drawBlob(ctx, ghost, { frame });
       const { layout } = ending;
-      const occupied = [layout.stamp, layout.staple, layout.actions['watch-replay'], layout.actions['retry-level']];
+      const occupied = [layout.stamp, layout.staple, ...Object.values(layout.actions)];
       for (const reaction of recap.reactions) drawReaction(ctx, reaction, w, h, occupied);
     } else {
       for (const pop of stage?.pops ?? []) sketch(ctx, REST, { frame }, p => p.with(pop.x, pop.y, 0, 1, 1, () => tileArt(p, TYPES.COIN, { seed: pop.id % 4, pop: popAge(stage, pop) })));
       for (const puff of stage?.puffs ?? []) sketch(ctx, REST, { frame }, p => p.with(puff.x, puff.y, 0, 1, 1, () => doodle.puff(p, puffAge(stage, puff), { seed: puff.at * 50, power: puff.power })));
+      if (behindBlob) { ctx.save(); behindBlob(); ctx.restore(); }
       if (deathStain) drawSplat(ctx, deathStain, { frame });
       else if (game.status !== 'dead') drawPlayer(ctx, game, { frame, stage, ride, leaving, clock: animationTime });
     }

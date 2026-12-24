@@ -11,16 +11,17 @@ npm run dev -- --port 4173
 
 | Address | Opens |
 | --- | --- |
-| [`/`](http://127.0.0.1:4173/) | The homepage, which shows the game off and links to the other two. |
-| [`/play`](http://127.0.0.1:4173/play) | The game, with the bundled page that uses every kind of tile and hides a few traps. |
+| [`/`](http://127.0.0.1:4173/) | The homepage, which shows the game off and links to the map and the editor. |
+| [`/play`](http://127.0.0.1:4173/play) | The level map, where you travel from one starter level to the next. |
+| [`/play/baby-steps`](http://127.0.0.1:4173/play/baby-steps) | One starter level. Each has its own address. |
 | [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. |
 | [`/maps`](http://127.0.0.1:4173/maps) | The gallery of published maps. `/maps/<id>` plays one. |
 | `/players/<name>` | A player’s name and published maps. Capital letters don’t matter in the address. |
 | `/editor/<id>` | A published map in the editor. It’s read-only, unless it’s your own. |
 | [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
-| [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with the bundled page alongside your own pages. |
+| [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with **Mind the margin**, a page that uses every kind of tile, alongside your own pages. |
 
-[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [maps.html](maps.html) is the gallery, [player.html](player.html) is a player’s page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
+[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [player.html](player.html) is a player’s page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
 
 The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, and copy the link into [src/demo.js](src/demo.js). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
 
@@ -53,6 +54,18 @@ Clerk's session token needs the claim `"aud": "convex"`. In Clerk's development 
 
 The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<id>"}'`.
 
+## Play the starter levels
+
+Travel the map with the left and right arrow keys or **A** and **D** and press **Enter** or **Space** to go through a door. **Home** and **End** go to the first and last open doors. With a controller, use the d-pad or stick and **A**, and the shoulder buttons for the first and last doors. On a touch screen, tap a door to run there and go in, and drag to look around. With reduced motion turned on, the blob moves between doors without the run.
+
+Finishing a level opens the way to the next one. Red ticks mark finished levels, and a red circle marks where to carry on. After the ending, choose **To the map** or press **Enter**. **Esc** or **Start** on a controller leaves a level for the map at any time, and **Y** retries it. The browser remembers which levels are finished.
+
+### Add or change a starter level
+
+- Each file in [src/levels](src/levels) is an ordinary map that **Open file** in the editor opens as it is. The file name is the level's ID, which its address and saved progress use. [src/starters.js](src/starters.js) lists the files.
+- Each file in [src/zones](src/zones) is one zone of the map. `page` is the scenery, which is also an ordinary map, and `levels` gives the IDs in order from left to right with the cell each door stands in. The blob crosses the page by the game's own rules, with the spikes, springs and gaps that are on it. `jumps` lists where the blob jumps on the way right and on the way left, in cells from the left edge. `npm test` checks that it can get between all the doors. `ZONES` in [src/routes.js](src/routes.js) lists the zones in order.
+- [test/starter-runs.json](test/starter-runs.json) holds a winning run of key presses for every level, and `npm test` plays each one through the engine. To record one, finish the level, choose **Share replay** and copy the link. `decodeReplayCode` in [src/replay-format.js](src/replay-format.js) turns it into `runs`, and the last run's `inputs` are the key presses.
+
 ## Share a map
 
 In the editor, open **Copy / paste map** and choose **Copy this map**. Send the copied text to someone. In their editor, they open **Copy / paste map**, paste it, select **Open map**, and choose **Play test**. **Open map** and **Open file** add the map as a new page and keep the current page as it was. Pasting a map code directly into the editor also opens the dialog.
@@ -84,7 +97,7 @@ Set a **Page title** and an optional **Page note** to write a hint or taunt acro
 
 The **View** controls change how layers are drawn. **Stack** shows the usual order, **Light table** overlays tinted transparent sheets, and **Solo** isolates the selected layer. Each layer lists its contents and shows a thumbnail. Viewing modes do not change the level or its export.
 
-Use A/D or left/right to move, Space/W/up to jump, and R to retry. Escape returns to editing from a playtest. Touch and gamepad movement and jumping are also supported. Phones and tablets show a round moving pad at the bottom left and a round **Jump** button at the bottom right, and so does any other touch screen once you touch it. Put a thumb down anywhere on the left half of the level and the pad centers under it, then slide left or right to move. Both controls are see-through, so the level shows wherever they cover it, and they darken while in use. Pressing a movement key or a controller button hides them. On a phone, tablet or narrow window the play screen fits the display upright or sideways.
+Use A/D or left/right to move, Space/W/up to jump, and R to retry. Escape returns to editing from a playtest, or to the map from a starter level. Touch and gamepad movement and jumping are also supported. Phones and tablets show a round moving pad at the bottom left and a round **Jump** button at the bottom right, and so does any other touch screen once you touch it. Put a thumb down anywhere on the left half of the level and the pad centers under it, then slide left or right to move. Both controls are see-through, so the level shows wherever they cover it, and they darken while in use. Pressing a movement key or a controller button hides them. On a phone, tablet or narrow window the play screen fits the display upright or sideways.
 
 The ink blob shuffles along the ground and squashes and stretches as it jumps and lands, and tiles wake up while a trigger moves them. With reduced motion turned on, everything holds a still pose. A death leaves a brief ink spill, shaped differently each time, on the discarded sheet, then the next attempt starts on clean paper. Finishing the page stamps it and replays the attempts as translucent ghosts with moving traps and handwritten reactions. All ghosts appear at the start. The winning ghost moves first and finishes last, with the other ghosts starting up to 10 milliseconds apart. The replay skips still moments within each run. Multiple attempts are stapled together. Select **Replay** to watch the ending, **Try again** to restart the level, or **Skip** during the replay to see the finished page. Attempts stay in the current play session.
 

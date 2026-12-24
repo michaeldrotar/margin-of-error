@@ -7,9 +7,12 @@ export const ZONES = [firstPages];
 export const PAGES = {
   '/': 'home',
   '/play': 'play',
+  ...Object.fromEntries(ZONES.flatMap(({ levels }) => levels.map(({ id }) => [`/play/${id}`, 'level']))),
   '/editor': 'editor',
   '/maps': 'maps',
 };
+// The level that an address such as `/play/baby-steps` opens.
+export const starterAt = ({ pathname }) => PAGES[pathname] === 'level' ? pathname.slice('/play/'.length) : undefined;
 // The ID in a published map's address. `/maps/abcdefgh12` plays the map, and `/editor/abcdefgh12` shows it in the editor.
 export const mapAt = ({ pathname }) => pathname.match(/^\/(?:maps|editor)\/([^/]+)$/)?.[1];
 export const inEditor = ({ pathname }) => /^\/editor(\/|$)/.test(pathname);

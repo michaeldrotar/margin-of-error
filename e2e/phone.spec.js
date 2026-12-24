@@ -49,7 +49,7 @@ test.describe('a phone held sideways', () => {
     const now = new Date('2026-01-01T12:00:00Z');
     await page.clock.install({ time: now });
     await page.clock.pauseAt(now.getTime() + 1000);
-    await page.goto('/play');
+    await page.goto('/play/mind-the-margin');
     const playfield = page.getByLabel('Level playfield');
     const pad = steering(page), jump = page.getByRole('button', { name: 'Jump' });
     await expectFitsScreen(page, playfield, [pad, jump]);
@@ -79,7 +79,7 @@ test.describe('a phone held sideways', () => {
   });
 
   test('the touch controls hide for a keyboard and come back on touch', async ({ page }) => {
-    await page.goto('/play');
+    await page.goto('/play/mind-the-margin');
     const jump = page.getByRole('button', { name: 'Jump' });
     await expect(jump).toBeVisible();
     await page.keyboard.press('ArrowRight');
@@ -89,7 +89,7 @@ test.describe('a phone held sideways', () => {
   });
 
   test('the pad centers under the thumb and steers by the slide while Jump is held', async ({ page }) => {
-    await page.goto('/play');
+    await page.goto('/play/mind-the-margin');
     const pad = steering(page), jump = page.getByRole('button', { name: 'Jump' });
     const fills = () => page.locator('#touch').evaluate(touch => [...touch.querySelectorAll('i,button')].map(part => getComputedStyle(part).backgroundColor));
     const lit = async () => { const now = await fills(); return ['left', 'right', 'jump'].filter((_, part) => now[part] !== resting[part]); };
@@ -111,7 +111,7 @@ test.describe('a phone held sideways', () => {
   });
 
   test('holding a control never opens the browser menu', async ({ page }) => {
-    await page.goto('/play');
+    await page.goto('/play/mind-the-margin');
     await page.evaluate(() => {
       window.longPresses = [];
       window.addEventListener('contextmenu', event => window.longPresses.push(event.defaultPrevented ? 'blocked' : 'menu'));
