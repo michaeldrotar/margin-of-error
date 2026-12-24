@@ -1,10 +1,13 @@
 import { DEATH_CAUSE, PLAYER, STEP, overlaps } from './engine.js';
 import { layoutHandwriting } from './handwriting.js';
+import { jelly, sway } from './jelly.js';
 import { triggers } from './level.js';
+import { waking } from './stage.js';
 
 const EVERY = 4; // 30 Hz poses from the 120 Hz simulation.
 export const PLAYER_FIELDS = 6;
 export const OBJECT_FIELDS = 3;
+export const MAX_SPLAT = 0xffff;
 const TRAP_REACH = 1.25;
 const HARD_LANDING_SPEED = 20;
 const NOTE_OVERLAP = .2;
@@ -68,13 +71,14 @@ export function recordAttempt(attempt, { player, status, events = [] }) {
   }
 }
 
-export function finishAttempt(attempt, { player, level, deathCause }, outcome, index) {
+// `splat` picks the shape of the spill a death leaves.
+export function finishAttempt(attempt, { player, level, deathCause }, outcome, index, splat = index + 20) {
   if (attempt.ticks % EVERY) attempt.frames.push(...pose(attempt.ticks, player));
   const duration = attempt.ticks * STEP;
   const center = playerCenter(player);
   const x = clamp(center.x, .22, level.width - .22);
   const y = clamp(center.y, .22, level.height - .22);
-  const stain = outcome === 'dead' ? { x, y, seed: index + 20 } : null;
+  const stain = outcome === 'dead' ? { x, y, seed: splat } : null;
   const tracks = attempt.tracks.filter(track => track.frames.length).map(({ object, frames }) => ({
     id: object.id,
     frames: Float32Array.from(frames),
@@ -98,6 +102,31 @@ function sample(frames, fields, tick) {
 
 function interpolate(frames, { a, b, mix }, offset) {
   return frames[a + offset] + (frames[b + offset] - frames[a + offset]) * mix;
+}
+
+// How far the blob has run and how it wobbles at each recorded pose, worked out once per attempt.
+const BODY_FIELDS = 4, bodies = new WeakMap();
+function bodyFrames({ frames }) {
+  if (bodies.has(frames)) return bodies.get(frames);
+  const body = { ...jelly(), sit: 1 }, out = new Float32Array(frames.length / PLAYER_FIELDS * BODY_FIELDS);
+  let run = 0;
+  for (let i = 0; i * PLAYER_FIELDS < frames.length; i++) {
+    const [tick, x, , , vy, vx] = frames.subarray(i * PLAYER_FIELDS), grounded = vy === 0;
+    if (i) {
+      if (grounded) run += Math.abs(x - frames[(i - 1) * PLAYER_FIELDS + 1]);
+      for (let step = frames[(i - 1) * PLAYER_FIELDS]; step < tick; step++) sway(body, vx, vy, STEP, { grounded });
+    }
+    out.set([run, body.x, body.y, body.sit], i * BODY_FIELDS);
+  }
+  bodies.set(frames, out);
+  return out;
+}
+
+// A trap opens its eyes while it moves and shuts them after it stops.
+function trapWake(frames, { a, b, mix }, tick) {
+  const moving = mix > 0 && (frames[a + 1] !== frames[b + 1] || frames[a + 2] !== frames[b + 2]);
+  const since = (tick - frames[a]) * STEP;
+  return moving ? waking(a ? 1 : since) : a ? waking(1, since) : 0;
 }
 
 function scheduleAttempts(runs) {
@@ -179,12 +208,16 @@ export function replayFrame(runs, elapsed, { timings = scheduleAttempts(runs), n
     else if (!ended || run.outcome === 'won') {
       const frame = sample(run.frames, PLAYER_FIELDS, tick);
       const lerp = offset => interpolate(run.frames, frame, offset);
-      ghosts.push({ x: lerp(1), y: lerp(2), facing: run.frames[frame.a + 3], vy: lerp(4), vx: lerp(5), ...PLAYER, index, won: run.outcome === 'won' });
+      const [distance, swayX, swayY, sit] = [0, 1, 2, 3].map(field => interpolate(bodyFrames(run), {
+        a: frame.a / PLAYER_FIELDS * BODY_FIELDS, b: frame.b / PLAYER_FIELDS * BODY_FIELDS, mix: frame.mix,
+      }, field));
+      ghosts.push({ x: lerp(1), y: lerp(2), facing: run.frames[frame.a + 3], vy: lerp(4), vx: lerp(5), ...PLAYER, index, won: run.outcome === 'won',
+        grounded: run.frames[frame.a + 4] === 0, run: distance, sway: { x: swayX, y: swayY, sit }, t: time });
     }
     for (const { id, frames } of run.tracks) {
       const frame = sample(frames, OBJECT_FIELDS, tick);
       if (!terrain.has(id)) terrain.set(id, new Map());
-      terrain.get(id).set(index, { x: interpolate(frames, frame, 1), y: interpolate(frames, frame, 2) });
+      terrain.get(id).set(index, { x: interpolate(frames, frame, 1), y: interpolate(frames, frame, 2), wake: trapWake(frames, frame, tick) });
     }
   }
   const reactions = notes.filter(note => elapsed >= note.start).map(note => ({
