@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f0db">
+  <title>Player — Margin of Error</title>
+  <meta name="description" content="Levels that one player drew for Margin of Error, a hand-drawn trick platformer on notebook paper.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+  <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/caveat/files/caveat-latin-700-normal.woff2" crossorigin>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Margin of Error">
+  <meta property="og:title" content="A player’s maps — Margin of Error">
+  <meta property="og:description" content="Play the levels they drew.">
+  <meta property="og:image" content="%SITE_URL%/og-image.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Tinted ink ghosts, splats and handwritten notes such as Ouch! from four attempts at a level on notebook paper, under the name Margin of Error.">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <main class="maps">
+    <div id="account" class="account"></div>
+    <nav><a href="/">Margin of Error<span>.</span></a><a class="make" href="/maps">All maps</a></nav>
+    <h1 id="player"></h1>
+    <p id="missing" class="missing" role="alert" hidden>Nobody here goes by that name. They may have changed it, or the link may be cut short. <a href="/maps">See everyone’s maps</a></p>
+    <ul id="maps"></ul>
+    <p id="status" role="status">Loading…</p>
+    <button id="more" class="make" type="button" hidden>Show more</button>
+  </main>
+  <script type="module" src="/src/maps.js"></script>
+</body></html>

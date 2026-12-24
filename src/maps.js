@@ -1,12 +1,14 @@
+// The gallery at `/maps`, and one player's maps at `/players/<name>`.
 import '@fontsource/caveat/latin-700.css';
 import './home.css';
-import { cloudReady, loadGallery, mapLink } from './cloud.js';
+import { cloudReady, loadGallery, mapLink, playerLink } from './cloud.js';
 import { drawPage } from './draw.js';
 import { startGame } from './engine.js';
+import { playerAt } from './routes.js';
 import { showAccount } from './session.js';
 
 const $ = id => document.getElementById(id);
-const more = $('more'), status = $('status');
+const more = $('more'), status = $('status'), player = playerAt(location);
 const font = document.fonts.load('700 40px Caveat').catch(() => {});
 let next = null;
 
@@ -19,25 +21,36 @@ function mapCard({ page, title, maker, level }) {
   picture.setAttribute('aria-hidden', 'true');
   drawPage(picture.getContext('2d'), level, { mode: 'play', game: startGame(level) });
   name.textContent = title;
-  credit.textContent = `by ${maker}`;
-  sheet.append(picture); link.append(sheet, name, credit); item.append(link);
+  sheet.append(picture); link.append(sheet, name); item.append(link);
+  if (player) return item;
+  const profile = document.createElement('a');
+  profile.href = playerLink(maker); profile.textContent = maker;
+  credit.append('by ', profile); item.append(credit);
   return item;
 }
 
 async function showMaps() {
   more.disabled = true;
   try {
-    const [gallery] = await Promise.all([loadGallery(next), font]);
+    const [gallery] = await Promise.all([loadGallery(next, player), font]);
+    if (!gallery) { $('missing').hidden = false; showName('Who’s that?'); status.textContent = ''; return; }
+    if (player) showName(gallery.name);
     next = gallery.next;
     $('maps').append(...gallery.maps.map(mapCard));
-    status.textContent = $('maps').childElementCount ? '' : 'Nobody has published a map yet. Yours could be the first.';
+    status.textContent = $('maps').childElementCount ? '' : player ? 'No published maps right now.' : 'Nobody has published a map yet. Yours could be the first.';
   } catch { status.textContent = 'The maps didn’t load. Check your connection and reload the page.'; }
   more.disabled = false;
   more.hidden = next === null;
 }
 
+function showName(name) {
+  $('player').textContent = name;
+  document.title = `${name} — Margin of Error`;
+}
+
 showAccount($('account'));
-$('missing').hidden = !new URLSearchParams(location.search).has('missing');
+if (player) showName(player);
+else $('missing').hidden = !new URLSearchParams(location.search).has('missing');
 more.addEventListener('click', showMaps);
 if (cloudReady) showMaps();
 else status.textContent = 'The gallery isn’t open yet.';

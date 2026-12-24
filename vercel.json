@@ -4,6 +4,7 @@
   "trailingSlash": false,
   "rewrites": [
     { "source": "/maps/:id", "destination": "/map" },
+    { "source": "/players/:name", "destination": "/player" },
     { "source": "/replays/:id", "destination": "/replays" }
   ]
 }

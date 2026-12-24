@@ -7,6 +7,12 @@ export const PAGES = {
 };
 // The ID in a published map's address, such as `/maps/abcdefgh12`.
 export const mapAt = ({ pathname }) => pathname.match(/^\/maps\/([^/]+)$/)?.[1];
+// The name in a player's address, such as `/players/Ada%20L`.
+export function playerAt({ pathname }) {
+  const name = pathname.match(/^\/players\/([^/]+)$/)?.[1];
+  try { return name && decodeURIComponent(name); }
+  catch { return name; /* A broken link still opens the page, which says that nobody has that name. */ }
+}
 
 // Links such as `/?play=1` and `/?example=1` name their page in the query, and `#replay=…` holds a replay. This gives the page's own address.
 export function pageAddress(href) {
@@ -22,4 +28,4 @@ export function pageAddress(href) {
 
 // `/replays#<data>` carries a whole replay, and `/replays/<id>` names one that is kept online.
 const isReplay = ({ pathname }) => /^\/replays(\/[^/]+)?$/.test(pathname);
-export const pageAt = url => PAGES[url.pathname] ?? (mapAt(url) ? 'map' : isReplay(url) ? 'replay' : PAGES['/']);
+export const pageAt = url => PAGES[url.pathname] ?? (mapAt(url) ? 'map' : playerAt(url) ? 'player' : isReplay(url) ? 'replay' : PAGES['/']);
