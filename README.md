@@ -15,11 +15,12 @@ npm run dev -- --port 4173
 | [`/play`](http://127.0.0.1:4173/play) | The game, with the bundled page that uses every kind of tile and hides a few traps. |
 | [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. |
 | [`/maps`](http://127.0.0.1:4173/maps) | The gallery of published maps. `/maps/<id>` plays one. |
+| [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays#<data>` plays the replay that the link carries. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with the bundled page alongside your own pages. |
 
-[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [maps.html](maps.html) is the gallery, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `/?play=1#replay=…` links open the matching address.
+[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [maps.html](maps.html) is the gallery, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
 
-The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, and copy the replay code into [src/demo.js](src/demo.js). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
+The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, and copy the link into [src/demo.js](src/demo.js). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
 
 ## Accounts and publishing
 
@@ -81,7 +82,7 @@ The ink blob shuffles along the ground and squashes and stretches as it jumps an
 
 ### Share a replay
 
-Finish a level and choose **Share replay**. Choose **Copy link** for a link that opens the replay on the website, copy its code, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. A recipient can open the link, or choose **Open replay** in the editor or standalone game, then paste the link or code and select **Watch replay** or choose **Open file**. **Close replay** returns to their own page or game.
+Finish a level and choose **Share replay**. Choose **Copy link** for a link that plays the replay as soon as it opens, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. **Play this map** lets the recipient try the level themselves. They can also choose **Open replay** in the editor or the game, then paste a link or a `MOE-REPLAY:` code and select **Watch replay**, or choose **Open file**. **Close replay** returns to their own page or game.
 
 The link holds the whole replay after the `#`, so nothing is uploaded. Many long attempts or a large level make a longer link. The dialog warns when some chat apps may cut it off.
 
