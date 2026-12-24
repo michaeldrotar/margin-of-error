@@ -20,9 +20,15 @@
 <body>
   <main class="maps">
     <div id="account" class="account"></div>
-    <nav><a href="/">Margin of Error<span>.</span></a><a class="make" href="/maps">All maps</a></nav>
-    <h1>Lists</h1>
-    <p>Maps that go together, picked by other players.</p>
+    <nav><a href="/">Margin of Error<span>.</span></a><a id="other" class="make" href="/maps">All maps</a></nav>
+    <h1 id="heading">Lists</h1>
+    <p id="about">Maps that go together, picked by other players.</p>
+    <div class="actions"><a id="yours" class="make" href="/lists?mine=1" hidden>Your lists</a><button id="start" class="make" type="button" hidden>New list</button></div>
+    <form id="new-list" class="details" hidden>
+      <label>Name<input id="list-name" maxlength="60" autocomplete="off" required></label>
+      <button id="create" class="make">Make list</button>
+      <p id="new-status" role="status"></p>
+    </form>
     <ul id="lists"></ul>
     <p id="status" role="status">Loading…</p>
     <button id="more" class="make" type="button" hidden>Show more</button>
