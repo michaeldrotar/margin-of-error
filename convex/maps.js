@@ -32,6 +32,9 @@ export async function requirePlayer(ctx) {
   return player._id ? player : ctx.db.get('players', await ctx.db.insert('players', player));
 }
 
+const tidyName = name => name.trim().replace(/\s+/g, ' ');
+const findPlayer = (ctx, name) => ctx.db.query('players').withIndex('by_key', q => q.eq('key', tidyName(name).toLowerCase())).first();
+
 export const findMap = (ctx, page) => ctx.db.query('maps').withIndex('by_page', q => q.eq('page', page)).unique();
 
 async function ownMap(ctx, page) {
@@ -105,13 +108,17 @@ export const remove = mutation({
   },
 });
 
+// Web servers and browsers read these as something other than a name in `/players/<name>`.
+const NOT_AN_ADDRESS = /^(\.|\.\.|index|.*\.html)$/i;
+
 async function nameMaker(ctx, player, value) {
-  const name = value.trim().replace(/\s+/g, ' '), key = name.toLowerCase();
+  const name = tidyName(value);
   if (!name || name.length > MAX_NAME) fail(`Choose a player name of 1–${MAX_NAME} characters.`);
   if (name === player.name) return;
-  const holder = await ctx.db.query('players').withIndex('by_key', q => q.eq('key', key)).first();
+  if (NOT_AN_ADDRESS.test(name)) fail('That name can’t have its own page. Choose another player name.');
+  const holder = await findPlayer(ctx, name);
   if (holder && holder._id !== player._id) fail('Someone already uses that player name.');
-  await ctx.db.patch('players', player._id, { name, key });
+  await ctx.db.patch('players', player._id, { name, key: name.toLowerCase() });
 }
 
 // Puts the saved draft in the gallery, in place of any earlier version.
@@ -159,11 +166,31 @@ export const shared = query({
   },
 });
 
+// Lists published maps, newest first.
+async function listMaps(ctx, maps, paginationOpts) {
+  const numItems = Math.min(paginationOpts.numItems, 24);
+  const result = await maps.order('desc').paginate({ ...paginationOpts, numItems });
+  return { ...result, page: await Promise.all(result.page.map(map => publicMap(ctx, map))) };
+}
+
 export const gallery = query({
   args: { paginationOpts: paginationOptsValidator },
-  handler: async (ctx, { paginationOpts }) => {
-    const numItems = Math.min(paginationOpts.numItems, 24);
-    const result = await ctx.db.query('maps').withIndex('by_publishedAt', q => q.gt('publishedAt', 0)).order('desc').paginate({ ...paginationOpts, numItems });
-    return { ...result, page: await Promise.all(result.page.map(map => publicMap(ctx, map))) };
+  handler: (ctx, { paginationOpts }) => listMaps(ctx, ctx.db.query('maps').withIndex('by_publishedAt', q => q.gt('publishedAt', 0)), paginationOpts),
+});
+
+// What anyone can see of a player: their name and published maps.
+export const player = query({
+  args: { name: v.string(), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, { name, paginationOpts }) => {
+    const found = await findPlayer(ctx, name);
+    if (!found) return null;
+    const maps = ctx.db.query('maps').withIndex('by_owner_and_publishedAt', q => q.eq('owner', found._id).gt('publishedAt', 0));
+    return { name: found.name, ...await listMaps(ctx, maps, paginationOpts) };
   },
+});
+
+// The signed-in player's own name, or null until they choose one.
+export const myName = query({
+  args: {},
+  handler: async ctx => (await currentPlayer(ctx))?.name ?? null,
 });

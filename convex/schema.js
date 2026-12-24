@@ -10,7 +10,8 @@ export default defineSchema({
   maps: defineTable({
     owner: v.id('players'), page: v.string(), draft: v.id('bodies'), print: v.string(), revision: v.number(), beaten: v.boolean(),
     live: v.optional(v.object({ title: v.string(), body: v.id('bodies'), print: v.string() })), publishedAt: v.optional(v.number()),
-  }).index('by_page', ['page']).index('by_owner', ['owner']).index('by_publishedAt', ['publishedAt']),
+  }).index('by_page', ['page']).index('by_owner', ['owner']).index('by_publishedAt', ['publishedAt'])
+    .index('by_owner_and_publishedAt', ['owner', 'publishedAt']),
   // Runs that the server has confirmed by replaying them. `replay` is the ID in the replay's address, and `print` is the fingerprint of its data.
   // `map` is the published map it was played on, with the fingerprint of what affects play in that version. Renaming a map doesn't change it.
   replays: defineTable({
