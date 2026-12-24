@@ -7,7 +7,7 @@ const MAX_DATA = 512 * 1024;
 const MAX_MAPS = 200;
 const MAX_NAME = 24;
 
-const fail = message => { throw new ConvexError(message); };
+export const fail = message => { throw new ConvexError(message); };
 
 function readLevel(data) {
   if (data.byteLength > MAX_DATA) fail('This page is too large to save online.');
@@ -15,7 +15,7 @@ function readLevel(data) {
   catch (error) { fail(error.message); }
 }
 
-async function fingerprint(data) {
+export async function fingerprint(data) {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data));
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
 }
@@ -27,12 +27,12 @@ async function currentPlayer(ctx) {
   return player ?? { token: identity.tokenIdentifier };
 }
 
-async function requirePlayer(ctx) {
+export async function requirePlayer(ctx) {
   const player = await currentPlayer(ctx) ?? fail('Sign in first.');
   return player._id ? player : ctx.db.get('players', await ctx.db.insert('players', player));
 }
 
-const findMap = (ctx, page) => ctx.db.query('maps').withIndex('by_page', q => q.eq('page', page)).unique();
+export const findMap = (ctx, page) => ctx.db.query('maps').withIndex('by_page', q => q.eq('page', page)).unique();
 
 async function ownMap(ctx, page) {
   const player = await currentPlayer(ctx), map = player?._id && await findMap(ctx, page);
@@ -40,7 +40,7 @@ async function ownMap(ctx, page) {
 }
 const requireOwnMap = async (ctx, page) => await ownMap(ctx, page) ?? fail('That page isn’t in your account.');
 
-const bodyOf = async (ctx, id) => (await ctx.db.get('bodies', id)).data;
+export const bodyOf = async (ctx, id) => (await ctx.db.get('bodies', id)).data;
 
 // Everything the editor needs to know about the player's pages, without the levels themselves.
 export const mine = query({

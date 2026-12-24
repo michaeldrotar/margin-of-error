@@ -9,6 +9,8 @@
  */
 
 import type * as maps from "../maps.js";
+import type * as replayUploads from "../replayUploads.js";
+import type * as replays from "../replays.js";
 
 import type {
   ApiFromModules,
@@ -18,6 +20,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   maps: typeof maps;
+  replayUploads: typeof replayUploads;
+  replays: typeof replays;
 }>;
 
 /**
