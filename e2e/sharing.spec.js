@@ -23,8 +23,9 @@ const paste = (page, text) => page.evaluate(text => {
 test('a map opens from a saved file and from an old code, next to the player’s own pages', async ({ browser, page }) => {
   await page.goto('/editor');
   await title(page).fill('A friend’s map'); await title(page).press('Tab');
+  await page.getByRole('button', { name: 'Share' }).click();
   const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export .moe' }).click();
+  await page.getByRole('dialog', { name: 'Share “A friend’s map”' }).getByRole('button', { name: 'Save .moe file' }).click();
   const file = await downloaded;
   expect(file.suggestedFilename()).toBe('A-friend-s-map.moe');
 

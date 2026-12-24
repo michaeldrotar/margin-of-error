@@ -156,7 +156,7 @@ function storePages(pages, active) {
 }
 function writeNotebook(key, pages, details) {
   try { localStorage.setItem(key, JSON.stringify({ pages: pages.map(page => toWire(page.level)), beaten: pages.map(isBeaten), ...details })); return true; }
-  catch { message = 'Could not save the notebook on this device. Export your page to keep it.'; return false; }
+  catch { message = 'Could not save the notebook on this device. Choose Share, then Save .moe file to keep your page.'; return false; }
 }
 function levelOf(page) { return page === activePage() ? level : page.level; }
 function textOf(page) { return stringifyLevel(levelOf(page)); }
@@ -905,7 +905,7 @@ function refresh() {
   $('edit-mode').classList.toggle('active', mode !== 'play'); $('edit-mode').setAttribute('aria-pressed', String(mode !== 'play'));
   $('play-mode').classList.toggle('active', mode === 'play'); $('play-mode').setAttribute('aria-pressed', String(mode === 'play'));
   $('edit-mode').hidden = $('play-mode').hidden = !!replayReturn;
-  $('open').disabled = $('export').disabled = fileBusy;
+  $('open').disabled = fileBusy;
   $('share-replay').hidden = !recap; $('close-replay').hidden = !replayReturn || replayPage; $('play-replay-map').hidden = !replayReturn || !standalone;
   $('play-mode').textContent = mode === 'play' ? '▶ Playing' : '▶ Play test';
   const issues = playabilityIssues(level), conflicts = triggerConflicts(level);
@@ -1381,17 +1381,6 @@ fileInput.addEventListener('change', () => {
   if (file) receive('open file', () => openFile(file));
 });
 
-$('export').addEventListener('click', async () => {
-  fileBusy = true; refresh();
-  try {
-    const bytes = await encodeLevel(level);
-    downloadFile(bytes, level.name, '.moe');
-    track('shared', { what: 'map file' });
-    setMessage(`Exported compressed level · ${bytes.length.toLocaleString()} bytes.`);
-  } catch (error) { setMessage(`Could not export level: ${error.message}`); }
-  finally { fileBusy = false; refresh(); }
-});
-
 async function copyField(field) {
   field.focus();
   field.select();
@@ -1563,7 +1552,6 @@ async function openIfOwn() {
 
 let signInProblem;
 async function startAccount() {
-  $('account-actions').hidden = false;
   try {
     const { openAccount } = await import('./account.js');
     cloud = await openAccount();
@@ -1683,16 +1671,16 @@ function playToPublish() {
 }
 
 function refreshSharing() {
-  if (standalone || viewing || !cloudReady) return;
+  if (standalone || viewing) return;
+  $('publish-heading').textContent = `Share “${level.name}”`;
+  if (!cloudReady) return;
   const page = activePage(), beaten = isBeaten(page), sharing = published(page), current = !!sharing && !sharing.changed && page.cloud.text === textOf(page);
-  $('beaten').textContent = beaten ? 'Beaten' : 'Not beaten';
-  $('beaten').title = beaten ? 'You beat this version of the page.' : 'Beat this page in Play test to publish it. Changing the title or note doesn’t undo a win.';
-  $('beaten').classList.toggle('done', beaten);
-  $('publish').textContent = !sharing ? 'Publish' : current ? 'Published' : 'Publish changes';
+  $('beaten').textContent = current ? 'Published' : !beaten ? 'Not beaten' : sharing ? 'Unpublished changes' : 'Beaten';
+  $('beaten').title = current ? 'Everyone can play this version.' : beaten ? 'You beat this version of the page.' : 'Beat this page in Play test to publish it. Changing the title or note doesn’t undo a win.';
+  $('beaten').classList.toggle('done', current || beaten && !sharing);
 
   const steps = publishSteps(), ready = steps.every(({ done }) => done);
-  $('publish-heading').textContent = sharing ? `“${level.name}” is published` : `Publish “${level.name}”`;
-  $('publish-help').textContent = !sharing ? 'Everyone can find it on the Maps page and play it.'
+  $('publish-help').textContent = !sharing ? 'Publish it to get a link. Everyone can then find it on the Maps page and play it.'
     : current ? 'Everyone can find it on the Maps page. Changes you make stay private until you publish them.'
     : 'People are playing the version you published before your changes.';
   $('published-link').hidden = $('unpublish').hidden = !sharing;
@@ -1721,7 +1709,14 @@ async function changeSharing(action, done) {
   catch (error) { failed('publish'); publishStatus.textContent = errorText(error); }
   finally { publishing = false; refresh(); }
 }
-$('publish').addEventListener('click', showPublish);
+$('share').addEventListener('click', showPublish);
+$('save-file').addEventListener('click', async () => {
+  try {
+    downloadFile(await encodeLevel(level), level.name, '.moe');
+    track('shared', { what: 'map file' });
+    publishStatus.textContent = 'File saved.';
+  } catch (error) { publishStatus.textContent = `Could not save the file: ${error.message}`; }
+});
 $('publish-page').addEventListener('click', () => changeSharing(async () => {
   const page = activePage();
   await sync.flush();
@@ -2191,5 +2186,8 @@ openLinkedReplay();
 $('maps-link').hidden = !cloudReady;
 showAccount($('account'));
 if (viewing) openIfOwn().catch(() => { /* The map stays open to look at. */ });
-else if (!standalone && cloudReady) startAccount();
+else if (!standalone) {
+  $('account-actions').hidden = false;
+  if (cloudReady) startAccount();
+}
 document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);

@@ -51,12 +51,12 @@ async function beat(page, button = page.getByRole('button', { name: 'Play test' 
 
 test('a guest follows the steps to publish a page and replaces it with a new version', async ({ browser, page }) => {
   const id = crypto.randomUUID().slice(0, 8), email = `maker-${id}+clerk_test@example.com`, name = `Stroll ${id}`;
-  const publish = page.getByRole('button', { name: /^Publish/ }).first(), beaten = page.locator('#beaten');
+  const share = page.locator('#share'), beaten = page.locator('#beaten');
   await page.goto('/editor');
   await openStroll(page, name);
   await expect(beaten).toHaveText('Not beaten');
   const details = page.locator('#publish-dialog'), done = details.locator('li.done');
-  await publish.click();
+  await share.click();
   await expect(done).toHaveCount(0);
   // Signing in comes back to the same page, now saved in the account.
   await signIn(page, email, details.getByRole('button', { name: 'Sign in' }));
@@ -69,13 +69,14 @@ test('a guest follows the steps to publish a page and replaces it with a new ver
   await details.getByRole('textbox', { name: 'Your player name' }).fill(`Maker ${id}`);
   await details.getByRole('button', { name: 'Publish' }).click();
   await expect(details.getByRole('status')).toHaveText(/^Published/);
+  await expect(details.getByRole('textbox', { name: 'Map link' })).toHaveValue(/\/maps\/\w/);
   await details.getByRole('button', { name: 'Close' }).click();
-  await expect(publish).toHaveText('Published');
+  await expect(beaten).toHaveText('Published');
   // An edit counts as a change before it is saved.
   await rename(page, `Draft ${name}`);
-  await expect(publish).toHaveText('Publish changes');
+  await expect(beaten).toHaveText('Unpublished changes');
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(publish).toHaveText('Published');
+  await expect(beaten).toHaveText('Published');
 
   // A friend without an account finds it in the gallery.
   const friends = await browser.newContext(), friend = await friends.newPage(), playfield = friend.getByLabel('Level playfield');
@@ -101,7 +102,7 @@ test('a guest follows the steps to publish a page and replaces it with a new ver
   await signIn(phone, email);
   await expect(phone).toHaveURL(/\/editor$/, { timeout: 15_000 });
   await expect(title(phone)).toHaveValue(name);
-  await expect(phone.locator('#beaten')).toHaveText('Beaten');
+  await expect(phone.locator('#beaten')).toHaveText('Published');
 
   // A new title arrives once it is saved, and the page stays beaten.
   const save = phone.locator('#save');
@@ -112,27 +113,26 @@ test('a guest follows the steps to publish a page and replaces it with a new ver
   await save.click();
   await expect(save).toHaveText('Saved');
   await expect(title(page)).toHaveValue(`Better ${name}`);
-  await expect(beaten).toHaveText('Beaten');
-  await expect(publish).toHaveText('Publish changes');
+  await expect(beaten).toHaveText('Unpublished changes');
 
   // A change to the map has to be beaten before it replaces the published version. Undoing it goes back to the beaten one.
   await page.getByRole('button', { name: /^Block/ }).first().click();
   await page.getByLabel(/^Level canvas/).click({ position: { x: 300, y: 200 } });
   await expect(beaten).toHaveText('Not beaten');
-  await publish.click();
-  await details.getByRole('button', { name: 'Save' }).click();
+  await share.click();
+  await details.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(done).toHaveText(['Signed in', 'Saved to your account']);
   await expect(details.getByRole('button', { name: 'Publish changes' })).toBeDisabled();
   await details.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Undo' }).click();
-  await expect(beaten).toHaveText('Beaten');
+  await expect(beaten).toHaveText('Unpublished changes');
   await page.getByRole('button', { name: 'Redo' }).click();
   await expect(beaten).toHaveText('Not beaten');
   await friend.reload();
   await expect(playfield).toHaveAccessibleDescription(name);
   await beat(page);
-  await expect(publish).toHaveText('Publish changes');
-  await publish.click();
+  await expect(beaten).toHaveText('Unpublished changes');
+  await share.click();
   await details.getByRole('button', { name: 'Publish changes' }).click();
   await expect(details.getByRole('status')).toHaveText(/^Published/);
   await friend.reload();
@@ -143,7 +143,6 @@ test('a guest follows the steps to publish a page and replaces it with a new ver
   await expect(details.getByRole('status')).toHaveText(/^Unpublished/);
   await details.getByRole('button', { name: 'Close' }).click();
   await expect(beaten).toHaveText('Beaten');
-  await expect(publish).toHaveText('Publish');
   await friend.reload();
   await expect(friend.getByRole('alert')).toHaveText(/That map isn’t here/);
 

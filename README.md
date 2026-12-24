@@ -30,7 +30,7 @@ The pictures on the homepage are the game itself, playing a recorded replay. To 
 
 Everything works without an account, and a guest's pages stay on their device. Every page of the site has a **Sign in** button, for Google or an email code. Signing in from the editor offers to move those pages to the account. Any that you leave are listed under **Only on this device** in **Pages**, where **Add to account** moves one at a time. Every change is kept on the device right away. It goes to the account within a minute, or sooner when you choose **Save**, leave the window or close it, and then shows up on every device that is signed in. If two devices change the same page before either one saves, both versions are kept as separate pages.
 
-Pages are private until you choose **Publish**, which lists the page in the gallery at `/maps` and gives it a short `/maps/<id>` link. **Publish** shows what a page still needs, with a button for the next step: sign in, save it to your account, then beat it in **Play test**. The editor shows whether the page is beaten next to **Publish**. A change that could affect that means beating it again, and undoing back to a version you beat makes it beaten again. Titles, notes, names, layers and groups don't count.
+Pages are private until you publish them, which lists the page in the gallery at `/maps` and gives it a short `/maps/<id>` link. **Share** shows what a page still needs before you can **Publish** it, with a button for the next step: sign in, save it to your account, then beat it in **Play test**. Next to **Share**, the editor shows whether the page is beaten, published, or has changes that aren’t published yet. A change that could affect that means beating it again, and undoing back to a version you beat makes it beaten again. Titles, notes, names, layers and groups don't count.
 
 Changing a published page leaves the published version up until you beat and publish the new one. **Unpublish** takes the page out of the gallery and stops its link.
 
@@ -79,7 +79,7 @@ Finishing a level opens the way to the next one. Red ticks mark finished levels,
 
 ## Share a map
 
-In the editor, choose **Publish** to give a page a short link, or **Export .moe** to save it as a file.
+In the editor, choose **Share**. Once the page is published, **Copy link** copies its short link, and anyone who opens it can play right away. Until then, **Share** shows the steps to [publish it](#accounts-and-publishing). **Save .moe file** saves any page as a file, published or not.
 
 ### Open a map or a replay
 
@@ -95,7 +95,7 @@ Maps and replays that were shared as codes still open. Choose **Have an old code
 4. Use the **Cue sheet** under the page to set offsets and speed or to add and remove targets. It lists every trigger from left to right with the items it moves. **Add connection** opens a list of items to add. Type to filter it by name, then click an item or press **Enter** to add the highlighted one, which is also highlighted in red on the page. The list stays open for adding more until you press **Esc** or click elsewhere. With the Trigger tool, pick an item and use the arrow keys to nudge its destination. Set **Repeatable** to run the trigger on reentry. Click another trigger to switch. Click empty space or press **Esc** to return to **Select (V)**. Use **Play test** to try the page.
    - **Speed** has common presets of **3**, **6**, **12** (the default), **25**, **50** and **100** cells per second. Type any whole number from 1 to 100 for a custom speed, or drag the end of a bar. The bars share one ruler, so their lengths compare how long each move takes.
    - **Preview** plays everything a trigger moves on the page. Click anywhere or press a key to stop it and keep editing.
-5. Return to editing or export the current page as a compressed `.moe` file. The notebook saves its pages locally on the device.
+5. Return to editing or choose **Share** to publish the page or save it as a compressed `.moe` file. The notebook saves its pages locally on the device.
 
 Set a **Page title** and an optional **Page note** to write a hint or taunt across the top of the level.
 

@@ -14,9 +14,12 @@ async function cell(page, x, y) {
   }, { x, y });
 }
 async function saveFile(page) {
+  await page.getByRole('button', { name: 'Share' }).click();
   const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export .moe' }).click();
-  return readFile(await (await downloaded).path());
+  await page.getByRole('button', { name: 'Save .moe file' }).click();
+  const bytes = await readFile(await (await downloaded).path());
+  await page.keyboard.press('Escape');
+  return bytes;
 }
 async function draw(page, x1, y1, x2 = x1, y2 = y1) {
   const a = await cell(page, x1, y1), b = await cell(page, x2, y2);

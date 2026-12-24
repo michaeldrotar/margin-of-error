@@ -28,8 +28,7 @@ body.standalone .page-toolbar{display:none}
 .replay-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px}
 .account-actions{display:flex;align-items:center;gap:8px;margin-left:8px}
 body.playing .account-actions{display:none}
-.account-actions #publish{min-width:134px}
-.beaten{min-width:84px;text-align:right;font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+.beaten{min-width:128px;text-align:right;font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
 .beaten.done{color:#2f6b4c}.beaten.done::before{content:"✓ "}
 .save{min-width:78px;--button-line:var(--line)}
 .save:disabled{opacity:.65}
@@ -39,11 +38,11 @@ body.playing .account-actions{display:none}
 .account-button{width:28px;height:28px}
 body.standalone .brand{margin-right:auto}
 body.playing:not(.standalone) .account,.account:empty{display:none}
-@media(max-width:520px){.brand{order:-2;margin-right:auto}.account{order:-1}}
+@media(max-width:520px){.brand{order:-2;margin-right:auto}.account{order:-1}.account-actions{flex:1 0 100%;justify-content:flex-end}}
 /* Someone else's map in the editor leaves out everything that would change it. */
 .view-banner{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;width:calc(100% - 2*clamp(12px,2.3vw,34px));max-width:1592px;margin:14px auto 0;padding-block:8px;background:var(--wash);border-color:#86a0a7}
 .view-banner p{margin:0;font-size:13px;line-height:1.45;overflow-wrap:anywhere}.view-banner button{flex:none}
-body.playing .view-banner,body.viewing :is(#export,[data-tool=erase],#palette,.tools :is(h3,.divider),.action-bar>div:not(.layer-view),.layer-controls,#active-layer-label){display:none}
+body.playing .view-banner,body.viewing :is([data-tool=erase],#palette,.tools :is(h3,.divider),.action-bar>div:not(.layer-view),.layer-controls,#active-layer-label){display:none}
 body.viewing .tools .hint{margin-top:10px}body.viewing .cue-presets [aria-pressed=true]{opacity:1}
 .publish-steps{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--rule)}
 .publish-steps li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-height:52px;padding:5px 0;border-bottom:1px solid var(--rule);font-size:13px;font-weight:600}
@@ -62,6 +61,7 @@ body.viewing .tools .hint{margin-top:10px}body.viewing .cue-presets [aria-presse
 .link-row{display:flex;gap:6px;margin-top:12px}.link-row button{flex:none}
 .map-code-dialog .link-row{flex-wrap:nowrap;margin-top:12px}
 .map-code-dialog details{margin-top:12px;font-size:12px}.map-code-dialog details :is(form,textarea){margin-top:2px}.map-code-dialog summary{width:fit-content;padding:6px 0;color:var(--blue);font-weight:600;cursor:pointer}
+.share-file{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}.share-file p{margin:0}.share-file button{flex:none}
 .page-list button.published::after{content:"Published";float:right;margin-left:8px;font-size:11px;color:var(--blue)}
 #play-stats{flex-wrap:wrap;justify-content:flex-end}
 #coin-progress{color:#79551b;font-weight:700;font-variant-numeric:tabular-nums}
