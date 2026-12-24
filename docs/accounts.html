@@ -48,5 +48,6 @@
 <h2 id="live">6. Live services</h2><ul>
 <li><a href="https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559">Convex</a> holds the live database. It accepts sign-ins from <code>clerk.playmarginoferror.com</code>.</li>
 <li><a href="https://dashboard.clerk.com/apps/app_3NuR2ptxjwBrH4dUVbICN6luRey">Clerk</a> runs sign-in. Six DNS records on playmarginoferror.com point to it.</li>
-<li><a href="https://vercel.com/michael-drotars-projects/play-margin-of-error">Vercel</a> sets <code>VITE_CONVEX_URL</code> and <code>VITE_CLERK_PUBLISHABLE_KEY</code> for the production site only. Preview sites are for guests only.</li></ul>
+<li><a href="https://vercel.com/michael-drotars-projects/play-margin-of-error">Vercel</a> sets <code>VITE_CONVEX_URL</code> and <code>VITE_CLERK_PUBLISHABLE_KEY</code> for the production site only. Preview sites are for guests only.</li>
+<li><a href="../scripts/backup.js">scripts/backup.js</a> runs every night on a private computer. When a page, replay, player or account has changed, it saves the whole Convex database and Clerk’s list of accounts there. It keeps the newest 90 backups.</li></ul>
 </body></html>
