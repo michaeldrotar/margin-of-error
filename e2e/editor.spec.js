@@ -872,6 +872,24 @@ test('right-clicking a page renames or deletes it, and deletions survive a reloa
   await expect(pageList.getByRole('button')).toHaveText(['Untitled page']);
 });
 
+test('duplicating a page opens a separate copy right after it', async ({ page }) => {
+  await page.goto('/editor');
+  const title = page.getByRole('textbox', { name: 'Page title' }), pageList = page.locator('#page-list');
+  await addPage(page);
+  await page.getByRole('tab', { name: 'Pages', exact: true }).click();
+  await pageList.getByRole('button', { name: 'Mind the margin' }).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Duplicate page' }).click();
+  await expect(title).toHaveValue('Mind the margin copy');
+  await page.getByRole('textbox', { name: 'Page note' }).fill('Only on the copy');
+  await page.getByRole('textbox', { name: 'Page note' }).press('Tab');
+  await page.reload();
+  await expect(title).toHaveValue('Mind the margin copy');
+  await page.getByRole('tab', { name: 'Pages', exact: true }).click();
+  await expect(pageList.getByRole('button')).toHaveText(['Mind the margin', 'Mind the margin copy', 'Untitled page']);
+  await pageList.getByRole('button', { name: 'Mind the margin', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Page note' })).not.toHaveValue('Only on the copy');
+});
+
 test('the example link opens the bundled page beside the others without piling up copies', async ({ page }) => {
   await page.goto('/editor');
   const title = page.getByRole('textbox', { name: 'Page title' }), pages = page.locator('#page-list').getByRole('button');
