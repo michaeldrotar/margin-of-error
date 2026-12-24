@@ -16,7 +16,7 @@ import { beforeStep, openStage, waking, watchStep } from './stage.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { drawEnding, planEnding, progress } from './ending.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
-import { decodeReplay, decodeReplayCode, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayCode, replayLink } from './replay-format.js';
+import { decodeReplay, decodeReplayCode, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayLink } from './replay-format.js';
 import { mapAt, pageAt } from './routes.js';
 import { cloudReady, loadMap, mapLink } from './cloud.js';
 import { lastPlayer, showAccount, signIn } from './session.js';
@@ -33,7 +33,7 @@ const SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
 const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level');
 const endingButtons = [skipEnding, watchEnding, retryLevel];
 const params = new URLSearchParams(location.search);
-const standalone = pageAt(location) !== 'editor';
+const standalone = pageAt(location) !== 'editor', replayPage = pageAt(location) === 'replay';
 if (standalone) document.body.classList.add('playing', 'standalone');
 const sharedMap = mapAt(location) ? await openSharedMap() : null;
 const DRAFT = 'margin-of-error:page:v1';
@@ -855,7 +855,7 @@ function refresh() {
   $('play-mode').classList.toggle('active', mode === 'play'); $('play-mode').setAttribute('aria-pressed', String(mode === 'play'));
   $('edit-mode').hidden = $('play-mode').hidden = !!replayReturn;
   $('open-replay').disabled = fileBusy;
-  $('share-replay').hidden = !recap; $('close-replay').hidden = !replayReturn;
+  $('share-replay').hidden = !recap; $('close-replay').hidden = !replayReturn || replayPage; $('play-replay-map').hidden = !replayReturn || !standalone;
   $('play-mode').textContent = mode === 'play' ? '▶ Playing' : '▶ Play test';
   const issues = playabilityIssues(level), conflicts = triggerConflicts(level);
   $('play-mode').disabled = issues.length > 0;
@@ -1373,8 +1373,8 @@ openCode.addEventListener('click', () => withMapCode(async () => {
 }));
 
 const replayDialog = $('replay-dialog'), replayInput = $('replay-code'), replayShareStatus = $('replay-share-status');
-const replayExport = $('export-replay'), replayCopyCode = $('copy-replay-code'), replayCopyLink = $('copy-replay-link');
-const replayShareButtons = [replayExport, replayCopyCode, replayCopyLink];
+const replayExport = $('export-replay'), replayCopyLink = $('copy-replay-link');
+const replayShareButtons = [replayExport, replayCopyLink];
 const LONG_LINK = 2000;
 const replayOpenFile = $('open-replay-file'), replayWatch = $('watch-replay-code'), replayFile = $('replay-file');
 let replayDialogRevision = 0, replayBytes = null;
@@ -1387,7 +1387,7 @@ async function showReplayDialog({ share = false, text = '' } = {}) {
   if (share && !source) return;
   replayBytes = null;
   $('replay-dialog-title').textContent = share ? 'Share replay' : 'Open replay';
-  $('replay-dialog-help').textContent = share ? 'Send a link, a code or the replay file.' : 'Paste a replay link or code, or open a .moe-replay file.';
+  $('replay-dialog-help').textContent = share ? 'Send a link or the replay file.' : 'Paste a replay link or code, or open a .moe-replay file.';
   replayInput.value = text;
   replayInput.readOnly = share;
   replayInput.placeholder = share ? '' : 'https://… or MOE-REPLAY:…';
@@ -1432,6 +1432,7 @@ async function receiveReplay(read) {
 $('open-replay').addEventListener('click', () => showReplayDialog());
 $('share-replay').addEventListener('click', () => showReplayDialog({ share: true }));
 $('close-replay').addEventListener('click', closeSharedReplay);
+$('play-replay-map').addEventListener('click', playReplayMap);
 replayOpenFile.addEventListener('click', () => replayFile.click());
 replayFile.addEventListener('change', () => {
   const file = replayFile.files[0]; replayFile.value = '';
@@ -1441,22 +1442,19 @@ replayFile.addEventListener('change', () => {
   });
 });
 replayWatch.addEventListener('click', () => receiveReplay(() => decodeReplayCode(replayInput.value)));
-async function copyReplay(kind, text) {
-  const revision = replayDialogRevision;
-  replayInput.value = text;
-  const copied = await copyField(replayInput);
-  if (currentReplayDialog(revision)) replayShareStatus.textContent = copied ? `Replay ${kind} copied.` : `Replay ${kind} selected. Copy it to share.`;
-}
-replayCopyCode.addEventListener('click', () => copyReplay('code', replayCode(replayBytes)));
-replayCopyLink.addEventListener('click', () => copyReplay('link', replayLink(replayBytes, location.href)));
+replayCopyLink.addEventListener('click', async () => {
+  const revision = replayDialogRevision, copied = await copyField(replayInput);
+  if (currentReplayDialog(revision)) replayShareStatus.textContent = copied ? 'Link copied.' : 'Link selected. Copy it to share.';
+});
 replayExport.addEventListener('click', () => {
   if (replayBytes && recap) downloadFile(replayBytes, recap.level.name, REPLAY_EXTENSION);
 });
 
 function openLinkedReplay() {
-  if (!isReplayText(location.hash)) return;
-  showReplayDialog({ text: location.href });
-  receiveReplay(() => decodeReplayCode(location.hash));
+  if (!replayPage) return;
+  const text = location.hash && location.href;
+  showReplayDialog({ text });
+  if (text) receiveReplay(() => decodeReplayCode(text));
 }
 window.addEventListener('hashchange', openLinkedReplay);
 
@@ -1773,7 +1771,7 @@ function enterPlay() {
   message = `${goal} ← → / A D · Space / ↑ / W jump · R retry.`; refresh(); $('play-mode').blur();
 }
 function exitPlay() {
-  if (replayReturn) { closeSharedReplay(); return; }
+  if (replayReturn) { if (!replayPage) closeSharedReplay(); return; }
   if (standalone) return;
   if (mode !== 'play') return;
   mode = 'edit'; game = null; attempt = null; attempts = []; recap = null; tear = null; discarded.hidden = true;
@@ -1871,14 +1869,21 @@ function showRecap(page, runs) {
 function openSharedReplay({ level: page, runs }) {
   replayReturn ??= { mode, recap, discardedHidden: discarded.hidden };
   mode = 'play'; discarded.hidden = true; keys.clear();
+  if (replayPage) document.title = `${page.name} replay — Margin of Error`;
   showRecap(page, runs);
+}
+// Swaps the page's own level for the one in the replay. The editor keeps the player's pages, so it doesn't offer this.
+function playReplayMap() {
+  pages[0] = pageDraft(recap.level);
+  ({ level, activeLayer, undo, redo } = pages[0]);
+  replayReturn = null; mode = 'edit'; $('map-maker').hidden = true;
+  enterPlay();
 }
 function closeSharedReplay() {
   if (!replayReturn) return;
   ({ mode, recap } = replayReturn);
   discarded.hidden = replayReturn.discardedHidden;
   replayReturn = null; keys.clear();
-  if (isReplayText(location.hash)) history.replaceState(null, '', location.pathname + location.search);
   refresh(); placeEndingButtons(); $('open-replay').focus({ preventScroll: true });
 }
 function drawRecap() {

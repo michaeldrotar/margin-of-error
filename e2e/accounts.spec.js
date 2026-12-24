@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { loadEnv } from 'vite';
 import { encodeLevel } from '../src/format.js';
-import { TYPES, emptyLevel, paintObject } from '../src/level.js';
+import { strollLevel } from './stroll.js';
 
 // Signs in for real, so it needs a local database (`npx convex dev`). Clerk's development copy accepts this code for test addresses.
 const { VITE_CONVEX_URL } = loadEnv('development', process.cwd());
@@ -38,11 +38,7 @@ async function signIn(page, email, button = page.getByRole('button', { name: 'Si
 async function rename(page, name) { await title(page).fill(name); await title(page).press('Tab'); }
 // Adds a page with a short walk to the door.
 async function openStroll(page, name) {
-  const level = emptyLevel(16, 10, name), [{ id: layer }] = level.layers;
-  for (let x = 0; x < level.width; x++) paintObject(level, layer, TYPES.BLOCK, x, 8);
-  paintObject(level, layer, TYPES.SPAWN, 3, 7);
-  paintObject(level, layer, TYPES.EXIT, 6, 7);
-  await page.locator('#file').setInputFiles({ name: 'stroll.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
+  await page.locator('#file').setInputFiles({ name: 'stroll.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(strollLevel(name))) });
   await expect(title(page)).toHaveValue(name);
 }
 async function beat(page, button = page.getByRole('button', { name: 'Play test' })) {

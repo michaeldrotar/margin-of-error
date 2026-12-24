@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { build, preview } from 'vite';
-import { TYPES, emptyLevel, paintObject } from '../src/level.js';
-import { encodeReplay, replayLink } from '../src/replay-format.js';
-import { rerunAttempt } from '../src/replay.js';
+import { recordStroll } from './stroll.js';
+import { replayLink } from '../src/replay-format.js';
 
 // The built site is served here, since only a build has a file for each address.
 let server, site;
@@ -52,24 +51,28 @@ test('nested addresses load scripts and styles', async ({ page }) => {
   expect(loaded).toMatchObject({ script: expect.stringContaining('javascript'), stylesheet: expect.stringContaining('css') });
 });
 
-test('links that name the game in the query open it, along with any replay', async ({ page }) => {
+test('links that name the game in the query open it', async ({ page }) => {
   await page.goto(`${site}/?play=1`);
   await expect(page).toHaveURL(`${site}/play`);
   await expect(playfield(page)).toHaveAccessibleDescription(/Mind the margin/);
+});
 
-  const level = emptyLevel(16, 10, 'A shared run'), { id } = level.layers[0];
-  for (let x = 0; x < level.width; x++) paintObject(level, id, TYPES.BLOCK, x, 8);
-  paintObject(level, id, TYPES.SPAWN, 3, 7);
-  paintObject(level, id, TYPES.EXIT, 6, 7);
-  const RIGHT = 2;
-  const { hash } = new URL(replayLink(await encodeReplay(level, [rerunAttempt(level, [[RIGHT, 600]], 0, 1)]), site));
-  await page.goto('about:blank');
-  await page.goto(`${site}/?play=1${hash}`);
-  await expect(page).toHaveURL(`${site}/play${hash}`);
+test('new and old replay links start the replay, and its map can be played', async ({ page }) => {
+  const { level, bytes } = await recordStroll('A shared run'), link = replayLink(bytes, site), data = new URL(link).hash.slice(1);
+  for (const old of [`/?play=1#replay=${data}`, `/play#replay=${data}`]) {
+    await page.goto('about:blank');
+    await page.goto(site + old);
+    await expect(page).toHaveURL(link);
+    await expect(playfield(page)).toHaveAccessibleDescription(level.name);
+  }
+  const status = page.locator('#replay-status'), play = page.getByRole('button', { name: 'Play this map' });
+  await expect(status).toHaveText(/^First try! 1 run replayed/);
+  await expect(page.getByRole('button', { name: 'Close replay' })).toBeHidden();
+  await play.click();
+  await expect(play).toBeHidden();
   await expect(playfield(page)).toHaveAccessibleDescription(level.name);
-  await page.getByRole('button', { name: 'Close replay' }).click();
-  await expect(page).toHaveURL(`${site}/play`);
-  await expect(playfield(page)).toHaveAccessibleDescription(/Mind the margin/);
+  await page.keyboard.down('ArrowRight');
+  await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 });
 
 test('a link that names the example opens it in the editor', async ({ page }) => {

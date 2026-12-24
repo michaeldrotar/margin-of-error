@@ -85,15 +85,11 @@ test('open the same completed replay from a link, a pasted code and a file', asy
   await page.keyboard.up('ArrowLeft');
   await page.getByRole('button', { name: 'Share replay' }).click();
   const share = page.getByRole('dialog', { name: 'Share replay' });
-  await share.getByRole('button', { name: 'Copy replay code' }).click();
-  await expect(share.getByRole('status')).toHaveText('Replay code selected. Copy it to share.');
-  const selected = () => share.getByRole('textbox', { name: 'Replay code' }).evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd));
-  const code = await selected();
-  expect(code).toMatch(/^MOE-REPLAY:[A-Za-z0-9_-]+$/);
   await share.getByRole('button', { name: 'Copy link' }).click();
-  await expect(share.getByRole('status')).toHaveText('Replay link selected. Copy it to share.');
-  const link = await selected();
-  expect(link).toMatch(/\/play#replay=[A-Za-z0-9_-]+$/);
+  await expect(share.getByRole('status')).toHaveText('Link selected. Copy it to share.');
+  const link = await share.getByRole('textbox', { name: 'Replay code' }).evaluate(input => input.value.slice(input.selectionStart, input.selectionEnd));
+  expect(link).toMatch(/\/replays#[A-Za-z0-9_-]+$/);
+  const code = `MOE-REPLAY:${new URL(link).hash.slice(1)}`;
   const downloaded = page.waitForEvent('download');
   await share.getByRole('button', { name: 'Export replay' }).click();
   const file = await downloaded;
@@ -106,12 +102,13 @@ test('open the same completed replay from a link, a pasted code and a file', asy
     await recipient.goto(link);
     const playfield = recipient.getByLabel('Level playfield');
     await expect(playfield).toHaveAccessibleDescription(level.name);
-    await recipient.getByRole('button', { name: 'Close replay' }).click();
-    await expect(recipient).toHaveURL('/play');
-    const open = recipient.getByRole('dialog', { name: 'Open replay' });
-    await recipient.goto('/editor#replay=broken!');
+    const open = recipient.getByRole('dialog', { name: 'Open replay' }), input = open.getByRole('textbox', { name: 'Replay code' });
+    await recipient.goto('about:blank');
+    await recipient.goto('/replays#broken!');
     await expect(open.getByRole('status')).toHaveText('Replay code is invalid.');
-    const input = open.getByRole('textbox', { name: 'Replay code' });
+
+    await recipient.goto('/editor');
+    await recipient.getByRole('button', { name: 'Open replay' }).click();
     await input.fill(` ${code.slice(0, 100)}\n${code.slice(100)} `);
     await open.getByRole('button', { name: 'Watch replay' }).click();
     await expect(playfield).toHaveAccessibleDescription(level.name);

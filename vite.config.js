@@ -45,18 +45,21 @@ const pageFilesPlugin = {
       // The gallery's file already has the right name.
       if (page !== 'maps') emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
     }
-    // A map that was shared as a link is only for the people who have it.
-    emit('map', files.index.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'));
+    // A map or replay that was shared as a link is only for the people who have it.
+    for (const name of ['map', 'replays']) emit(name, files.index.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'));
   },
 };
 
-// Sends links that name another page in the query on their way before the homepage shows.
+// Sends links that open at another address on their way before the page shows.
 const oldLinksPlugin = {
   name: 'old-links',
-  transformIndexHtml: (html, { path }) => path === '/home.html' ? [{
+  transformIndexHtml: () => [{
     tag: 'script', injectTo: 'head-prepend',
-    children: `{ const address = (${pageAddress})(location.href); if (address.pathname !== location.pathname) location.replace(address); }`,
-  }] : html,
+    children: `{
+      const forward = () => { const address = (${pageAddress})(location.href); if (address.pathname !== location.pathname) location.replace(address); };
+      forward(); addEventListener('hashchange', forward);
+    }`,
+  }],
 };
 
 export default defineConfig({
