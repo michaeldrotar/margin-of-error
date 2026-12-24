@@ -9,7 +9,15 @@ npm install
 npm run dev -- --port 4173
 ```
 
-Open [the standalone game](http://127.0.0.1:4173/?play=1) to play the bundled page, which uses every kind of tile and hides a few traps. Open [the level editor](http://127.0.0.1:4173/) to make or play-test your own page. Add [`?example=1`](http://127.0.0.1:4173/?example=1) to the editor's address to open the bundled page alongside your own pages.
+| Address | Opens |
+| --- | --- |
+| [`/play`](http://127.0.0.1:4173/play) | The game, with the bundled page that uses every kind of tile and hides a few traps. |
+| [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. `/` opens it too. |
+| [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with the bundled page alongside your own pages. |
+
+[src/routes.js](src/routes.js) lists what each address opens. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `/?play=1#replay=…` links open the matching address.
+
+The offline HTML file has a single address and switches between the game and the editor by itself.
 
 ## Play and share offline
 
