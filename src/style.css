@@ -40,6 +40,11 @@ body.playing .account-actions{display:none}
 body.standalone .brand{margin-right:auto}
 body.playing:not(.standalone) .account,.account:empty{display:none}
 @media(max-width:520px){.brand{order:-2;margin-right:auto}.account{order:-1}}
+.publish-steps{list-style:none;margin:14px 0 0;padding:0;border-top:1px solid var(--rule)}
+.publish-steps li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;align-items:center;gap:4px 8px;min-height:52px;padding:5px 0;border-bottom:1px solid var(--rule);font-size:13px;font-weight:600}
+.publish-steps li::before{content:"";width:16px;height:16px;border:1.5px solid var(--muted);border-radius:50%}
+.publish-steps li.done{color:#2f6b4c}.publish-steps li.done::before{content:"✓";border:0;font-size:16px;line-height:16px;text-align:center}
+.publish-steps small{grid-column:2;margin-top:-6px;color:var(--muted);font-weight:400;font-size:12px}
 .device-pages{margin-top:16px}
 .device-pages ul{list-style:none;margin:0;padding:0}
 .device-pages li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600}
