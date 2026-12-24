@@ -15,13 +15,19 @@ export default defineSchema({
     live: v.optional(v.object({ title: v.string(), body: v.id('bodies'), print: v.string() })), publishedAt: v.optional(v.number()),
     addressKey: v.optional(v.string()),
   }).index('by_page', ['page']).index('by_addressKey', ['addressKey']).index('by_owner', ['owner']).index('by_publishedAt', ['publishedAt'])
-    .index('by_owner_and_publishedAt', ['owner', 'publishedAt']),
+    .index('by_owner_and_publishedAt', ['owner', 'publishedAt']).searchIndex('search_title', { searchField: 'live.title' }),
   // Runs that the server has confirmed by replaying them. `replay` is the ID in the replay's address, and `print` is the fingerprint of its data.
   // `map` is the published map it was played on, with the fingerprint of what affects play in that version. Renaming a map doesn't change it.
   replays: defineTable({
     owner: v.id('players'), replay: v.string(), print: v.string(), body: v.id('bodies'),
     map: v.optional(v.object({ page: v.string(), gameplay: v.string() })),
   }).index('by_replay', ['replay']).index('by_print', ['print']),
+  // Maps that a player has put in order, their own and other people's. `addressKey` is the key in the list's address.
+  // `maps` keeps the places of maps that are unpublished, so that they come back to them. Only its maker sees a list without `publishedAt`.
+  lists: defineTable({
+    owner: v.id('players'), addressKey: v.string(), name: v.string(), note: v.string(), maps: v.array(v.id('maps')), publishedAt: v.optional(v.number()),
+  }).index('by_addressKey', ['addressKey']).index('by_owner', ['owner']).index('by_publishedAt', ['publishedAt'])
+    .index('by_owner_and_publishedAt', ['owner', 'publishedAt']),
   // Levels and replays are kept apart from their details, so that listing pages doesn't read every level.
   bodies: defineTable({ data: v.bytes() }),
 });
