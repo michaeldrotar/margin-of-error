@@ -1,5 +1,5 @@
 // Who is signed in, on every page. Clerk loads in the background, so pages show up without waiting for it.
-import { cloudReady, signInKey } from './cloud.js';
+import { cloudReady, loadMyName, playerLink, signInKey } from './cloud.js';
 
 const ACCOUNT = 'margin-of-error:account';
 // The player who was signed in here last, for what shows before Clerk has loaded.
@@ -46,12 +46,20 @@ export async function signIn() {
   clerk.openSignIn({ withSignUp: true, fallbackRedirectUrl: location.href, signUpFallbackRedirectUrl: location.href });
 }
 
+let accountButton;
+// Puts the signed-in player's own page in the account menu. They have one once they publish a map and choose a name.
+export async function linkOwnPage() {
+  const clerk = await openSession(), token = await clerk.session?.getToken(), name = token && await loadMyName(token);
+  const page = { label: 'Your player page', onClick: () => location.assign(playerLink(name)), mountIcon: icon => { icon.textContent = '✎'; icon.ariaHidden = 'true'; }, unmountIcon() {} };
+  clerk.mountUserButton(accountButton, { customMenuItems: name ? [page] : [] });
+}
+
 // Fills `place` with a sign-in button, or the account button of whoever is signed in.
 export async function showAccount(place) {
   if (!cloudReady) return;
   const button = document.createElement('button'), account = document.createElement('div');
   button.type = 'button'; button.className = 'sign-in'; button.textContent = 'Sign in'; button.disabled = true;
-  account.className = 'account-button';
+  account.className = 'account-button'; accountButton = account;
   const show = user => { button.hidden = !!user; account.hidden = !user; };
   show(lastPlayer());
   button.addEventListener('click', signIn);
@@ -63,6 +71,8 @@ export async function showAccount(place) {
     followUser(clerk, user => {
       show(user);
       if (user) localStorage.setItem(ACCOUNT, user); else localStorage.removeItem(ACCOUNT);
+      // The menu works without the link, so a failure here can wait for the next page.
+      linkOwnPage().catch(() => {});
     });
   } catch {
     show(null);
