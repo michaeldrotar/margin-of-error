@@ -40,6 +40,11 @@ body.playing .account-actions{display:none}
 body.standalone .brand{margin-right:auto}
 body.playing:not(.standalone) .account,.account:empty{display:none}
 @media(max-width:520px){.brand{order:-2;margin-right:auto}.account{order:-1}}
+.device-pages{margin-top:16px}
+.device-pages ul{list-style:none;margin:0;padding:0}
+.device-pages li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600}
+.device-pages li span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.device-pages li button{flex:none}
 .map-maker{font:700 20px/1 var(--hand);color:var(--muted)}
 .publish-dialog .small{font-size:12px}
 .publish-dialog .field{display:block;margin-top:14px;font-size:12px;font-weight:600}

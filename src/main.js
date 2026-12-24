@@ -128,8 +128,11 @@ function storeNotebook() {
     cloud: pages.map(({ level, cloud: { id, revision, beaten, text, placeholder } }) => ({ id, revision, beaten, placeholder, ...(text !== stringifyLevel(level) && { text: null }) })),
     removed: [...removed],
   };
-  try { localStorage.setItem(notebookKey(), JSON.stringify({ active: pageIndex, pages: pages.map(page => toWire(page.level)), beaten: pages.map(isBeaten), ...cloud })); }
-  catch { message = 'Could not save the notebook on this device. Export your page to keep it.'; }
+  return writeNotebook(notebookKey(), pages, { active: pageIndex, ...cloud });
+}
+function writeNotebook(key, pages, details) {
+  try { localStorage.setItem(key, JSON.stringify({ pages: pages.map(page => toWire(page.level)), beaten: pages.map(isBeaten), ...details })); return true; }
+  catch { message = 'Could not save the notebook on this device. Export your page to keep it.'; return false; }
 }
 function levelOf(page) { return page === activePage() ? level : page.level; }
 function textOf(page) { return stringifyLevel(levelOf(page)); }
@@ -282,6 +285,7 @@ function refreshPages() {
   }
   while (list.children.length > pages.length) list.lastElementChild.remove();
   $('add-page').disabled = mode !== 'edit' || fileBusy;
+  refreshDevicePages();
 }
 
 const palette = [
@@ -1513,8 +1517,9 @@ function openAccountNotebook(user) {
     pages.splice(0, pages.length, ...notebook.pages);
     openPage(notebook.active, user ? 'Signed in.' : 'Signed out. Your account’s pages come back when you sign in.');
   }
+  devicePages = user ? readDevicePages() : [];
   $('save').hidden = !user;
-  refreshSharing();
+  refreshDevicePages(); refreshSharing();
   if (!user) return;
   sync = createSync({ api: cloud, notebook: accountNotebook, onStatus: showSaving });
 }
@@ -1541,26 +1546,54 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) sync?
 window.addEventListener('blur', () => sync?.flush());
 $('account').addEventListener('click', () => sync?.flush(), true);
 
-// A guest's pages stay on the device. Signing in offers to add copies of them to the account, once for each state they are in.
+// Pages that were made before signing in stay on this device until the player adds them to the account.
 const guestDialog = $('guest-pages-dialog'), OFFERED = 'margin-of-error:offered';
+let devicePages = [];
+function readDevicePages() {
+  const untouched = [sampleLevel(), blankPage()].map(stringifyLevel);
+  return readNotebook(NOTEBOOK).pages.filter(page => isBeaten(page) || !untouched.includes(textOf(page)));
+}
+const markOffered = () => localStorage.setItem(`${OFFERED}:${account}`, localStorage.getItem(NOTEBOOK));
+
+function moveToAccount(moving) {
+  const [first] = pages, replaced = pages.length === 1 && first.cloud.placeholder && textOf(first) === first.cloud.text;
+  for (const page of moving) appendPage(page.level, 'Added to your account.', isBeaten(page));
+  if (replaced) accountNotebook.drop(first);
+  // The device keeps its copy unless the account's notebook has it.
+  if (!storeNotebook()) return;
+  const texts = new Set(moving.map(textOf)), kept = readNotebook(NOTEBOOK).pages.filter(page => !texts.has(textOf(page)));
+  writeNotebook(NOTEBOOK, kept.length ? kept : [pageDraft(sampleLevel())], { active: 0 });
+  markOffered();
+  devicePages = readDevicePages();
+  refresh();
+  sync?.flush();
+}
+
+function refreshDevicePages() {
+  $('device-pages').hidden = !devicePages.length;
+  $('device-page-list').replaceChildren(...devicePages.map(page => {
+    const row = document.createElement('li'), name = document.createElement('span'), add = document.createElement('button');
+    name.textContent = name.title = page.level.name;
+    add.type = 'button'; add.textContent = 'Add to account'; add.disabled = mode !== 'edit' || fileBusy;
+    add.setAttribute('aria-label', `Add ${page.level.name} to account`);
+    add.addEventListener('click', () => moveToAccount([page]));
+    row.append(name, add);
+    return row;
+  }));
+}
+
 function offerGuestPages() {
-  const saved = localStorage.getItem(NOTEBOOK), untouched = [sampleLevel(), blankPage()].map(stringifyLevel);
-  const guests = readNotebook(NOTEBOOK).pages.filter(page => isBeaten(page) || !untouched.includes(textOf(page)));
-  if (!guests.length || localStorage.getItem(`${OFFERED}:${account}`) === saved || document.querySelector('dialog[open]')) return;
-  const many = guests.length > 1;
-  $('guest-pages-help').textContent = `You made ${new Intl.ListFormat('en').format(guests.map(({ level }) => `“${level.name}”`))} on this device before signing in. Add ${many ? 'copies of them' : 'a copy of it'} to your account to open ${many ? 'them' : 'it'} anywhere.`;
-  $('add-guest-pages').textContent = many ? `Add ${guests.length} pages` : 'Add page';
+  if (!devicePages.length || localStorage.getItem(`${OFFERED}:${account}`) === localStorage.getItem(NOTEBOOK) || document.querySelector('dialog[open]')) return;
+  const many = devicePages.length > 1, names = new Intl.ListFormat('en').format(devicePages.map(({ level }) => `“${level.name}”`));
+  $('guest-pages-help').textContent = `You made ${names} on this device before signing in. Add ${many ? 'them' : 'it'} to your account to open ${many ? 'them' : 'it'} anywhere. Otherwise ${many ? 'they stay' : 'it stays'} on this device, and you can still add ${many ? 'each one' : 'it'} later from Pages.`;
+  $('add-guest-pages').textContent = many ? `Add ${devicePages.length} pages` : 'Add page';
   guestDialog.returnValue = '';
   guestDialog.showModal();
-  guestDialog.addEventListener('close', () => {
-    localStorage.setItem(`${OFFERED}:${account}`, saved);
-    if (guestDialog.returnValue !== 'add') return;
-    const [first] = pages, replaced = pages.length === 1 && first.cloud.placeholder && accountNotebook.text(first) === first.cloud.text;
-    for (const guest of guests) appendPage(guest.level, 'Your pages are in your account.', isBeaten(guest));
-    if (replaced) accountNotebook.drop(first);
-    storeDraft();
-  }, { once: true });
 }
+guestDialog.addEventListener('close', () => {
+  if (guestDialog.returnValue === 'add') moveToAccount(devicePages);
+  else markOffered();
+});
 
 const publishDialog = $('publish-dialog'), publishStatus = $('publish-status'), makerInput = $('maker-name');
 function refreshSharing() {

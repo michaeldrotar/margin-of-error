@@ -5,7 +5,8 @@
 <nav><strong>Contents</strong> · <a href="#use">What people can do</a> · <a href="#services">Services and limits</a> · <a href="#how">How it works</a> · <a href="#alternatives">Alternatives</a> · <a href="#testing">Testing</a> · <a href="#live">Live services</a></nav>
 <h2 id="use">1. What people can do</h2><ul>
 <li><strong>Guest:</strong> play, draw and open shared links. Pages stay on the device.</li>
-<li><strong>Sign in:</strong> use Google or an email code, from any page of the site. The editor offers to add copies of the guest’s pages to the account.</li>
+<li><strong>Sign in:</strong> use Google or an email code, from any page of the site. The editor offers to move the guest’s pages to the account.</li>
+<li><strong>Only on this device:</strong> pages the player leaves behind are listed here in <strong>Pages</strong>, and can be added to the account one at a time.</li>
 <li><strong>Draft:</strong> every page starts private. Changes are kept on the device right away and saved to the account within a minute. Choosing <strong>Save</strong>, leaving the window or closing it saves sooner.</li>
 <li><strong>Beat it:</strong> the editor shows whether the page is beaten next to <strong>Publish</strong>. A change that could affect that means beating it again, and undoing back to a beaten version counts. Titles, notes, names, layers and groups don’t matter.</li>
 <li><strong>Publish:</strong> list a beaten page in the gallery at <code>/maps</code>, with a short <code>/maps/&lt;id&gt;</code> link. The published version stays up while its maker edits, until they beat and publish the new one.</li>
@@ -28,12 +29,12 @@
 <li><strong>Neon or Cloudflare D1:</strong> we would have to build the live updates or the server around them.</li></ul>
 <h2 id="testing">5. Testing</h2><p><strong>Automated:</strong> <code>npm test</code> covers the server’s rules and syncing. <code>npm run test:e2e</code> signs in with test accounts when accounts are set up locally, as the <a href="../README.md">README</a> describes. The test creates its own players and maps.</p><p><strong>By hand:</strong></p><ol>
 <li>As a guest, rename the sample page in the editor. <strong>Publish</strong> is off and the page is not beaten.</li>
-<li>Beat it in <strong>Play test</strong>. Choose <strong>Publish</strong>, sign in, and choose <strong>Add page</strong>. The copy is still beaten.</li>
+<li>Beat it in <strong>Play test</strong>. Choose <strong>Publish</strong>, sign in, and choose <strong>Add page</strong>. It is still beaten.</li>
 <li>Open the editor on a phone with the same account. Edit on one, choose <strong>Save</strong>, and watch the other.</li>
 <li>Undo back to the version you beat, publish it, and find it at <code>/maps</code> in a private window.</li>
 <li>Rename the page. It stays beaten. Then move a block. The private window still shows the published version, and the new one has to be beaten before it can replace it.</li>
 <li>Unpublish it. It leaves the gallery and stays beaten.</li>
-<li>Sign out. The guest’s own pages are back.</li>
+<li>Sign out, draw two pages, sign in and choose <strong>Not now</strong>. Both are under <strong>Only on this device</strong> in <strong>Pages</strong>. Add one, sign out, and only the other is still there.</li>
 <li>Open the homepage, <code>/maps</code> and <code>/play</code>. Each one shows whether you are signed in.</li></ol>
 <h2 id="live">6. Live services</h2><ul>
 <li><a href="https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559">Convex</a> holds the live database. It accepts sign-ins from <code>clerk.playmarginoferror.com</code>.</li>
