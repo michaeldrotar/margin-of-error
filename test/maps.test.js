@@ -103,6 +103,38 @@ test('two players cannot share a name', async () => {
   await ada.mutation(api.maps.publish, { page: PAGE, revision: 1, maker: 'Inky' });
   await refuses(ben.mutation(api.maps.publish, { page: OTHER, revision: 1, maker: 'INKY' }), /already uses/);
   await refuses(ben.mutation(api.maps.publish, { page: OTHER, revision: 1, maker: '  ' }), /Choose a player name/);
+  for (const maker of ['..', 'Index', 'ben.html']) await refuses(ben.mutation(api.maps.publish, { page: OTHER, revision: 1, maker }), /can’t have its own page/);
+});
+
+test('a player’s page lists only what they have published, newest first', async context => {
+  const { guest, ada, ben } = setUp();
+  let clock = 1_000_000;
+  context.mock.method(Date, 'now', () => clock);
+  const add = async (as, page, name, maker) => {
+    clock += 1000;
+    await as.mutation(api.maps.save, { page, data: pageData(name), base: 0, beaten: true });
+    if (maker) await as.mutation(api.maps.publish, { page, revision: 1, maker });
+  };
+  const visit = (name, options = firstPage) => guest.query(api.maps.player, { name, ...options });
+  await add(ada, 'adaadaada1', 'Draft');
+  assert.equal(await ada.query(api.maps.myName), null);
+  await add(ada, 'adaadaada2', 'Older', 'Ada / Löve');
+  await add(ben, 'benbenben1', 'By Ben', 'Ben');
+  await add(ada, 'adaadaada3', 'Newer', 'Ada / Löve');
+
+  const { name, page: maps } = await visit(' ada /  LÖVE ');
+  assert.equal(name, 'Ada / Löve');
+  assert.deepEqual(maps.map(({ title }) => title), ['Newer', 'Older']);
+  assert.deepEqual(Object.keys(maps[0]).sort(), ['data', 'maker', 'page', 'title'], 'nothing private comes along');
+  const first = await visit(name, { paginationOpts: { numItems: 1, cursor: null } });
+  const second = await visit(name, { paginationOpts: { numItems: 1, cursor: first.continueCursor } });
+  assert.deepEqual([...first.page, ...second.page].map(({ title }) => title), ['Newer', 'Older']);
+
+  await ben.mutation(api.maps.unpublish, { page: 'benbenben1' });
+  assert.deepEqual((await visit('Ben')).page, []);
+  assert.equal(await visit('Nobody'), null);
+  assert.equal(await ada.query(api.maps.myName), 'Ada / Löve');
+  assert.equal(await guest.query(api.maps.myName), null);
 });
 
 test('deleting a page removes its link and everything kept for it', async () => {
