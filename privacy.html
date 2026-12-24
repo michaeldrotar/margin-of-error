@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f0db">
+  <title>Privacy — Margin of Error</title>
+  <meta name="description" content="What Margin of Error counts about how it’s played, what it never records, and how to turn counting off.">
+  <link rel="canonical" href="%SITE_URL%/privacy">
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+  <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/caveat/files/caveat-latin-700-normal.woff2" crossorigin>
+</head>
+<body>
+  <main class="maps privacy">
+    <div id="account" class="account"></div>
+    <nav><a href="/">Margin of Error<span>.</span></a><a class="make" href="/play">Play</a></nav>
+    <h1>Privacy</h1>
+    <p>The game counts how it gets played, so I can see which levels are fun and where people get stuck. It doesn’t record who you are. There are no ads, and nothing is sold.</p>
+    <button id="counting" class="make" type="button" hidden></button>
+    <p id="counting-status" role="status"></p>
+
+    <h2>What is counted</h2>
+    <ul>
+      <li>Which kind of page you open, such as the level map, the editor or someone’s map, and the website you came from.</li>
+      <li>Which starter levels you start, beat or leave, how many tries and how long they take, and what the blob died of.</li>
+      <li>Which editor tools and features you use, and whether you draw, beat and publish a page.</li>
+      <li>Whether you share something, copy someone’s map, or open the sign-in box, but not what you share.</li>
+      <li>Whether you’re signed in, whether the game has saved anything in this browser before, and whether you play by keyboard, touch or controller.</li>
+      <li>Your kind of browser and device, screen size, language and time zone.</li>
+      <li>Whether something broke, and where in the game’s code.</li>
+    </ul>
+
+    <h2>What is never counted</h2>
+    <ul>
+      <li>Your email address or player name, or anyone else’s.</li>
+      <li>What you draw or write, which player’s map you open, or what is in a replay.</li>
+      <li>Your screen. Nothing is recorded.</li>
+    </ul>
+    <p>Counts aren’t tied to your account, even when you’re signed in.</p>
+
+    <h2>Who keeps the counts</h2>
+    <p><a href="https://posthog.com/privacy">PostHog</a> keeps them, in the US. Counting uses no cookies. To tell how many people play each day, PostHog mixes your IP address and browser into a code that changes every day. It doesn’t keep the IP address.</p>
+
+    <h2>If you sign in</h2>
+    <p>You don’t need an account to play or draw. If you make one, <a href="https://clerk.com/legal/privacy">Clerk</a> keeps your email address and uses cookies to keep you signed in. <a href="https://www.convex.dev/legal/privacy">Convex</a> keeps your player name, pages and online replays. Everyone can see your player name and the maps you publish, and anyone with a replay’s link can watch it.</p>
+
+    <h2>What stays in this browser</h2>
+    <p>The levels you’ve finished, the pages you’ve drawn, who signed in here last and whether you turned off counting.</p>
+
+    <h2>Turning it off</h2>
+    <p>Use the button at the top of this page. If your browser sends Do Not Track or Global Privacy Control, counting is already off.</p>
+
+    <h2>Questions</h2>
+    <p>Ask on <a href="https://github.com/michaeldrotar/margin-of-error/issues">GitHub</a>. Questions there are public.</p>
+    <p>Updated December 24, 2026</p>
+  </main>
+  <script type="module" src="/src/privacy.js"></script>
+</body></html>

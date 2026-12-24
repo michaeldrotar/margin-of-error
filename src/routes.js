@@ -10,6 +10,7 @@ export const PAGES = {
   ...Object.fromEntries(ZONES.flatMap(({ levels }) => levels.map(({ id }) => [`/play/${id}`, 'level']))),
   '/editor': 'editor',
   '/maps': 'maps',
+  '/privacy': 'privacy',
 };
 // The level that an address such as `/play/baby-steps` opens.
 export const starterAt = ({ pathname }) => PAGES[pathname] === 'level' ? pathname.slice('/play/'.length) : undefined;

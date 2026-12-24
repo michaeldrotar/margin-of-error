@@ -19,9 +19,10 @@ npm run dev -- --port 4173
 | `/players/<name>` | A player’s name and published maps. Capital letters don’t matter in the address. |
 | `/editor/<id>` | A published map in the editor. It’s read-only, unless it’s your own. |
 | [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
+| [`/privacy`](http://127.0.0.1:4173/privacy) | What gets counted, who keeps it and how to turn it off. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with **Mind the margin**, a page that uses every kind of tile, alongside your own pages. |
 
-[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [player.html](player.html) is a player’s page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
+[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [player.html](player.html) is a player’s page, [privacy.html](privacy.html) is the privacy page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
 
 The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, and copy the link into [src/demo.js](src/demo.js). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
 
@@ -53,6 +54,16 @@ Clerk's session token needs the claim `"aud": "convex"`. In Clerk's development 
 ### Deploy the database
 
 The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<id>"}'`.
+
+## Count how the game gets played
+
+[PostHog](https://posthog.com) counts visits, tries at each level, editor use, sign-ins, sharing and errors. A production build needs PostHog's public project key in `VITE_POSTHOG_KEY`, and nothing is counted without it. The project needs **Cookieless tracking** turned on in its Web analytics settings, or PostHog throws the events away. [vercel.json](vercel.json) passes `/ingest` on the site to PostHog.
+
+- [src/counting-rules.js](src/counting-rules.js) decides who is counted and what an event may hold. Only `playmarginoferror.com` counts, so local copies, tests and previews send nothing. A browser that sends Do Not Track or Global Privacy Control, or whose player turned counting off at `/privacy`, isn't counted. A property that isn't on the list there is dropped, and addresses lose their names, IDs, queries and everything after the `#`.
+- [src/analytics.js](src/analytics.js) sends the events. The rest of the game calls it with one line each.
+- Never send email addresses, player names, map contents or replays. When you add something new, update [privacy.html](privacy.html) too.
+
+To watch the events without sending them, run `VITE_SHOW_EVENTS=1 npm run dev`. They're listed at the bottom right of every page.
 
 ## Play the starter levels
 
