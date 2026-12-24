@@ -16,17 +16,18 @@ npm run dev -- --port 4173
 | [`/play/baby-steps`](http://127.0.0.1:4173/play/baby-steps) | One starter level. Each has its own address. |
 | [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. |
 | [`/maps`](http://127.0.0.1:4173/maps) | The gallery of published maps. `/maps/<key>-<title>` plays one. |
-| `/players/<key>-<name>` | A player’s name and published maps. |
+| [`/lists`](http://127.0.0.1:4173/lists) | Everyone’s published lists of maps. `/lists?mine=1` shows your own, `/lists/<key>-<name>` opens one, and `/maps/<key>-<title>?list=<key>-<name>` plays a map as part of it. |
+| `/players/<key>-<name>` | A player’s name, published maps and published lists. |
 | `/editor/<key>-<title>` | A published map in the editor. It’s read-only, unless it’s your own. |
 | [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
 | [`/privacy`](http://127.0.0.1:4173/privacy) | What gets counted, who keeps it and how to turn it off. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with **Mind the margin**, a page that uses every kind of tile, alongside your own pages. |
 
-[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [player.html](player.html) is a player’s page, [privacy.html](privacy.html) is the privacy page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
+[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [lists.html](lists.html) shows everyone’s lists, [list.html](list.html) is one list, [player.html](player.html) is a player’s page, [privacy.html](privacy.html) is the privacy page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
 
 ### Addresses with a key
 
-The address of a map or player is a key and a readable name, such as `/maps/7WHD2XQ-mind-the-margin`. The server picks the key, which never changes, and only the key is used to look things up. The name follows the current title or player name. If it is missing, out of date or wrong, the page still opens and the address bar changes to the current address. Keys are 7 characters long, leave out lookalikes and vowels, and work in capitals or lower case. Names keep only letters and digits from A to Z and 0 to 9, without accents, up to 40 characters. A name with none of those, such as `🐙`, leaves only the key.
+The address of a map, list or player is a key and a readable name, such as `/maps/7WHD2XQ-mind-the-margin`. The server picks the key, which never changes, and only the key is used to look things up. The name follows the current title, list name or player name. If it is missing, out of date or wrong, the page still opens and the address bar changes to the current address. Keys are 7 characters long, leave out lookalikes and vowels, and work in capitals or lower case. Names keep only letters and digits from A to Z and 0 to 9, without accents, up to 40 characters. A name with none of those, such as `🐙`, leaves only the key.
 
 A map has a key from when it is first published. `/maps/<id>` and `/editor/<id>`, with the page’s own 10-character ID, open the same map. `/players/<name>` opens whoever has that name. A player who was linked to by name before they had a key keeps that name in links after a rename, and nobody else can take it.
 
@@ -42,7 +43,21 @@ Pages are private until you publish them, which lists the page in the gallery at
 
 Changing a published page leaves the published version up until you beat and publish the new one. **Unpublish** takes the page out of the gallery and stops its link.
 
-Each player who has chosen a name has a page at `/players/<key>-<name>` with their published maps, newest first. A maker’s name links to it in the gallery and above a map, and **Your player page** in the account menu opens your own. Everyone’s page shows only their name and published maps.
+Each player who has chosen a name has a page at `/players/<key>-<name>` with their published maps and lists, newest first. A maker’s name links to it in the gallery and above a map, and **Your player page** in the account menu opens your own. Everyone’s page shows only their name, published maps and lists.
+
+### Lists of maps
+
+Choose **Add to list** on any published map, in the gallery, on a player’s page or while playing it, to put it in one of your lists or start a new one. **New list** at `/lists?mine=1` starts a blank one. Each map keeps its own maker’s name. Making a list needs an account.
+
+A list is private until you choose **Publish** on its page. That needs at least one map and a player name. Then everyone can see and play it at `/lists` and on your player page, and later changes show right away. **Unpublish** makes it private again.
+
+**Play** on a list’s page starts with its first map, and you can also pick any map in it. After a win, choose **Next map** or press **Enter**. After the last one, **To the list** goes back. **Esc** or **Start** on a controller leaves a map for the list at any time. The browser remembers which maps you finished in each list, marks them with a red tick, and **Carry on** opens the one after your last win.
+
+**Edit list** on your own list renames it, changes its note, chooses its maps and deletes it. Type part of a title under **Add maps** to find published maps. To change the order, drag a map by its **⠿** handle, or by its picture with a mouse, or use **Earlier** and **Later**. Changes to the maps save right away, and the name and note save when you choose **Done**.
+
+A map that is unpublished leaves the list and comes back to its place once it is published again. The list’s maker sees how many are missing. A deleted map is gone for good.
+
+An account can have up to 50 lists of up to 100 maps each. [convex/lists.js](convex/lists.js) decides who can see and change what.
 
 ### Look inside a published map
 
@@ -50,7 +65,7 @@ Choose **View in editor** while playing a published map to see how it was made. 
 
 ### Run accounts locally
 
-[Clerk](https://clerk.com) handles sign-in, and [Convex](https://convex.dev) stores pages and replays and decides who can see them, in [convex/maps.js](convex/maps.js) and [convex/replays.js](convex/replays.js). Without the database's address in `.env.local`, the sign-in button and the gallery stay hidden.
+[Clerk](https://clerk.com) handles sign-in, and [Convex](https://convex.dev) stores pages, lists and replays and decides who can see them, in [convex/maps.js](convex/maps.js), [convex/lists.js](convex/lists.js) and [convex/replays.js](convex/replays.js). Without the database's address in `.env.local`, the sign-in button and the gallery stay hidden.
 
 1. Run `npx convex dev` and keep it running. It adds the database's address to `.env.local`.
 2. Run `npx convex env set CLERK_JWT_ISSUER_DOMAIN https://usable-bengal-4902.clerk.accounts.dev` so the database accepts sign-ins from Clerk's development copy.
@@ -61,7 +76,7 @@ Clerk's session token needs the claim `"aud": "convex"`. In Clerk's development 
 
 ### Deploy the database
 
-The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<key>"}'`.
+The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<key>"}'`. To take down a list, run `npx convex run --deployment grateful-bandicoot-559 lists:takeDown '{"address":"<key>"}'`.
 
 `npx convex run --deployment grateful-bandicoot-559 maps:addKeys` gives a key to every player and published map that has none. Run it after the deploy that adds keys, before merging. It changes nothing else, and running it again is harmless.
 
