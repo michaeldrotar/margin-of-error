@@ -812,6 +812,7 @@ test('the example link opens the bundled page beside the others without piling u
   await title.fill('My route'); await title.press('Tab');
   for (let visit = 0; visit < 2; visit++) {
     await page.goto('/?example=1');
+    await expect(page).toHaveURL('/editor');
     await expect(title).toHaveValue('Mind the margin');
     await page.getByRole('tab', { name: 'Pages', exact: true }).click();
     await expect(pages).toHaveText(['My route', 'Mind the margin']);
@@ -1014,7 +1015,7 @@ test('the standalone game opens the bundled page and replays inside the game scr
   await page.goto('/');
   await addPage(page);
   await page.getByRole('link', { name: 'Play game' }).click();
-  await expect(page).toHaveURL(/\?play=1$/);
+  await expect(page).toHaveURL('/play');
   await expect(page.getByRole('button', { name: 'Play test' })).toBeHidden();
   await expect(page.getByRole('link', { name: 'Level editor' })).toBeVisible();
   const screen = page.getByRole('group', { name: 'Game screen' });

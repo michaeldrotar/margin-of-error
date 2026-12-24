@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
+import { PAGES } from './src/routes.js';
 
 // Search engines and link previews need absolute URLs. Vercel supplies the production domain at build time.
 const siteUrl = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || 'playmarginoferror.com'}`;
@@ -17,15 +18,27 @@ const crawlerFilesPlugin = {
     this.emitFile({
       type: 'asset',
       fileName: 'sitemap.xml',
-      source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"><url><loc>${siteUrl}/</loc></url></urlset>\n`,
+      source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${Object.keys(PAGES).map(path => `<url><loc>${siteUrl}${path}</loc></url>`).join('')}</urlset>\n`,
     });
   },
 };
 
-// Relative production URLs support static subpaths and packaged web runtimes.
+// Gives each address its own HTML file, so search engines and link previews see that address.
+const pageFilesPlugin = {
+  name: 'page-files',
+  enforce: 'post',
+  generateBundle(_, bundle) {
+    const html = bundle['index.html'].source;
+    for (const path of Object.keys(PAGES)) {
+      if (path !== '/') this.emitFile({ type: 'asset', fileName: `${path.slice(1)}.html`, source: html.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`) });
+    }
+  },
+};
+
 export default defineConfig(({ mode }) => ({
-  base: './',
-  plugins: [siteUrlPlugin, crawlerFilesPlugin],
+  // Root URLs let nested addresses load the same files. The offline file has nothing else to load.
+  base: mode === 'offline' ? './' : '/',
+  plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin],
   ...(mode === 'offline' && {
     build: { outDir: 'dist-offline', copyPublicDir: false, modulePreload: false },
     plugins: [
@@ -38,9 +51,13 @@ export default defineConfig(({ mode }) => ({
           order: 'pre',
           handler(html) {
             const icon = readFileSync(new URL('./assets/icon.svg', import.meta.url), 'utf8');
-            return html.replace('href="assets/icon.svg"', () => `href="data:image/svg+xml,${encodeURIComponent(icon)}"`);
+            return html.replace('href="/assets/icon.svg"', () => `href="data:image/svg+xml,${encodeURIComponent(icon)}"`);
           },
         },
+      },
+      {
+        name: 'offline-links',
+        transformIndexHtml: (html) => html.replace('href="/play"', 'href="?play=1"').replace('href="/editor"', 'href="?"'),
       },
       {
         name: 'offline-font-license',

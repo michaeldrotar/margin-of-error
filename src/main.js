@@ -15,6 +15,7 @@ import { beforeStep, openStage, waking, watchStep } from './stage.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } from './replay.js';
 import { decodeReplay, decodeReplayCode, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayCode, replayLink } from './replay-format.js';
+import { pageAddress, pageAt } from './routes.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
@@ -26,7 +27,11 @@ const STAMP_TIME = .4, STAPLE_TIME = .38, WRITE_TIME = .18, SKIP_WRITE_TIME = .0
 const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level');
 const endingButtons = [skipEnding, watchEnding, retryLevel];
 const params = new URLSearchParams(location.search);
-const standalone = params.get('play') === '1';
+// The offline file has a single address, so its links name the page in the query.
+const offline = import.meta.env.MODE === 'offline';
+const address = offline ? location : pageAddress(location.href);
+const standalone = offline ? params.get('play') === '1' : pageAt(address) === 'play';
+if (address.href !== location.href) history.replaceState(null, '', address);
 const DRAFT = 'margin-of-error:page:v1';
 const NOTEBOOK = 'margin-of-error:notebook:v1';
 const keys = new Set(), brushDirections = new Map();
@@ -1313,7 +1318,7 @@ const replayExport = $('export-replay'), replayCopyCode = $('copy-replay-code'),
 const replayShareButtons = [replayExport, replayCopyCode, replayCopyLink];
 const LONG_LINK = 2000;
 // A link to an offline copy would only work on this device, so it points to the website instead.
-const replayPage = location.protocol.startsWith('http') ? location.href : document.querySelector('link[rel=canonical]').href;
+const replayPage = offline ? document.querySelector('link[rel=canonical]').href : location.href;
 const replayOpenFile = $('open-replay-file'), replayWatch = $('watch-replay-code'), replayFile = $('replay-file');
 let replayDialogRevision = 0, replayBytes = null;
 

@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { pageAddress, pageAt } from '../src/routes.js';
+
+const site = 'https://example.com';
+
+test('every link opens its page at that page\'s address', () => {
+  const links = [
+    ['/', '/', 'editor'],
+    ['/play', '/play', 'play'],
+    ['/editor', '/editor', 'editor'],
+    ['/?play=1', '/play', 'play'],
+    ['/?play=1#replay=H4sI-_', '/play#replay=H4sI-_', 'play'],
+    ['/?example=1', '/editor?example=1', 'editor'],
+    ['/play#replay=H4sI-_', '/play#replay=H4sI-_', 'play'],
+  ];
+  for (const [link, address, page] of links) {
+    const url = pageAddress(site + link);
+    assert.equal(url.href, site + address);
+    assert.equal(pageAt(url), page, link);
+  }
+});
