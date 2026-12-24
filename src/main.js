@@ -27,6 +27,7 @@ import { openPad } from './pad.js';
 import { sampleLevel, starterLevel } from './starters.js';
 import { finishLevel } from './progress.js';
 import { gamepad, watchPad } from './gamepad.js';
+import { drew, endTry, failed, playTested, startLevel, startLevelAgain, step, track, used, usedController, whenLeaving } from './analytics.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
@@ -224,6 +225,7 @@ function change(action, resultMessage) {
 function restoreHistory(source, target) {
   if (!source.length || mode === 'play') return;
   const previousTriggerId = triggerId, selected = [...selection], previousTool = tool;
+  used('undo');
   target.push(cloneLevel(level)); level = source.pop(); resetSelection(); validLayer();
   const trigger = findTrigger(level, previousTriggerId);
   if (trigger) {
@@ -264,6 +266,7 @@ function blankPage() { return emptyLevel(32, 18, 'Untitled page', ['Layer 1']); 
 
 function addPage() {
   if (mode !== 'edit' || fileBusy || gesture) return;
+  used('add page');
   appendPage(blankPage(), 'Blank page. Draw a floor, place the ink blob and a door.');
 }
 
@@ -275,6 +278,7 @@ function copyPage(source, pages, beaten) {
 function duplicatePage() {
   if (mode !== 'edit' || fileBusy || gesture) return;
   const { name } = level, index = pageIndex + 1;
+  used('duplicate page');
   pages.splice(index, 0, copyPage(level, pages, isBeaten(activePage())));
   showPage(index, `Duplicated ${name}.`);
 }
@@ -470,6 +474,7 @@ function selectItems(items, action = 'replace') {
 
 function reorderLayer(id, targetId, above) {
   if (id === targetId) return;
+  used('reorder layers');
   change(() => {
     const layer = layerById(level, id);
     level.layers.splice(level.layers.indexOf(layer), 1);
@@ -749,11 +754,13 @@ function groupSelection() {
   if (mode !== 'edit') return;
   const chosen = selectedItems(), action = groupingAction(chosen);
   if (!action) return;
+  used('group');
   change(() => { selection = regroup(level, chosen); updateActiveTrigger(); }, action === 'Group' ? 'Selection grouped.' : 'Selection ungrouped.');
 }
 
 function rotateTiles() {
   if (mode !== 'edit') return;
+  used('rotate');
   if (tool === 'paint' && canRotateTile(brush)) {
     const type = brushType(brush), button = paletteButtons.get(type);
     brush = turnTile(brush);
@@ -786,6 +793,7 @@ function editConnection(connection, field, value) {
     setMessage('That destination is too far outside the page.');
     return false;
   }
+  used(field === 'speed' ? 'speed' : 'offset');
   return change(() => {
     for (const { target } of connection.tiles) Object.assign(target, edited.get(target.id));
   }, 'Connection updated.');
@@ -804,9 +812,11 @@ const cueSheet = createCueSheet({
   focusTrigger, editConnection, preview: startPreview,
   highlightItem(key) { suggestedKey = key; invalidate(); },
   setRepeat(trigger, repeat) {
+    used('repeatable');
     change(() => { trigger.repeat = repeat; }, repeat ? 'Trigger repeats each time a cell is entered.' : 'Trigger fires once per attempt.');
   },
   connect(trigger, key) {
+    used('connect');
     setActiveTrigger(trigger);
     selectConnectionItem(editorItems().find(item => item.key === key));
     change(() => connectSelection(level, trigger, selection), 'Connection added. Drag it on the page to set where it goes.');
@@ -820,6 +830,7 @@ const cueSheet = createCueSheet({
 const PREVIEW_LEAD = .3, PREVIEW_HOLD = .5;
 // Plays everything a trigger moves on the authored page. Any click, key press or edit returns to editing.
 function startPreview(trigger) {
+  used('preview');
   const moves = new Map(trigger.targets.map(target => {
     const { x, y } = findObject(level, target.id);
     return [target.id, { x, y, target, duration: Math.hypot(target.x - x, target.y - y) / targetSpeed(trigger, target) }];
@@ -999,6 +1010,7 @@ function moveSelectionLayer(shift) {
   if (!selection.size || !canEdit() || gesture) return;
   const before = cloneLevel(level), result = moveSelectionLayers(level, selection, shift);
   if (result?.moved) {
+    used('move between layers');
     const destinations = [...result.moved.values()];
     activeLayer = result.moved.get(activeLayer) ?? destinations.at(-1);
     recordChange(before, `Selection moved to ${new Intl.ListFormat('en').format(destinations.map(id => layerById(level, id).name))}.`);
@@ -1044,7 +1056,7 @@ for (const button of document.querySelectorAll('[data-side-panel]')) {
     tabs[target].focus();
   });
 }
-for (const b of document.querySelectorAll('[data-layer-view]')) b.addEventListener('click', () => { layerView = b.dataset.layerView; refresh(); });
+for (const b of document.querySelectorAll('[data-layer-view]')) b.addEventListener('click', () => { layerView = b.dataset.layerView; used(`${layerView} view`); refresh(); });
 
 function cellFromPointer(event) {
   const r = canvas.getBoundingClientRect();
@@ -1248,13 +1260,15 @@ function endGesture(event, cancelled = false) {
     move: 'Selection moved.',
   };
   if (!recordChange(current.before, result[current.kind])) refresh();
+  else if (current.kind === 'paint') drew((TYPE_NAMES[current.brush] ?? 'Trigger').toLowerCase());
+  else used(current.kind);
 }
 function moveSelected(x, y, before = cloneLevel(level), connect = tool === 'trigger') {
   if (viewing) return;
   const trigger = connect && currentTrigger();
   if (connect && (!trigger || !selectedObjects(level, selection).some(tile => isMovable(tile.type)))) return;
   const changed = trigger ? moveDestinations(level, trigger, selection, x, y) : moveSelection(level, selection, x, y);
-  if (changed) recordChange(before, trigger ? 'Connection destinations updated.' : 'Selection moved.');
+  if (changed) { used(trigger ? 'connect' : 'move'); recordChange(before, trigger ? 'Connection destinations updated.' : 'Selection moved.'); }
   else { message = trigger ? 'That destination is too far outside the page.' : 'That space is occupied or outside the allowed area.'; refresh(); }
 }
 canvas.addEventListener('pointerup', event => endGesture(event)); canvas.addEventListener('pointercancel', event => endGesture(event, true));
@@ -1275,6 +1289,7 @@ const renamePage = name => change(() => { level.name = name; }, 'Page renamed.')
 $('title').addEventListener('change', () => { const name = $('title').value.trim(); if (name) renamePage(name); else refresh(); });
 pageNote.addEventListener('change', () => {
   const note = pageNote.value.trim();
+  used('note');
   pageNote.value = note;
   change(() => {
     if (note) level.note = note;
@@ -1282,6 +1297,7 @@ pageNote.addEventListener('change', () => {
   }, 'Page note updated.');
 });
 $('add-layer').addEventListener('click', () => {
+  used('add layer');
   if (change(() => {
     const layer = addLayer(level, `Layer ${level.layers.length + 1}`);
     if (layer) activeLayer = layer.id;
@@ -1322,7 +1338,7 @@ $('file').addEventListener('change', async () => {
     if (file.size > MAX_COMPRESSED) throw new Error('Level file exceeds the size limit.');
     openLevel(await decodeLevel(await file.arrayBuffer()));
   }
-  catch (error) { setMessage(`Could not open level: ${error.message}`); }
+  catch (error) { failed('open map file'); setMessage(`Could not open level: ${error.message}`); }
   finally { fileBusy = false; refresh(); }
 });
 $('export').addEventListener('click', async () => {
@@ -1330,6 +1346,7 @@ $('export').addEventListener('click', async () => {
   try {
     const bytes = await encodeLevel(level);
     downloadFile(bytes, level.name, '.moe');
+    track('shared', { what: 'map file' });
     setMessage(`Exported compressed level · ${bytes.length.toLocaleString()} bytes.`);
   } catch (error) { setMessage(`Could not export level: ${error.message}`); }
   finally { fileBusy = false; refresh(); }
@@ -1385,7 +1402,7 @@ async function withMapCode(action) {
   codeStatus.textContent = '';
   refresh();
   try { await action(); }
-  catch (error) { codeStatus.textContent = error.message; }
+  catch (error) { failed('map code'); codeStatus.textContent = error.message; }
   finally {
     fileBusy = codeInput.readOnly = openCode.disabled = false;
     copyCode.disabled = !mapCode;
@@ -1403,6 +1420,7 @@ async function copyField(field) {
 }
 
 copyCode.addEventListener('click', () => withMapCode(async () => {
+  track('shared', { what: 'map code' });
   codeInput.value = mapCode;
   codeStatus.textContent = await copyField(codeInput) ? 'Map code copied.' : 'Map code selected. Copy it to share.';
 }));
@@ -1472,7 +1490,7 @@ async function receiveReplay(read) {
     if (!currentReplayDialog(revision)) return;
     replayDialog.close();
     openSharedReplay(playback);
-  } catch (error) { if (currentReplayDialog(revision)) replayShareStatus.textContent = error.message; }
+  } catch (error) { failed('open replay'); if (currentReplayDialog(revision)) replayShareStatus.textContent = error.message; }
   finally {
     if (currentReplayDialog(revision)) replayOpenFile.disabled = replayWatch.disabled = replayInput.readOnly = false;
   }
@@ -1497,16 +1515,19 @@ replayCopyLink.addEventListener('click', async () => {
   if (canKeepOnline()) {
     replayCopyLink.disabled = true; replayShareStatus.textContent = 'Checking and saving the replay…';
     try { source.link = await uploadReplay(replayBytes, activePage().cloud?.id); }
-    catch (error) { problem = `${errorText(error)} This longer link holds the whole replay. `; }
+    catch (error) { failed('save replay'); problem = `${errorText(error)} This longer link holds the whole replay. `; }
     if (!currentReplayDialog(revision)) return;
     replayCopyLink.disabled = false;
     if (source.link) replayInput.value = source.link; else showReplaySize();
   }
+  track('shared', { what: source.link ? 'replay link' : 'long replay link' });
   const copied = await copyField(replayInput);
   if (currentReplayDialog(revision)) replayShareStatus.textContent = problem + (copied ? 'Link copied.' : 'Link selected. Copy it to share.');
 });
 replayExport.addEventListener('click', () => {
-  if (replayBytes && recap) downloadFile(replayBytes, recap.level.name, REPLAY_EXTENSION);
+  if (!replayBytes || !recap) return;
+  track('shared', { what: 'replay file' });
+  downloadFile(replayBytes, recap.level.name, REPLAY_EXTENSION);
 });
 
 function openLinkedReplay() {
@@ -1556,7 +1577,7 @@ function showSaving(status, problem) {
   const left = savingUntil - performance.now();
   if (status !== 'saving' && left > 0) { saveTimer = setTimeout(showSaving, left, status, problem); return; }
   const button = $('save'), text = status === 'failed' ? 'Saved on this device. Trying your account again…' : status === 'refused' ? problem : null;
-  if (text && button.dataset.status !== status) setMessage(text);
+  if (text && button.dataset.status !== status) { failed('save'); setMessage(text); }
   button.dataset.status = status;
   button.textContent = SAVE_LABELS[status];
   button.title = text ?? 'Saves every minute, and when you leave this window.';
@@ -1589,7 +1610,7 @@ function openMyPages(choose) {
   $('add-to-pages').disabled = true;
   location.replace('/editor');
 }
-$('add-to-pages').addEventListener('click', () => openMyPages(pages => pages.push(copyPage(sharedMap.level, pages)) - 1));
+$('add-to-pages').addEventListener('click', () => { track('map_copied'); openMyPages(pages => pages.push(copyPage(sharedMap.level, pages)) - 1); });
 // The account knows which maps are the player's own, even if this device doesn't have the page yet.
 async function openIfOwn() {
   const { openAccount } = await import('./account.js');
@@ -1718,7 +1739,7 @@ function signInToPublish() {
   // The page is found again after signing in, which can leave this site and come back.
   sessionStorage.setItem(PUBLISHING, textOf(activePage()));
   publishDialog.close();
-  signIn();
+  signIn('publish');
 }
 let playingToPublish = false;
 function playToPublish() {
@@ -1752,6 +1773,7 @@ function refreshSharing() {
 }
 function showPublish() {
   if (mode !== 'edit' || fileBusy || gesture) return;
+  step('publish_opened');
   makerInput.value = player?.name ?? '';
   publishStatus.textContent = '';
   publishDialog.showModal();
@@ -1762,7 +1784,7 @@ async function changeSharing(action, done) {
   publishing = true; refreshSharing();
   publishStatus.textContent = 'One moment…';
   try { await action(); publishStatus.textContent = done; }
-  catch (error) { publishStatus.textContent = errorText(error); }
+  catch (error) { failed('publish'); publishStatus.textContent = errorText(error); }
   finally { publishing = false; refresh(); }
 }
 $('publish').addEventListener('click', showPublish);
@@ -1771,10 +1793,12 @@ $('publish-page').addEventListener('click', () => changeSharing(async () => {
   await sync.flush();
   if (textOf(page) !== page.cloud.text) throw { data: page.cloud.refusal };
   await cloud.publish({ page: page.cloud.id, revision: page.cloud.revision, maker: makerInput.value });
+  track('page_published');
   linkOwnPage().catch(() => {});
 }, 'Published. It’s on the Maps page now.'));
 $('unpublish').addEventListener('click', () => changeSharing(() => cloud.unpublish(activePage().cloud.id), 'Unpublished. It’s off the Maps page, and its link no longer works.'));
 $('copy-map-link').addEventListener('click', async () => {
+  track('shared', { what: 'map link' });
   publishStatus.textContent = await copyField($('map-link')) ? 'Link copied.' : 'Link selected. Copy it to share.';
 });
 
@@ -1802,6 +1826,7 @@ function pasteText(text) {
     tool = 'select'; updateActiveTrigger();
     if (next.layers.length > 1 && layerView === 'solo') layerView = 'stack';
     recordChange(before, 'Selection pasted.');
+    used('paste');
   } catch (error) { setMessage(error.message); }
 }
 
@@ -1852,6 +1877,7 @@ function enterPlay() {
   mode = 'play'; setActiveTrigger(null); gesture = null; drag = null; hover = null; deaths = 0; keys.clear();
   if (tool === 'trigger') tool = 'select';
   attempts = []; recap = null; tear = null; discarded.hidden = true;
+  if (!standalone) playTested();
   const goal = game.coinCount ? 'Collect every coin to unlock the door.' : 'Reach the door.';
   message = `${goal} ← → / A D · Space / ↑ / W jump · R retry.`; refresh(); $('play-mode').blur();
 }
@@ -1868,8 +1894,10 @@ function exitPlay() {
 }
 function endAttempt(outcome) {
   const run = finishAttempt(attempt, game, outcome, attempts.length, Math.floor(Math.random() * (MAX_SPLAT + 1)));
+  endTry(run);
   attempts.push(run); attempt = null; return run;
 }
+whenLeaving(() => { if (attempt?.ticks) endTry({ outcome: 'aborted', duration: attempt.ticks * STEP }); });
 function refreshCoinProgress() {
   const progress = $('coin-progress');
   progress.hidden = mode !== 'play' || !!recap || !game?.coinCount;
@@ -1886,7 +1914,7 @@ function retry() {
   if (mode !== 'play' || replayReturn) return;
   if (recap && !reducedMotion.matches) discardPage();
   else { tear = null; discarded.hidden = true; }
-  if (recap) { recap = null; attempts = []; deaths = 0; }
+  if (recap) { recap = null; attempts = []; deaths = 0; startLevelAgain(); }
   else if (attempt?.ticks) endAttempt('aborted');
   freshPage();
   message = 'Try again.'; refresh();
@@ -1948,7 +1976,7 @@ function startRecap() {
   endAttempt('won');
   if (starter) finishLevel(starter);
   message = 'Page complete! All runs are on the light table.';
-  if (!standalone) { activePage().beaten.add(gameplayText(level)); storeNotebook(); }
+  if (!standalone) { step('page_beaten'); activePage().beaten.add(gameplayText(level)); storeNotebook(); }
   showRecap(level, attempts);
 }
 function showRecap(page, runs) {
@@ -1968,7 +1996,7 @@ function playReplayMap() {
   pages[0] = pageDraft(recap.level, replayReturn.page && { id: replayReturn.page });
   ({ level, activeLayer, undo, redo } = pages[0]);
   replayReturn = null; starter = undefined; mode = 'edit'; $('map-maker').hidden = true;
-  enterPlay();
+  enterPlay(); startLevel();
 }
 function closeSharedReplay() {
   if (!replayReturn) return;
@@ -2094,7 +2122,7 @@ for (const button of document.querySelectorAll('[data-input]')) {
 }
 function input() {
   const pad = gamepad(), axis = pad?.axes[0] || 0, result = { left: axis < -.3 || !!pad?.buttons[14]?.pressed, right: axis > .3 || !!pad?.buttons[15]?.pressed, jump: !!pad?.buttons[0]?.pressed };
-  if (result.left || result.right || result.jump) touchInput(false);
+  if (result.left || result.right || result.jump) { touchInput(false); usedController(); }
   for (const key of keys) result[bindings[key] || key] = true;
   return result;
 }
@@ -2225,6 +2253,8 @@ if (standalone) {
   }
   $('editor-link').hidden = false;
   enterPlay();
+  // A replay's page shows someone else's run until the player chooses to play its map.
+  if (!replayPage) startLevel(starter);
 } else if (params.get('example') === '1') {
   openExample();
   // A reload then returns to this page as it was left.

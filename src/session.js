@@ -1,4 +1,5 @@
 // Who is signed in, on every page. Clerk loads in the background, so pages show up without waiting for it.
+import { failed, setSignedIn, track } from './analytics.js';
 import { cloudReady, loadMyName, playerLink, signInKey } from './cloud.js';
 
 const ACCOUNT = 'margin-of-error:account';
@@ -41,7 +42,9 @@ export function followUser(clerk, onUser) {
   update();
 }
 
-export async function signIn() {
+// `from` is what the player was doing.
+export async function signIn(from) {
+  track('sign_in_opened', { from });
   const clerk = await openSession();
   clerk.openSignIn({ withSignUp: true, fallbackRedirectUrl: location.href, signUpFallbackRedirectUrl: location.href });
 }
@@ -56,25 +59,28 @@ export async function linkOwnPage() {
 
 // Fills `place` with a sign-in button, or the account button of whoever is signed in.
 export async function showAccount(place) {
+  setSignedIn(!!lastPlayer());
   if (!cloudReady) return;
   const button = document.createElement('button'), account = document.createElement('div');
   button.type = 'button'; button.className = 'sign-in'; button.textContent = 'Sign in'; button.disabled = true;
   account.className = 'account-button'; accountButton = account;
   const show = user => { button.hidden = !!user; account.hidden = !user; };
   show(lastPlayer());
-  button.addEventListener('click', signIn);
+  button.addEventListener('click', () => signIn('button'));
   place.append(button, account);
   try {
     const clerk = await openSession();
     clerk.mountUserButton(account);
     button.disabled = false;
     followUser(clerk, user => {
-      show(user);
+      show(user); setSignedIn(!!user);
+      if (user && user !== lastPlayer()) track('signed_in');
       if (user) localStorage.setItem(ACCOUNT, user); else localStorage.removeItem(ACCOUNT);
       // The menu works without the link, so a failure here can wait for the next page.
       linkOwnPage().catch(() => {});
     });
   } catch {
+    failed('load sign-in');
     show(null);
     button.title = 'Sign-in could not load. Reload the page to try again.';
   }

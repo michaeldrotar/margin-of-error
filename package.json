@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@fontsource/caveat": "^5.3.1",
-    "convex": "^1.52.0"
+    "convex": "^1.52.0",
+    "posthog-js": "1.457.11"
   }
 }
