@@ -11,8 +11,9 @@ import { validateLevel, stringifyLevel, parseLevel, toWire, fromWire, encodeLeve
 import { layerItems, namedItems, newestFirst, box, itemsInBox, groupingAction, regroup, mergePaintedGroups, copyItems, pasteItems } from './selection.js';
 import { startGame, stepGame, STEP } from './engine.js';
 import { createCueSheet } from './cues.js';
+import { beforeStep, openStage, waking, watchStep } from './stage.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
-import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } from './replay.js';
+import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } from './replay.js';
 import { decodeReplay, decodeReplayCode, encodeReplay, MAX_REPLAY_FILE, REPLAY_EXTENSION, REPLAY_PREFIX, replayCode } from './replay-format.js';
 
 const $ = id => document.getElementById(id);
@@ -33,7 +34,7 @@ const { pages, active } = standalone ? { pages: [pageDraft(sampleLevel())], acti
 let pageIndex = active;
 let { level, activeLayer, undo, redo } = pages[pageIndex];
 let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), layerView = 'stack';
-let triggerId = null, gesture = null, drag = null, hover = null, game = null, deaths = 0, dirty = true;
+let triggerId = null, gesture = null, drag = null, hover = null, game = null, stage, deaths = 0, dirty = true;
 let marquee = null, layerDrag = null, itemDrag = null, layerRangeAnchor = null, treeRevision = 0, renderedTree = -1;
 let clickedTrigger = null;
 let canvasView = { x: 0, y: 0, width: level.width, height: level.height };
@@ -257,6 +258,15 @@ for (const [value, label, shortcut = String((paletteButtons.size + 1) % 10)] of 
   key.textContent = shortcut;
   key.setAttribute('aria-hidden', 'true');
   button.append(icon, text, key);
+  button.addEventListener('pointerenter', () => {
+    const start = performance.now(), type = () => brushDirections.get(value) ?? value;
+    const animate = now => {
+      const over = button.matches(':hover');
+      drawBrushIcon(icon, type(), over ? Math.max(0, now - start) / 1000 : undefined);
+      if (over) requestAnimationFrame(animate);
+    };
+    if (canHover.matches && !reducedMotion.matches) requestAnimationFrame(animate);
+  });
   button.addEventListener('click', () => {
     brush = brushDirections.get(value) ?? value;
     tool = 'paint';
@@ -729,8 +739,8 @@ function previewLevel(now) {
   const place = object => {
     const move = preview.moves.get(object.id);
     if (!move?.duration) return object;
-    const progress = Math.min(1, Math.max(0, elapsed) / move.duration);
-    return { ...object, x: move.x + (move.target.x - move.x) * progress, y: move.y + (move.target.y - move.y) * progress };
+    const progress = Math.min(1, Math.max(0, elapsed) / move.duration), wake = reducedMotion.matches ? 0 : waking(Math.max(0, elapsed));
+    return { ...object, home: object, wake, x: move.x + (move.target.x - move.x) * progress, y: move.y + (move.target.y - move.y) * progress };
   };
   return { ...level, layers: level.layers.map(layer => ({ ...layer, objects: layer.objects.map(place) })) };
 }
@@ -1443,11 +1453,11 @@ $('paste-items').addEventListener('click', async () => {
 
 function enterPlay() {
   if (mode === 'play') return;
-  try { validateLevel(level); game = startGame(level); }
+  try { validateLevel(level); freshPage(); }
   catch (error) { setMessage(error.message); return; }
   mode = 'play'; setActiveTrigger(null); gesture = null; drag = null; hover = null; deaths = 0; keys.clear();
   if (tool === 'trigger') tool = 'select';
-  attempts = []; attempt = beginAttempt(game); recap = null; tear = null; discarded.hidden = true;
+  attempts = []; recap = null; tear = null; discarded.hidden = true;
   const goal = game.coinCount ? 'Collect every coin to unlock the door.' : 'Reach the door.';
   message = `${goal} ← → / A D · Space / ↑ / W jump · R retry.`; refresh(); $('play-mode').blur();
 }
@@ -1459,7 +1469,7 @@ function exitPlay() {
   keys.clear(); selection.clear(); message = 'Back to the page. Your authored objects are unchanged.'; refresh(); $('edit-mode').blur();
 }
 function endAttempt(outcome) {
-  const run = finishAttempt(attempt, game, outcome, attempts.length);
+  const run = finishAttempt(attempt, game, outcome, attempts.length, Math.floor(Math.random() * (MAX_SPLAT + 1)));
   attempts.push(run); attempt = null; return run;
 }
 function refreshCoinProgress() {
@@ -1471,7 +1481,7 @@ function refreshCoinProgress() {
   }
 }
 function freshPage() {
-  game = startGame(level); attempt = beginAttempt(game); accumulator = 0;
+  game = startGame(level); attempt = beginAttempt(game); stage = reducedMotion.matches ? undefined : openStage(game); accumulator = 0;
   refreshCoinProgress();
 }
 function retry() {
@@ -1577,6 +1587,7 @@ function drawRecap() {
   }
   drawPage(ctx, page, {
     mode, game, recap: time >= intro ? replayFrame(runs, time - intro, recap) : null,
+    ...(time < intro && { stage, leaving: time }),
     animationTime: reducedMotion.matches ? 0 : Math.max(0, time - intro),
     ending: { layout, stamp, staple, actions, focused, circle, tries: runs.length },
   });
@@ -1687,15 +1698,20 @@ function discardPage() {
   discarded.getContext('2d').drawImage(canvas, 0, 0); discarded.hidden = false;
   tear = { phase: 'paper', time: 0 };
 }
+function drawPlaytest({ deathStain } = {}) {
+  const still = reducedMotion.matches;
+  drawPage(ctx, level, { mode, game, stage, animationTime: still ? 0 : last / 1000,
+    deathStain: deathStain && (still ? deathStain : { ...deathStain, age: tear.time }) });
+}
 function animateTear(elapsed) {
   tear.time += elapsed;
   if (tear.phase === 'splash') {
-    drawPage(ctx, level, { mode, game, deathStain: tear.stain });
+    drawPlaytest({ deathStain: tear.stain });
     if (tear.time < SPLASH_TIME) return;
     if (reducedMotion.matches) { tear = null; freshPage(); setMessage('Fresh page. Try again.'); }
     else { discardPage(); freshPage(); }
   } else if (tear.time >= TEAR_TIME) { discarded.hidden = true; tear = null; setMessage('Fresh page. Try again.'); }
-  drawPage(ctx, level, { mode, game });
+  drawPlaytest();
 }
 function frame(now) {
   const elapsed = Math.min(.08, Math.max(0, (now - last) / 1000)); last = now;
@@ -1717,7 +1733,9 @@ function frame(now) {
       accumulator += elapsed; const current = input();
       const remainingBefore = game.coinsRemaining.size;
       while (accumulator >= STEP && game.status === 'playing') {
+        const before = beforeStep(game);
         stepGame(game, current);
+        if (stage) watchStep(stage, game, before);
         recordAttempt(attempt, game);
         accumulator -= STEP;
       }
@@ -1730,7 +1748,7 @@ function frame(now) {
         $('deaths').textContent = deaths; setMessage(game.reason);
       } else if (game.status === 'won') startRecap();
       if (recap) drawRecap();
-      else drawPage(ctx, level, { mode, game, deathStain: tear?.stain, animationTime: reducedMotion.matches ? 0 : now / 1000 });
+      else drawPlaytest({ deathStain: tear?.stain });
     }
   } else {
     accumulator = 0;

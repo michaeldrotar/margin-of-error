@@ -141,7 +141,7 @@ test('shared replays preserve moving traps, coins, stains and handwritten reacti
       const y = game.objects.get(watched).y;
       if (motionTick === undefined && y !== initialY) { motionTick = attempt.ticks; movedY = y; }
     }
-    return { run: finishAttempt(attempt, game, game.status, index), motionTick, initialY, movedY };
+    return { run: finishAttempt(attempt, game, game.status, index, 4321 + index), motionTick, initialY, movedY };
   };
   const fall = capture([], 0, floor);
   const spikes = capture([9.45], 1, spike);
@@ -150,6 +150,8 @@ test('shared replays preserve moving traps, coins, stains and handwritten reacti
   const bytes = await encodeReplay(level, originalRuns), code = replayCode(bytes);
   const shared = await decodeReplayCode(` ${code.slice(0, 40)}\n${code.slice(40)} `);
   assert.deepEqual(shared, { level, runs: originalRuns });
+  const unshaped = originalRuns.map(run => ({ ...run, stain: run.stain && { ...run.stain, seed: undefined } }));
+  assert.deepEqual((await decodeReplay(await encodeReplay(level, unshaped))).runs.map(run => run.stain?.seed), [20, 21, undefined]);
   const unknownVersion = bytes.slice(); unknownVersion[3] = 57;
   await assert.rejects(decodeReplay(unknownVersion), /Unsupported replay file format/);
   const { runs } = shared;

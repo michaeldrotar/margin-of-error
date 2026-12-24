@@ -1,7 +1,7 @@
 import { DEATH_CAUSE, STEP } from './engine.js';
 import { decodeLevelCode, encodeLevelCode } from './format.js';
 import { TYPES, objects } from './level.js';
-import { OBJECT_FIELDS, PLAYER_FIELDS } from './replay.js';
+import { MAX_SPLAT, OBJECT_FIELDS, PLAYER_FIELDS } from './replay.js';
 import { codeLimit, decodeCode, encodeCode, gunzipFile, gzipFile } from './portable.js';
 
 const MAGIC = 'MOR1';
@@ -30,9 +30,10 @@ function checkRuns(runs) {
 export async function encodeReplay(level, runs) {
   checkRuns(runs);
   const map = await encodeLevelCode(level);
-  const recordings = runs.map(({ outcome, frames, tracks, ending, reaction, coinPickups }) => ({
+  const recordings = runs.map(({ outcome, frames, tracks, ending, stain, reaction, coinPickups }) => ({
     outcome, frames: Array.from(frames), tracks: tracks.map(({ id, frames }) => [id, Array.from(frames)]),
     ending, reaction,
+    ...(stain ? { splat: stain.seed } : {}),
     ...(coinPickups?.length ? { coins: coinPickups } : {}),
   }));
   const bytes = new TextEncoder().encode(JSON.stringify({ map, runs: recordings }));
@@ -66,7 +67,7 @@ function readPickups(pickups, coinIds, lastTick) {
 }
 
 function readRun(run, index, ids, coinIds) {
-  const { outcome, ending, reaction } = run;
+  const { outcome, ending, reaction, splat = index + 20 } = run;
   const frames = readFrames(run.frames, PLAYER_FIELDS, Infinity);
   check(frames[0] === 0);
   const lastTick = frames.at(-PLAYER_FIELDS), duration = lastTick * STEP;
@@ -83,7 +84,8 @@ function readRun(run, index, ids, coinIds) {
   check(outcome !== 'dead' || causes.has(ending.cause));
   check(reaction === null || (position(reaction) && ['Oof!', 'Yikes!'].includes(reaction.text) &&
     Number.isFinite(reaction.time) && reaction.time >= 0 && reaction.time <= duration));
-  const stain = outcome === 'dead' ? { x: ending.x, y: ending.y, seed: index + 20 } : null;
+  check(Number.isSafeInteger(splat) && splat >= 0 && splat <= MAX_SPLAT);
+  const stain = outcome === 'dead' ? { x: ending.x, y: ending.y, seed: splat } : null;
   return { frames, tracks, outcome, duration, stain, reaction, ending, ...(coinPickups.length ? { coinPickups } : {}) };
 }
 

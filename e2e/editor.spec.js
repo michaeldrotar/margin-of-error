@@ -1,6 +1,5 @@
 import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { decodeLevel, encodeLevel, stringifyLevel } from '../src/format.js';
 import { TYPES, objects, triggers, emptyLevel, paintObject, paintTrigger, addLayer, nextId, objectKey } from '../src/level.js';
 
@@ -25,6 +24,15 @@ const pixels = (page, points) => page.locator('#page').evaluate(async (canvas, p
     Math.floor(view.e + x * 30 * view.a), Math.floor(view.f + y * 30 * view.d), 1, 1,
   ).data));
 }, points);
+// Average colour of a patch, in cells, since single pixels fall on or between pencil strokes.
+const patch = (page, x, y, w, h) => page.locator('#page').evaluate(async (canvas, { x, y, w, h }) => {
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  const ctx = canvas.getContext('2d'), view = ctx.getTransform(), cell = 30 * view.a, size = v => Math.max(1, Math.round(v * cell));
+  const { data } = ctx.getImageData(Math.floor(view.e + x * cell), Math.floor(view.f + y * cell), size(w), size(h));
+  const sum = [0, 0, 0];
+  data.forEach((value, i) => { if (i % 4 < 3) sum[i % 4] += value; });
+  return sum.map(value => value / (data.length / 4));
+}, { x, y, w, h });
 async function addPage(page) {
   await page.getByRole('tab', { name: 'Pages', exact: true }).click();
   await page.getByRole('button', { name: 'Add page' }).click();
@@ -123,10 +131,8 @@ test('layer thumbnails, light table and solo show the layers in different ways',
   await hazard.click();
   await page.getByRole('button', { name: 'Solo', exact: true }).click();
   // The spike is visible, while the neighboring floor on another layer is absent.
-  await expect.poll(async () => {
-    const [[empty], [spike]] = await pixels(page, [[20.5, 14.65], [21.5, 14.65]]);
-    return empty - spike;
-  }).toBeGreaterThan(100);
+  const red = async x => (await patch(page, x + .1, 14.1, .8, .8))[0];
+  await expect.poll(async () => await red(20) - await red(21)).toBeGreaterThan(15);
   await page.getByRole('button', { name: 'Stack', exact: true }).click();
   await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'stack');
 });
@@ -140,11 +146,11 @@ test('selecting a covered spike reveals its shape in Stack view', async ({ page 
   await page.locator('#file').setInputFiles({ name: 'stacked.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   const spike = page.getByRole('button', { name: 'Select Spike 1, 1 cell' });
   await expect(spike).toBeVisible();
-  const colors = () => pixels(page, [[10.5, 8.62], [10.12, 8.62], [11.5, 8.62]]);
-  const [covered, , neighbor] = await colors();
+  const colors = () => Promise.all([10.4, 10.12, 11.4].map(x => patch(page, x, 8.45, x === 10.12 ? .08 : .2, .2)));
+  const [, , neighbor] = await colors(), blueness = ([r, , b]) => b - r;
   await spike.click();
   await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'stack');
-  await expect.poll(async () => (await colors())[0][2]).toBeGreaterThan(covered[2] + 60);
+  await expect.poll(async () => blueness((await colors())[0])).toBeGreaterThan(blueness(neighbor) + 40);
   const [blade, backing, adjacent] = await colors();
   expect(backing[0]).toBeGreaterThan(blade[0] + 30);
   expect(adjacent).toEqual(neighbor);
@@ -165,11 +171,11 @@ test('ungroup and regroup a floor, preview its trigger, and copy a mixed group a
   await expect.poll(async () => Number(await progress.getAttribute('value'))).toBeGreaterThan(initial);
   await page.keyboard.press('v');
   await draw(page, 5, 13);
-  const seam = async () => (await pixels(page, [[6 - 2 / 30, 13.5]]))[0][0];
+  const seam = async () => (await patch(page, 6 - 2 / 30, 13.2, 1 / 30, .6))[0];
   const groupedSeam = await seam();
   await page.keyboard.press('g');
   await expect(page.locator('#inspector')).toContainText('6 groups selected');
-  expect(await seam()).toBeLessThan(groupedSeam - 30);
+  expect(await seam()).toBeLessThan(groupedSeam - 12);
   await draw(page, 7, 12, 9, 13);
   await page.keyboard.press('g');
   await expect(page.locator('#inspector')).toContainText('3 cells · Layer 1');
@@ -299,19 +305,19 @@ test('a blocked layer move changes nothing, shows an error and highlights the ce
   await page.locator('#file').setInputFiles({ name: 'blocked.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   const step = page.locator('.layer-sheet').filter({ has: layer(page, 'Front') }).getByRole('button', { name: 'Select Step, 2 cells' });
   const redness = async (x, y) => {
-    const [[r, g, b]] = await pixels(page, [[x + .5, y + .5]]);
+    const [r, g, b] = await patch(page, x + .2, y + .2, .6, .6);
     return r - (g + b) / 2;
   };
   await step.click();
   await step.click({ button: 'right' });
   await page.getByRole('menu').getByRole('menuitem', { name: 'Send backward', exact: true }).click();
   await expect(page.locator('#message')).toHaveText("Can't move there. The highlighted cell on Middle is already taken.");
-  await expect.poll(() => redness(11, 14)).toBeGreaterThan(20);
+  await expect.poll(() => redness(11, 14)).toBeGreaterThan(35);
   expect(await redness(10, 14)).toBeLessThan(0);
   await expect(step).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
   await page.keyboard.press('Escape');
-  await expect.poll(() => redness(11, 14)).toBeLessThan(10);
+  await expect.poll(() => redness(11, 14)).toBeLessThan(20);
 });
 
 test('layers list their newest items first', async ({ page }) => {
@@ -934,20 +940,9 @@ test('a failed sheet tears away cleanly and its ink and traps return in the comp
   await page.mouse.move(0, 0);
   const canvas = page.locator('#page');
   await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
-  const stainArea = async () => {
-    const pixels = await canvas.evaluate(c => {
-      const cell = c.width / 32;
-      const ctx = c.getContext('2d');
-      return Array.from(ctx.getImageData(1.5 * cell, 12.7 * cell, 1.25 * cell, 1.25 * cell).data);
-    });
-    return createHash('sha256').update(Buffer.from(pixels)).digest('hex');
-  };
-  const trapPixels = () => canvas.evaluate(c => {
-    const ctx = c.getContext('2d');
-    return [[12.5, 16.5], [10.5, 13.65]].map(([x, y]) => (
-      ctx.getImageData(Math.floor(x * c.width / 32), Math.floor(y * c.height / 18), 1, 1).data[1]
-    ));
-  });
+  // The pencil lines wobble from frame to frame, so compare how much ink is on the paper.
+  const stainArea = async () => (await patch(page, 1.5, 12.7, 1.25, 1.25))[1];
+  const trapInk = () => Promise.all([[12.2, 16.2], [10.2, 13.2]].map(async ([x, y]) => (await patch(page, x, y, .6, .6))[1]));
   const noteInk = () => canvas.evaluate(c => {
     const cell = c.width / 32;
     const { data } = c.getContext('2d').getImageData(2 * cell, 11.4 * cell, 4 * cell, 1.6 * cell);
@@ -958,7 +953,7 @@ test('a failed sheet tears away cleanly and its ink and traps return in the comp
     return pixels;
   });
   const clean = await stainArea();
-  const cleanPixels = await trapPixels();
+  const cleanTraps = await trapInk();
   await page.locator('#discarded-page').evaluate(c => c.addEventListener('animationstart', () => { c.dataset.tearObserved = 'true'; }, { once: true }));
   await page.keyboard.down('ArrowLeft');
   await expect(page.locator('#deaths')).toHaveText('1');
@@ -970,8 +965,8 @@ test('a failed sheet tears away cleanly and its ink and traps return in the comp
   const replayControls = page.getByRole('group', { name: 'Game screen' }).getByRole('region', { name: 'Attempt replay' });
   const replayButton = replayControls.getByRole('button', { name: 'Replay ending' });
   await expect(replayButton).toBeHidden();
-  await expect.poll(stainArea).toBe(clean);
-  await expect.poll(trapPixels).toEqual(cleanPixels);
+  await expect.poll(async () => Math.abs(await stainArea() - clean)).toBeLessThan(4);
+  await expect.poll(async () => Math.max(...(await trapInk()).map((value, index) => Math.abs(value - cleanTraps[index])))).toBeLessThan(4);
   await page.keyboard.down('ArrowRight');
   await expect(page.locator('#message')).toContainText('Page complete');
   await page.keyboard.up('ArrowRight');
@@ -1004,7 +999,7 @@ test('a failed sheet tears away cleanly and its ink and traps return in the comp
   await replayControls.getByRole('button', { name: 'Skip to final sheet' }).click();
   await expect(replayStatus).toHaveText(finalStatus);
   await expect.poll(noteInk).toBe(finalInk);
-  await expect.poll(async () => Math.min(...(await trapPixels()).map((value, index) => cleanPixels[index] - value))).toBeGreaterThan(32);
+  await expect.poll(async () => Math.min(...(await trapInk()).map((value, index) => cleanTraps[index] - value))).toBeGreaterThan(12);
   await replayControls.getByRole('button', { name: 'Try again' }).click();
   await expect(replayControls).toBeHidden();
   await expect(page.locator('#deaths')).toHaveText('0');

@@ -46,7 +46,7 @@ function landOnFace(state, object, axis, direction) {
   if (bounce?.axis === axis && bounce.direction === direction) {
     p[velocity] = -direction * SPRING_JUMP;
     p.grounded = false; p.coyote = 0; p.jumpBuffer = 0;
-    state.events.push({ type: 'bounce' });
+    state.events.push({ type: 'bounce', id: object.id });
   } else {
     p[velocity] = 0;
     if (axis === 'y') p.grounded = direction > 0;
