@@ -4,7 +4,7 @@ import { convexTest } from 'convex-test';
 import { api, internal } from '../convex/_generated/api.js';
 import schema from '../convex/schema.js';
 import { packLevel, unpackLevel } from '../src/format.js';
-import { sampleLevel } from '../src/level.js';
+import { sampleLevel } from '../src/starters.js';
 
 const modules = {
   '../convex/_generated/api.js': () => import('../convex/_generated/api.js'),

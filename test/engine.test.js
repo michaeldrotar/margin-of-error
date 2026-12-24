@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TYPES, emptyLevel, sampleLevel, paintObject, paintTrigger, addLayer, nextId } from '../src/level.js';
+import { TYPES, emptyLevel, paintObject, paintTrigger, addLayer, nextId } from '../src/level.js';
+import { sampleLevel } from '../src/starters.js';
 import { DEATH_CAUSE, PLAYER, startGame, stepGame } from '../src/engine.js';
 
 function walkSample(jumps) {

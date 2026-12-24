@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { copyLevel } from '../src/copy.js';
 import { stringifyLevel } from '../src/format.js';
-import { sampleLevel } from '../src/level.js';
+import { sampleLevel } from '../src/starters.js';
 
 const nameOfCopy = (name, others = []) => copyLevel({ ...sampleLevel(), name }, others).name;
 

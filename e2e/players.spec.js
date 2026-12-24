@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { convexToJson } from 'convex/values';
 import { build, preview } from 'vite';
 import { packLevel } from '../src/format.js';
-import { sampleLevel } from '../src/level.js';
+import { sampleLevel } from '../src/starters.js';
 
 // The built site runs here with a stand-in for the database, so this needs no accounts. test/maps.test.js covers what the real one answers.
 const DATABASE = 'https://database.test', MAKER = 'Ada / Löve?';
