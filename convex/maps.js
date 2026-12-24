@@ -167,6 +167,24 @@ export const takeDown = internalMutation({
   handler: async (ctx, { page }) => takeOffline(ctx, await findLinkedMap(ctx, page) ?? fail('No such map.')),
 });
 
+// For the site's owner: npx convex run --deployment grateful-bandicoot-559 maps:addKeys
+// Gives a key to every player and published map that has none, and changes nothing else. Running it again is harmless.
+export const addKeys = internalMutation({
+  args: {},
+  handler: async ctx => {
+    const added = { players: 0, maps: 0 };
+    for (const { _id, key, addressKey } of await ctx.db.query('players').collect()) if (!addressKey) {
+      await ctx.db.patch('players', _id, { addressKey: await newKey(ctx, 'players'), linkedName: key });
+      added.players++;
+    }
+    for (const { _id, addressKey } of await ctx.db.query('maps').withIndex('by_publishedAt', q => q.gt('publishedAt', 0)).collect()) if (!addressKey) {
+      await ctx.db.patch('maps', _id, { addressKey: await newKey(ctx, 'maps') });
+      added.maps++;
+    }
+    return added;
+  },
+});
+
 async function publicMap(ctx, map) {
   const { page, owner, live } = map, player = await ctx.db.get('players', owner);
   return { page, address: mapAddress(map), title: live.title, maker: player.name, makerAddress: playerAddress(player), data: await bodyOf(ctx, live.body) };

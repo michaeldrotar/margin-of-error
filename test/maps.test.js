@@ -159,6 +159,24 @@ test('addresses follow a rename, and every older one keeps opening', async () =>
   assert.equal(await guest.query(api.maps.shared, { page: after.address }), null);
 });
 
+test('players and maps from before keys get one, and links by name stay with their player', async () => {
+  const { guest, ada, ben } = setUp();
+  const add = (as, page, maker, base = 0, title = maker) => as.mutation(api.maps.save, { page, data: pageData(title), base, beaten: true })
+    .then(({ revision }) => as.mutation(api.maps.publish, { page, revision, maker }));
+  await add(ada, PAGE, 'Ada');
+  await guest.run(async ctx => {
+    for (const table of ['players', 'maps']) for (const { _id } of await ctx.db.query(table).collect()) await ctx.db.patch(table, _id, { addressKey: undefined });
+  });
+  assert.deepEqual(await guest.mutation(internal.maps.addKeys), { players: 1, maps: 1 });
+  const { address, makerAddress } = await guest.query(api.maps.shared, { page: PAGE });
+  assert.ok(keyIn(address) && keyIn(makerAddress));
+  assert.deepEqual(await guest.mutation(internal.maps.addKeys), { players: 0, maps: 0 }, 'keys never change');
+
+  await add(ada, PAGE, 'Zoë', 1);
+  await refuses(add(ben, OTHER, 'ada'), /already uses/);
+  assert.equal((await guest.query(api.maps.player, { name: 'Ada', ...firstPage })).name, 'Zoë');
+});
+
 test('deleting a page removes its link and everything kept for it', async () => {
   const { guest, ada } = setUp();
   await ada.mutation(api.maps.save, { page: PAGE, data: pageData('Gone'), base: 0, beaten: true });
