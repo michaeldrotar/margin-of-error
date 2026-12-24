@@ -1,10 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { DEMO } from '../src/demo.js';
 import { decodeLevel, stringifyLevel } from '../src/format.js';
 import { rerunAttempt } from '../src/replay.js';
-import { decodeReplayCode } from '../src/replay-format.js';
+import { decodeReplay } from '../src/replay-format.js';
 import { ZONES } from '../src/routes.js';
 import { sampleLevel, starterLevel } from '../src/starters.js';
 import runs from './starter-runs.json' with { type: 'json' };
@@ -19,6 +18,6 @@ for (const { id } of ZONES.flatMap(zone => zone.levels)) {
 }
 
 test('the homepage replay plays the example page as it is now', async () => {
-  const { level } = await decodeReplayCode(DEMO);
+  const { level } = await decodeReplay(await readFile(new URL('../src/demo.moe-replay', import.meta.url)));
   assert.equal(stringifyLevel(level), stringifyLevel(sampleLevel()));
 });
