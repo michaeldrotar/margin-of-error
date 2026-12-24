@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
-import { PAGES } from './src/routes.js';
+import { PAGES, pageAddress } from './src/routes.js';
 
 // Search engines and link previews need absolute URLs. Vercel supplies the production domain at build time.
 const siteUrl = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || 'playmarginoferror.com'}`;
@@ -24,21 +24,36 @@ const crawlerFilesPlugin = {
 };
 
 // Gives each address its own HTML file, so search engines and link previews see that address.
+// `home.html` is the homepage, and `index.html` is the game and the editor.
 const pageFilesPlugin = {
   name: 'page-files',
   enforce: 'post',
+  configureServer({ middlewares }) {
+    middlewares.use((request, _, next) => { request.url = request.url.replace(/^\/(?=\?|$)/, '/home.html'); next(); });
+  },
   generateBundle(_, bundle) {
-    const html = bundle['index.html'].source;
-    for (const path of Object.keys(PAGES)) {
-      if (path !== '/') this.emitFile({ type: 'asset', fileName: `${path.slice(1)}.html`, source: html.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`) });
+    const app = bundle['index.html'].source, home = bundle['home.html'].source;
+    delete bundle['index.html']; delete bundle['home.html'];
+    for (const [path, page] of Object.entries(PAGES)) {
+      this.emitFile({ type: 'asset', fileName: `${path.slice(1) || 'index'}.html`, source: page === 'home' ? home : app.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`) });
     }
   },
+};
+
+// Sends links that name another page in the query on their way before the homepage shows.
+const oldLinksPlugin = {
+  name: 'old-links',
+  transformIndexHtml: (html, { path }) => path === '/home.html' ? [{
+    tag: 'script', injectTo: 'head-prepend',
+    children: `{ const address = (${pageAddress})(location.href); if (address.pathname !== location.pathname) location.replace(address); }`,
+  }] : html,
 };
 
 export default defineConfig(({ mode }) => ({
   // Root URLs let nested addresses load the same files. The offline file has nothing else to load.
   base: mode === 'offline' ? './' : '/',
-  plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin],
+  plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin, oldLinksPlugin],
+  build: { rollupOptions: { input: ['index.html', 'home.html'] } },
   ...(mode === 'offline' && {
     build: { outDir: 'dist-offline', copyPublicDir: false, modulePreload: false },
     plugins: [

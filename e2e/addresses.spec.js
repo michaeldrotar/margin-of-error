@@ -36,6 +36,15 @@ test('the game and the editor open from their own addresses, links and reloads',
   }
 });
 
+test('the homepage leads to the game and the editor', async ({ page }) => {
+  await page.goto(site);
+  await page.getByRole('link', { name: 'Play' }).first().click();
+  await expect(page).toHaveURL(`${site}/play`);
+  await page.goBack();
+  await page.getByRole('link', { name: 'Make a level' }).first().click();
+  await expect(page).toHaveURL(`${site}/editor`);
+});
+
 test('nested addresses load scripts and styles', async ({ page }) => {
   const loaded = {};
   page.on('response', response => { loaded[response.request().resourceType()] = response.headers()['content-type']; });
@@ -61,4 +70,10 @@ test('links that name the game in the query open it, along with any replay', asy
   await page.getByRole('button', { name: 'Close replay' }).click();
   await expect(page).toHaveURL(`${site}/play`);
   await expect(playfield(page)).toHaveAccessibleDescription(/Mind the margin/);
+});
+
+test('a link that names the example opens it in the editor', async ({ page }) => {
+  await page.goto(`${site}/?example=1`);
+  await expect(page).toHaveURL(`${site}/editor`);
+  await expect(title(page)).toHaveValue('Mind the margin');
 });

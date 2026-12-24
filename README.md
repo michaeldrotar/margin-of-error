@@ -11,11 +11,14 @@ npm run dev -- --port 4173
 
 | Address | Opens |
 | --- | --- |
+| [`/`](http://127.0.0.1:4173/) | The homepage, which shows the game off and links to the other two. |
 | [`/play`](http://127.0.0.1:4173/play) | The game, with the bundled page that uses every kind of tile and hides a few traps. |
-| [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. `/` opens it too. |
+| [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with the bundled page alongside your own pages. |
 
-[src/routes.js](src/routes.js) lists what each address opens. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `/?play=1#replay=…` links open the matching address.
+[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `/?play=1#replay=…` links open the matching address.
+
+The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, and copy the replay code into [src/demo.js](src/demo.js). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
 
 The offline HTML file has a single address and switches between the game and the editor by itself.
 
