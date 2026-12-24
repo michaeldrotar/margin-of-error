@@ -1,6 +1,6 @@
 import { DEATH_CAUSE, PLAYER, STEP, overlaps } from './engine.js';
 import { layoutHandwriting } from './handwriting.js';
-import { movements, triggers } from './level.js';
+import { triggers } from './level.js';
 
 const EVERY = 4; // 30 Hz poses from the 120 Hz simulation.
 export const PLAYER_FIELDS = 6;
@@ -26,11 +26,7 @@ const playerCenter = player => ({ x: player.x + player.w / 2, y: player.y + play
 
 export function beginAttempt({ player, level, objects }) {
   const ids = new Set();
-  for (const trigger of triggers(level)) {
-    for (const movement of movements(trigger)) {
-      for (const target of movement.targets) ids.add(target.id);
-    }
-  }
+  for (const trigger of triggers(level)) for (const target of trigger.targets) ids.add(target.id);
   const tracks = Array.from(ids, id => {
     const object = objects.get(id);
     return { object, x: object.x, y: object.y, frames: [] };

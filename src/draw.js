@@ -1,4 +1,4 @@
-import { TYPES, SOURCES, STUDIO_VERSION, SPRING_SURFACE, BUZZSAW_RADIUS, COIN_RADIUS, isSpike, isSpring, isMovable, rotation, objectKey, triggerItemKey, destination, triggers } from './level.js';
+import { TYPES, SPRING_SURFACE, BUZZSAW_RADIUS, COIN_RADIUS, isSpike, isSpring, isMovable, rotation, objectKey, triggerItemKey, destination } from './level.js';
 import { PLAYER, overlaps } from './engine.js';
 import { spikeTriangles } from './terrain.js';
 import { drawHandwriting, layoutHandwriting } from './handwriting.js';
@@ -35,10 +35,6 @@ function pencilLine(ctx, points, color = GRAPHITE, width = 1.5, seed = 1) {
   const rng = random(seed);
   ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   ctx.beginPath(); points.forEach(([x, y], i) => { const dx = (rng() - .5) * .9, dy = (rng() - .5) * .9; if (!i) ctx.moveTo(x + dx, y + dy); else ctx.lineTo(x + dx, y + dy); }); ctx.stroke();
-}
-
-function lettering(ctx, text, x, y, size = 13, color = GRAPHITE, align = 'left') {
-  ctx.font = handFont(size); ctx.textAlign = align; ctx.fillStyle = color; ctx.fillText(text, x, y);
 }
 
 function layoutHeading(ctx, { name, note }, width, height) {
@@ -200,13 +196,11 @@ function cellOutline(ctx, x, y, color, dashed = false) {
   ctx.save(); ctx.strokeStyle = color; ctx.lineWidth = 1.6; ctx.setLineDash(dashed ? [4, 3] : []); ctx.strokeRect(x * CELL + 1, y * CELL + 1, CELL - 2, CELL - 2); ctx.restore();
 }
 
-function triggerIcon(ctx, x, y, active, label, source) {
-  const color = source === SOURCES.OBJECT ? '#546b99' : source === SOURCES.EITHER ? '#617b48' : RED;
+function triggerIcon(ctx, x, y, active) {
   ctx.save(); ctx.translate(x * CELL, y * CELL);
-  ctx.fillStyle = `${source === undefined ? '#bc554b' : color}${active ? '30' : '19'}`; ctx.fillRect(2, 2, CELL - 4, CELL - 4);
-  ctx.strokeStyle = color; ctx.lineWidth = 1.3; ctx.setLineDash([3, 2]); ctx.strokeRect(3, 3, CELL - 6, CELL - 6); ctx.setLineDash([]);
-  pencilLine(ctx, [[14, 6], [9, 17], [16, 17], [13, 25], [23, 12], [15, 12], [18, 6]], color, 1.4, 8);
-  if (label) { ctx.fillStyle = PAPER; ctx.fillRect(3, -10, 20, 13); lettering(ctx, label, 4, 0, 12, color); }
+  ctx.fillStyle = `#bc554b${active ? '30' : '19'}`; ctx.fillRect(2, 2, CELL - 4, CELL - 4);
+  ctx.strokeStyle = RED; ctx.lineWidth = 1.3; ctx.setLineDash([3, 2]); ctx.strokeRect(3, 3, CELL - 6, CELL - 6); ctx.setLineDash([]);
+  pencilLine(ctx, [[14, 6], [9, 17], [16, 17], [13, 25], [23, 12], [15, 12], [18, 6]], RED, 1.4, 8);
   ctx.restore();
 }
 
@@ -303,7 +297,7 @@ function itemOutline(ctx, cells, color, inset = 2) {
 const SELECTED = { wash: '#dfeef8da', fill: '#8db9d6', ink: BLUE }, IN_THE_WAY = { wash: '#f8e0dbf0', fill: '#e2a199', ink: RED };
 const ACTIVE_TRIGGER = { wash: '#f4d6cedb', fill: '#e2a199', ink: RED };
 // Highlighted shapes draw above everything else in their cells so they read through any stack.
-function drawSelection(ctx, tiles, triggerCells, numbers, { wash, fill, ink } = SELECTED) {
+function drawSelection(ctx, tiles, triggerCells, { wash, fill, ink } = SELECTED) {
   if (!tiles.length && !triggerCells.length) return;
   const cells = new Map(), items = new Map();
   for (const cell of [...tiles, ...triggerCells]) {
@@ -315,7 +309,7 @@ function drawSelection(ctx, tiles, triggerCells, numbers, { wash, fill, ink } = 
   ctx.fillStyle = wash;
   for (const { x, y } of cells.values()) ctx.fillRect(x * CELL, y * CELL, CELL, CELL);
   drawObjects(ctx, tiles, fill, true, { tint: ink });
-  for (const { x, y, trigger } of triggerCells) triggerIcon(ctx, x, y, true, numbers?.get(trigger.id), trigger.source);
+  for (const { x, y } of triggerCells) triggerIcon(ctx, x, y, true);
   for (const itemCells of items.values()) itemOutline(ctx, itemCells, ink);
   ctx.restore();
 }
@@ -545,12 +539,11 @@ function drawEndingAction(ctx, id, box, unit, progress, circle) {
 }
 
 export function drawPage(ctx, level, options = {}) {
-  const { mode = 'edit', game, hidden = new Set(), selected = new Set(), activeLayer, layerView, trigger, movement = trigger,
-    triggerTool, baseline, paths = [], drag, draggingTargets, hover, connectionOutline, brushPreview, marquee, inTheWay = [], deathStain, recap, ending, animationTime = 0,
+  const { mode = 'edit', game, hidden = new Set(), selected = new Set(), activeLayer, layerView, trigger, triggerTool, showPath,
+    drag, draggingTargets, hover, connectionOutline, brushPreview, marquee, inTheWay = [], deathStain, recap, ending, animationTime = 0,
     view = { x: 0, y: 0, width: level.width, height: level.height } } = options;
   const playing = mode === 'play', light = !playing && layerView === 'light';
   const spin = animationTime * 9;
-  const numbers = !playing && level.version === STUDIO_VERSION ? new Map(triggers(level).map((t, i) => [t.id, `T${i + 1}`])) : null;
   const w = level.width * CELL, h = level.height * CELL, scale = ctx.canvas.width / (view.width * CELL);
   ctx.setTransform(scale, 0, 0, scale, -view.x * CELL * scale, -view.y * CELL * scale); ctx.save();
   if (playing) { ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip(); }
@@ -575,12 +568,6 @@ export function drawPage(ctx, level, options = {}) {
   const coinVisible = object => object.type !== TYPES.COIN || (recap ? !recap.collectedCoins.has(object.id) : game.coinsRemaining.has(object.id));
   const doorLocked = playing && (recap
     ? level.layers.some(layer => layer.objects.some(o => o.type === TYPES.COIN && coinVisible(o))) : game.coinsRemaining.size > 0);
-  const drawGhosts = (tiles, alpha) => {
-    ctx.save();
-    ctx.globalAlpha = alpha;
-    drawObjects(ctx, tiles, pattern, false);
-    ctx.restore();
-  };
   const offsetTile = (tile, position, offset) => ({ ...tile, x: position.x + (offset?.x ?? 0), y: position.y + (offset?.y ?? 0) });
   const authored = tile => offsetTile(tile, tile, !draggingTargets && selected.has(objectKey(tile.group)) ? drag : null);
   for (const [index, layer] of level.layers.entries()) {
@@ -597,7 +584,7 @@ export function drawPage(ctx, level, options = {}) {
     if (!playing) for (const t of layer.triggers) {
       const chosen = selected.has(triggerItemKey(t));
       const offset = !draggingTargets && chosen ? drag : null;
-      for (const c of t.cells) triggerIcon(ctx, c.x + (offset?.x ?? 0), c.y + (offset?.y ?? 0), chosen || trigger?.id === t.id, numbers?.get(t.id), t.source);
+      for (const c of t.cells) triggerIcon(ctx, c.x + (offset?.x ?? 0), c.y + (offset?.y ?? 0), chosen || trigger?.id === t.id);
     }
   }
   if (!ending) drawPageHeading(ctx, heading);
@@ -631,8 +618,8 @@ export function drawPage(ctx, level, options = {}) {
         const pos = authored(o), chosen = selected.has(objectKey(o.group));
         if (light && isSpike(o.type)) drawSpike(ctx, { ...o, ...pos }, null, sheetTint(index), CELL, layer.id === activeLayer ? 2.1 : 1.4);
         if (light && layer.id === activeLayer && !chosen && o.type === TYPES.BLOCK) cellOutline(ctx, pos.x, pos.y, `${sheetTint(index)}80`);
-        if (chosen) selectedTiles.push(triggerTool && movement && isMovable(o.type)
-          ? offsetTile(o, destination(movement, o, baseline), draggingTargets ? drag : null) : pos);
+        if (chosen) selectedTiles.push(triggerTool && trigger && isMovable(o.type)
+          ? offsetTile(o, destination(trigger, o), draggingTargets ? drag : null) : pos);
       }
       for (const t of layer.triggers) {
         if ((triggerTool && t === trigger) || !selected.has(triggerItemKey(t))) continue;
@@ -640,27 +627,25 @@ export function drawPage(ctx, level, options = {}) {
         for (const c of t.cells) selectedTriggerCells.push({ x: c.x + (offset?.x ?? 0), y: c.y + (offset?.y ?? 0), trigger: t });
       }
     }
-    for (const path of paths) {
-      const targets = new Map(path.movement.targets.map(target => [target.id, target]));
-      const moving = draggingTargets && path.movement === movement;
-      const moves = [], starts = [];
+    if (trigger && showPath) {
+      const targets = new Map(trigger.targets.map(target => [target.id, target]));
+      const moves = [];
       for (const tile of visible.values()) {
-        const offset = moving && isMovable(tile.type) && selected.has(objectKey(tile.group)) ? drag : null;
+        const offset = draggingTargets && isMovable(tile.type) && selected.has(objectKey(tile.group)) ? drag : null;
         const target = targets.get(tile.id);
-        const from = path.baseline?.get(tile.id) ?? tile;
-        if (path.movement === movement && (from.x !== tile.x || from.y !== tile.y)) starts.push(offsetTile(tile, from));
         if (!target && !offset) continue;
-        const to = offsetTile(tile, target ?? from, offset);
-        if (from.x !== to.x || from.y !== to.y) moves.push({ from, to });
+        const to = offsetTile(tile, target ?? tile, offset);
+        if (tile.x !== to.x || tile.y !== to.y) moves.push({ from: tile, to });
       }
-      drawGhosts(starts, .22);
-      drawGhosts(moves.map(move => move.to), .31);
+      ctx.save(); ctx.globalAlpha = .31;
+      drawObjects(ctx, moves.map(move => move.to), pattern, false);
+      ctx.restore();
       for (const { from, to } of moves) movementArrow(ctx, from, to);
     }
     if (light) registrationMarks(ctx, w, h, level.layers.length - hidden.size);
-    drawSelection(ctx, selectedTiles, selectedTriggerCells, numbers);
-    drawSelection(ctx, inTheWay.filter(item => !item.trigger), inTheWay.filter(item => item.trigger), numbers, IN_THE_WAY);
-    if (triggerTool && trigger) drawSelection(ctx, [], trigger.cells.map(cell => ({ ...cell, trigger })), numbers, ACTIVE_TRIGGER);
+    drawSelection(ctx, selectedTiles, selectedTriggerCells);
+    drawSelection(ctx, inTheWay.filter(item => !item.trigger), inTheWay.filter(item => item.trigger), IN_THE_WAY);
+    if (triggerTool && trigger) drawSelection(ctx, [], trigger.cells.map(cell => ({ ...cell, trigger })), ACTIVE_TRIGGER);
     if (marquee) {
       const { left, top, right, bottom } = marquee;
       const x = left * CELL, y = top * CELL, width = (right - left + 1) * CELL, height = (bottom - top + 1) * CELL;

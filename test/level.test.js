@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { TYPES, STUDIO_VERSION, emptyLevel, sampleLevel, sampleStudioLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, layerShift, moveSelectionLayers, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
+import { TYPES, emptyLevel, sampleLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, layerShift, moveSelectionLayers, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
 import { encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, stringifyLevel, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
 import { box, copyItems, itemsInBox, itemsOnLayers, pasteItems, regroup } from '../src/selection.js';
 
@@ -40,7 +40,7 @@ test('off-page tiles retain their positions and packed trigger offsets in drafts
   assert.deepEqual(copy.level.layers[0].objects.slice(-3).map(tile => tile.x), [-3, -2, -1]);
 });
 
-test('compact codes preserve group names and animation paths, and older files and codes still open', async () => {
+test('compact codes preserve group names and trigger paths, and older files and codes still open', async () => {
   const legacyJson = '{"v":1,"r":1,"n":"Legacy","s":[8,6],"l":[[1,"Graphite",[[2,0,36,2]],[]]]}';
   const legacy = Buffer.concat([Buffer.from('MOE1'), gzipSync(legacyJson)]);
   const legacyLevel = await decodeLevel(legacy);
@@ -48,7 +48,7 @@ test('compact codes preserve group names and animation paths, and older files an
   assert.deepEqual(legacyLevel.layers[0].objects, [{ id: 2, type: TYPES.BLOCK, x: 4, y: 4, group: 2 }]);
   assert.deepEqual(await decodeLevelCode('MOE:' + legacy.toString('base64url')), legacyLevel);
 
-  const level = sampleStudioLevel();
+  const level = sampleLevel();
   level.names = { [triggerKey(triggers(level)[0].id)]: 'Bring up the spikes' };
   const code = await encodeLevelCode(level);
   assert.ok(code.length < 600);
@@ -93,18 +93,18 @@ test('mixed groups retain trigger links across layers when ungrouped, copied, or
 });
 
 test('ungrouping a trigger gives each cell its own trigger with the same settings and motion', () => {
-  const level = emptyLevel(16, 12, 'Split', STUDIO_VERSION), [terrain, events] = level.layers;
+  const level = emptyLevel(16, 12, 'Split'), [terrain, events] = level.layers;
   const block = paintObject(level, terrain.id, TYPES.BLOCK, 2, 8);
   const trigger = paintTrigger(level, events.id, 3, 7);
   for (const x of [4, 5]) paintTrigger(level, events.id, x, 7, trigger.id);
   trigger.repeat = true;
-  trigger.clips[0].targets = [{ id: block.id, x: 2, y: 4 }];
+  trigger.targets = [{ id: block.id, x: 2, y: 4 }];
   const selection = regroup(level, itemsOnLayers([events]));
   assert.deepEqual(events.triggers.map(t => t.cells), [3, 4, 5].map(x => [{ x, y: 7 }]));
   assert.deepEqual(selection, new Set(events.triggers.map(triggerItemKey)));
   for (const part of events.triggers) {
     assert.equal(part.repeat, true);
-    assert.deepEqual(part.clips[0].targets, trigger.clips[0].targets);
+    assert.deepEqual(part.targets, trigger.targets);
   }
   validateLevel(level);
 });
@@ -124,7 +124,7 @@ test('painted groups move together, cannot collide on their layer, and can overl
 });
 
 test('selections move between layers as a unit and keep their trigger links and names', () => {
-  const level = emptyLevel(16, 12, 'Layers', 1, ['A', 'B', 'C', 'D', 'E']), [a, b, c, d, e] = level.layers;
+  const level = emptyLevel(16, 12, 'Layers', ['A', 'B', 'C', 'D', 'E']), [a, b, c, d, e] = level.layers;
   const group = nextId(level);
   const tiles = [3, 4].map(x => paintObject(level, c.id, TYPES.BLOCK, x, 6, group));
   const trigger = paintTrigger(level, d.id, 3, 6);
@@ -149,7 +149,7 @@ test('selections move between layers as a unit and keep their trigger links and 
 });
 
 test('a layer move is blocked by other items in any destination cell and reports those cells', () => {
-  const level = emptyLevel(16, 12, 'Layers', 1, ['Back', 'Middle', 'Front']), [back, middle, front] = level.layers;
+  const level = emptyLevel(16, 12, 'Layers', ['Back', 'Middle', 'Front']), [back, middle, front] = level.layers;
   const group = nextId(level);
   for (const x of [3, 4, 5]) paintObject(level, front.id, TYPES.BLOCK, x, 6, group);
   paintObject(level, middle.id, TYPES.BLOCK, 8, 6, group);

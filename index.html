@@ -19,7 +19,7 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="inkmark" aria-hidden="true"><i></i><i></i></span><div><h1>Margin of Error<span>.</span></h1><p id="edition">THE NOTEBOOK / FOUNDATION BUILD</p></div></div>
-    <div class="file-actions"><a id="game-link" class="switch" href="?play=1">Play game</a><a id="studio-switch" class="switch" href="?studio=1">Motion Studio ↗</a><button id="new">New page</button><button id="example">Example</button><button id="import">Open file</button><button id="export">Export .moe</button><button id="map-codes" class="outline" aria-haspopup="dialog">Copy / paste map</button><input id="file" type="file" accept=".moe,.json,application/octet-stream,application/json" hidden></div>
+    <div class="file-actions"><a id="game-link" class="switch" href="?play=1">Play game</a><button id="new">New page</button><button id="example">Example</button><button id="import">Open file</button><button id="export">Export .moe</button><button id="map-codes" class="outline" aria-haspopup="dialog">Copy / paste map</button><input id="file" type="file" accept=".moe,.json,application/octet-stream,application/json" hidden></div>
     <div class="replay-actions"><button id="open-replay" aria-haspopup="dialog">Open replay</button><button id="share-replay" aria-haspopup="dialog" hidden>Share replay</button><button id="close-replay" hidden>Close replay</button><a id="editor-link" class="switch" href="?" hidden>Level editor</a></div>
   </header>
   <main class="workbench">
@@ -53,7 +53,6 @@
         </div>
       </div></div>
       <div id="page-footer" class="page-footer"><div id="message" role="status" aria-live="polite">Ready.</div><div id="play-stats" hidden><span id="coin-progress" aria-live="polite" hidden></span><span>Ink blots: <b id="deaths">0</b></span><button id="retry">↻ Retry</button></div><div id="active-layer-label" class="small" hidden></div><div id="coords" class="small">32 × 18</div></div>
-      <section id="motion-log" class="motion-log" hidden><span class="tiny">LIVE MOTION EVENTS</span><div id="motion-events">Move into a trigger to see the chain.</div></section>
       <div class="touch-controls" id="touch" hidden><div><button data-input="left" aria-label="Move left">←</button><button data-input="right" aria-label="Move right">→</button></div><div><button data-input="jump" aria-label="Jump">↑ Jump</button></div></div>
       <p class="canvas-help" id="warnings"></p>
       <div class="page-caption">
@@ -62,7 +61,7 @@
       </div>
     </section>
     <aside id="layers-panel" class="panel layers" aria-label="Layers and selection">
-      <div id="editor-tabs" class="editor-tabs" role="tablist" aria-label="Notebook panels"><button id="pages-tab" role="tab" aria-controls="page-section" data-side-panel="pages">Pages</button><button id="layers-tab" role="tab" aria-controls="layer-section" data-side-panel="layers">Layers</button><button id="movements-tab" role="tab" aria-controls="animation-pane" data-side-panel="animations" hidden>Movements</button></div>
+      <div id="editor-tabs" class="editor-tabs" role="tablist" aria-label="Notebook panels"><button id="pages-tab" role="tab" aria-controls="page-section" data-side-panel="pages">Pages</button><button id="layers-tab" role="tab" aria-controls="layer-section" data-side-panel="layers">Layers</button></div>
       <section id="page-section" role="tabpanel" aria-labelledby="pages-tab" hidden>
         <div class="panel-heading"><h2>Pages</h2><button id="add-page">＋ Add page</button></div>
         <div id="page-list" class="page-list"></div>
@@ -73,7 +72,6 @@
       <div class="layer-controls"><button id="add-layer" title="Add layer" aria-label="Add layer">＋ Add</button><button id="layer-up" title="Move layer up" aria-label="Move layer up">↑</button><button id="layer-down" title="Move layer down" aria-label="Move layer down">↓</button><button id="remove-layer" title="Delete layer" aria-label="Delete layer">−</button></div>
       <div id="layer-list" class="layer-list"></div>
       </section>
-      <section id="animation-pane" role="tabpanel" aria-labelledby="movements-tab" class="animation-pane" hidden><div class="panel-heading"><h2>Trigger movements</h2></div><p class="small">Choose a movement to set where its tiles go.</p><div id="sequence-list" class="sequence-list"></div></section>
       <section id="trigger-settings" aria-labelledby="trigger-settings-title" hidden>
         <div class="divider"></div>
         <div class="panel-heading"><h2 id="trigger-settings-title"></h2></div>

@@ -15,7 +15,7 @@ Open [the standalone game](http://127.0.0.1:4173/?play=1) to play the bundled pa
 
 Run `npm run build:offline` and open [margin-of-error.html](dist-offline/margin-of-error.html) directly in a browser. You can send someone that one HTML file so they can play and edit maps offline.
 
-In the editor, open **Copy / paste map** and choose **Copy this map**. Send the copied text to someone with the HTML file. They open **Copy / paste map**, paste it, select **Open map**, and choose **Play test**. **Open map** and **Open file** add the map as a new page and keep the current page as it was. Pasting a map code directly into the editor also opens the dialog. Open Motion Studio first for a Studio map.
+In the editor, open **Copy / paste map** and choose **Copy this map**. Send the copied text to someone with the HTML file. They open **Copy / paste map**, paste it, select **Open map**, and choose **Play test**. **Open map** and **Open file** add the map as a new page and keep the current page as it was. Pasting a map code directly into the editor also opens the dialog.
 
 The editor and code dialog show a live progress bar for the 1,900-character chat budget. The dialog also shows the paste limit for longer codes.
 
@@ -40,7 +40,7 @@ Set a **Page title** and an optional **Page note** to write a hint or taunt acro
 - To move part of a floor, select the floor and press **G** to ungroup it. Box-select the tiles that should move and press **G** again to group them. With the Trigger tool, select the trigger and drag that group to its destination. Arrows show the path and faded tiles show where it lands.
 - Use **⌘/Ctrl+C** and **⌘/Ctrl+V** or **Copy selection** and **Paste selection**. Copy a trigger and its target groups together to preserve their links in the pasted copy.
 
-The **Layer view** controls are available in both editors. **Stack** shows the usual order, **Light table** overlays tinted transparent sheets, and **Solo** isolates the selected layer. Each layer lists its contents and shows a thumbnail. Viewing modes do not change the level or its export.
+The **Layer view** controls change how layers are drawn. **Stack** shows the usual order, **Light table** overlays tinted transparent sheets, and **Solo** isolates the selected layer. Each layer lists its contents and shows a thumbnail. Viewing modes do not change the level or its export.
 
 Use A/D or left/right to move, Space/W/up to jump, and R to retry. Escape returns to editing from a playtest. Touch and gamepad movement and jumping are also supported. Phones and tablets show the arrows at the bottom left of the level and **Jump** at the bottom right, and so does any other touch screen once you touch it. Pressing a movement key or a controller button hides them. On a phone, tablet or narrow window the play screen fits the display upright or sideways.
 
@@ -56,18 +56,7 @@ A regular jump has a fixed arc. On flat ground it rises **1.14 cells** and trave
 
 A **Small Spike** is half the height and width of a standard spike. A **Spike Line** packs three short teeth into one cell. A spike's flat base is solid. Point it downward to make the base walkable. The point and sloped sides are deadly. A **Buzzsaw** occupies one cell and is lethal around the entire blade.
 
-The player's collision box is **0.72 × 0.76 cells**. Touch a coin to collect it. Collecting every coin unlocks the door, and each retry restores the coins. An unlocked door completes the page once it stops moving and at least 90% of the player's collision box is inside its cell. Triggers fire as soon as the box overlaps a marked cell. Studio object triggers use the same overlap rule with the moving tile.
-
-## Motion Studio
-
-[Open Motion Studio](http://127.0.0.1:4173/?studio=1) to experiment with animation sequences. The classic editor and Studio keep independent local drafts.
-
-- Draw a trigger and choose whether the **player**, a **moving object**, or **either** activates it.
-- Select a trigger to see the whole sequence on the paper. In **Trigger movements**, choose a movement to edit its targets. **On trigger** starts the sequence, **With previous** runs concurrently, and **After previous** waits for the preceding group of movements to finish.
-- Click a movement row to edit its path visually. Later paths use preceding completed destinations as their starting arrangement.
-- Use the **Chain reaction** example and play-test it to see a moving block activate another trigger that moves spikes, the door and a platform. The live motion log shows the activation order.
-
-Studio uses level schema v2. Opening a classic map in Studio creates a v2 copy. The classic editor opens schema v1 maps. Repeatable sequences can reactivate after their current sequence completes.
+The player's collision box is **0.72 × 0.76 cells**. Touch a coin to collect it. Collecting every coin unlocks the door, and each retry restores the coins. An unlocked door completes the page once it stops moving and at least 90% of the player's collision box is inside its cell. Triggers fire as soon as the box overlaps a marked cell.
 
 ## Level format and architecture
 

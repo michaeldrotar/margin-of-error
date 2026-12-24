@@ -1,4 +1,4 @@
-import { VERSION, RULES, STUDIO_VERSION, STUDIO_RULES, SOURCES, START, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, TYPES, TYPE_NAMES, movements, triggers, inside, validDestination, validPlacement, cellKey, isMovable, isUnique, objectKey, triggerItemKey } from './level.js';
+import { VERSION, RULES, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, TYPES, TYPE_NAMES, triggers, inside, validDestination, validPlacement, cellKey, isMovable, isUnique, objectKey, triggerItemKey } from './level.js';
 import { packWire, unpackWire, tileIndex, tilePosition, tileIndexLimit } from './packed.js';
 import { codeLimit, decodeCode, encodeCode, gunzipFile, gzipFile } from './portable.js';
 
@@ -16,8 +16,8 @@ const tuple = (value, length) => Array.isArray(value) && value.length === length
 const speed = value => Number.isInteger(value) && value >= MIN_SPEED && value <= MAX_SPEED;
 
 function requireVersions(version, rules) {
-  require(version === VERSION || version === STUDIO_VERSION, `Unsupported level format version: ${version}.`);
-  require(rules === (version === STUDIO_VERSION ? STUDIO_RULES : RULES), `Unsupported simulation rules version: ${rules} for level format ${version}.`);
+  require(version === VERSION, `Unsupported level format version: ${version}.`);
+  require(rules === RULES, `Unsupported simulation rules version: ${rules} for level format ${version}.`);
 }
 
 // Structural validation also accepts drafts without a spawn or exit.
@@ -53,19 +53,12 @@ export function validateLevel(level) {
       require(trigger.group === undefined || validId(trigger.group), 'Invalid trigger group.');
       claim(trigger.id);
       for (const cell of trigger.cells) claimCell(cell);
-      if (level.version === STUDIO_VERSION) {
-        require(Object.values(SOURCES).includes(trigger.source) && Array.isArray(trigger.clips) && trigger.clips.length >= 1 && trigger.clips.length <= 64, 'Invalid animation sequence.');
-        for (const [index, clip] of trigger.clips.entries()) {
-          require(record(clip) && (clip.start === START.AFTER || index > 0 && clip.start === START.WITH), 'Invalid animation start.');
-          claim(clip.id);
-        }
-      } else require(!Object.hasOwn(trigger, 'clips'), 'Classic triggers cannot contain animation sequences.');
-      for (const movement of movements(trigger)) require(speed(movement.speed) && Array.isArray(movement.targets), 'Invalid movement.');
+      require(speed(trigger.speed) && Array.isArray(trigger.targets), 'Invalid movement.');
     }
   }
-  for (const trigger of triggers(level)) for (const movement of movements(trigger)) {
+  for (const trigger of triggers(level)) {
     const targeted = new Set();
-    for (const target of movement.targets) {
+    for (const target of trigger.targets) {
       require(record(target) && byId.has(target.id) && isMovable(byId.get(target.id).type) && !targeted.has(target.id), 'A trigger has an invalid or duplicate target.');
       require(validDestination(level, target.x, target.y), 'A trigger destination is too far outside the page.');
       require(target.speed === undefined || speed(target.speed), 'Invalid connection speed.');
@@ -85,15 +78,13 @@ export function toWire(level) {
   validateLevel(level);
   const index = c => c.y * level.width + c.x;
   const hasMarginTiles = level.layers.some(layer => layer.objects.some(o => !inside(level, o.x, o.y)));
-  const targets = movement => movement.targets.map(o => o.speed === undefined ? [o.id, o.x, o.y] : [o.id, o.x, o.y, o.speed]);
+  const targets = trigger => trigger.targets.map(o => o.speed === undefined ? [o.id, o.x, o.y] : [o.id, o.x, o.y, o.speed]);
   return { v: level.version, r: level.rules, n: level.name, ...(level.note ? { t: level.note } : {}),
     ...(level.names ? { g: level.names } : {}), ...(hasMarginTiles ? { m: 1 } : {}), s: [level.width, level.height], l: level.layers.map(layer => [
     layer.id, layer.name,
     layer.objects.map(o => [o.id, o.type, tileIndex(level, o), o.group]),
     layer.triggers.map(t => {
-      const row = level.version === STUDIO_VERSION
-        ? [t.id, Number(t.repeat), t.source, t.cells.map(index), t.clips.map(c => [c.id, c.start, c.speed, targets(c)])]
-        : [t.id, Number(t.repeat), t.speed, t.cells.map(index), targets(t)];
+      const row = [t.id, Number(t.repeat), t.speed, t.cells.map(index), targets(t)];
       if (t.group !== undefined) row.push(t.group);
       return row;
     }),
@@ -135,12 +126,9 @@ export function fromWire(wire) {
       require(tuple(o, 4), 'Invalid object tuple.'); return { id: o[0], type: o[1], ...tileCell(o[2]), group: o[3] };
     }), triggers: row[3].map(t => {
       require((tuple(t, 5) || tuple(t, 6)) && (t[1] === 0 || t[1] === 1) && Array.isArray(t[3]) && Array.isArray(t[4]), 'Invalid trigger tuple.');
-      const base = { id: t[0], repeat: !!t[1], cells: t[3].map(cell) };
-      if (t.length === 6) base.group = t[5];
-      if (wire.v === STUDIO_VERSION) return { ...base, source: t[2], clips: t[4].map(c => {
-        require(tuple(c, 4), 'Invalid animation tuple.'); return { id: c[0], start: c[1], speed: c[2], targets: targets(c[3]) };
-      }) };
-      return { ...base, speed: t[2], targets: targets(t[4]) };
+      const trigger = { id: t[0], repeat: !!t[1], cells: t[3].map(cell), speed: t[2], targets: targets(t[4]) };
+      if (t.length === 6) trigger.group = t[5];
+      return trigger;
     }) };
   });
   const level = { version: wire.v, rules: wire.r, name: wire.n, width, height, layers };
