@@ -16,6 +16,12 @@ export const PAGES = {
 export const starterAt = ({ pathname }) => PAGES[pathname] === 'level' ? pathname.slice('/play/'.length) : undefined;
 // The ID in a published map's address. `/maps/abcdefgh12` plays the map, and `/editor/abcdefgh12` shows it in the editor.
 export const mapAt = ({ pathname }) => pathname.match(/^\/(?:maps|editor)\/([^/]+)$/)?.[1];
+// The same part of the first link in some pasted text, or undefined when it isn't to a map. The link may lack its `https://`.
+export function linkedMap(text) {
+  const [link] = text.match(/https?:\/\/\S+/) ?? [`https://${text.trim()}`];
+  try { return mapAt(new URL(link)); }
+  catch { /* It isn't a link. */ }
+}
 export const inEditor = ({ pathname }) => /^\/editor(\/|$)/.test(pathname);
 // The name in a player's address, such as `/players/Ada%20L`.
 export function playerAt({ pathname }) {

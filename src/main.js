@@ -8,7 +8,7 @@ import {
   findTrigger, destination, moveDestinations, connectSelection, validDestination, validPlacement, MIN_SPEED, MAX_SPEED, playabilityIssues, triggerConflicts,
   targetSpeed, layerSummary,
 } from './level.js';
-import { validateLevel, stringifyLevel, gameplayText, parseLevel, toWire, fromWire, encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, MAX_COMPRESSED, MAX_CODE_LENGTH } from './format.js';
+import { validateLevel, stringifyLevel, gameplayText, parseLevel, toWire, fromWire, encodeLevel } from './format.js';
 import { layerItems, namedItems, newestFirst, box, itemsInBox, groupingAction, regroup, mergePaintedGroups, copyItems, pasteItems } from './selection.js';
 import { copyLevel } from './copy.js';
 import { startGame, stepGame, STEP } from './engine.js';
@@ -17,10 +17,12 @@ import { beforeStep, openStage, waking, watchStep } from './stage.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { drawEnding, planEnding, progress } from './ending.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
-import { decodeReplay, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayLink } from './replay-format.js';
+import { encodeReplay, REPLAY_EXTENSION, replayLink } from './replay-format.js';
 import { inEditor, mapAt, pageAt, starterAt } from './routes.js';
 import { cloudReady, loadMap, mapLink, playerLink } from './cloud.js';
-import { openReplayText, uploadReplay } from './online-replays.js';
+import { uploadReplay } from './online-replays.js';
+import { isOldCode } from './old-codes.js';
+import { canOpen, openFile, openText } from './open.js';
 import { lastPlayer, linkOwnPage, showAccount, signIn } from './session.js';
 import { createSync, placeholder, unsaved } from './sync.js';
 import { openPad } from './pad.js';
@@ -216,7 +218,7 @@ function recordChange(before, text) {
   undo.push(before); if (undo.length > 80) undo.shift(); redo.length = 0;
   if (text) message = text;
   treeRevision++;
-  storeDraft(); updateCodeSize(); refresh(); return true;
+  storeDraft(); refresh(); return true;
 }
 function change(action, resultMessage) {
   if (viewing) return false;
@@ -235,7 +237,7 @@ function restoreHistory(source, target) {
     selection = new Set([...selected].filter(key => keys.has(key)));
   }
   treeRevision++;
-  message = source === undo ? 'Undone.' : 'Redone.'; storeDraft(); updateCodeSize(); refresh();
+  message = source === undo ? 'Undone.' : 'Redone.'; storeDraft(); refresh();
 }
 
 function switchPage(index, text) {
@@ -254,7 +256,7 @@ function openPage(index, text) {
   resetSelection();
   treeRevision++;
   message = text ?? `Opened ${level.name}.`;
-  storeDraft(); updateCodeSize(); refresh();
+  storeDraft(); refresh();
 }
 
 function appendPage(next, text, beaten) {
@@ -903,7 +905,7 @@ function refresh() {
   $('edit-mode').classList.toggle('active', mode !== 'play'); $('edit-mode').setAttribute('aria-pressed', String(mode !== 'play'));
   $('play-mode').classList.toggle('active', mode === 'play'); $('play-mode').setAttribute('aria-pressed', String(mode === 'play'));
   $('edit-mode').hidden = $('play-mode').hidden = !!replayReturn;
-  $('open-replay').disabled = fileBusy;
+  $('open').disabled = $('export').disabled = fileBusy;
   $('share-replay').hidden = !recap; $('close-replay').hidden = !replayReturn || replayPage; $('play-replay-map').hidden = !replayReturn || !standalone;
   $('play-mode').textContent = mode === 'play' ? '▶ Playing' : '▶ Play test';
   const issues = playabilityIssues(level), conflicts = triggerConflicts(level);
@@ -946,7 +948,6 @@ function refresh() {
   for (const [type, button] of paletteButtons) {
     button.classList.toggle('active', mode === 'edit' && tool === 'paint' && selectedBrush === type);
   }
-  for (const id of ['import', 'export', 'map-codes']) $(id).disabled = fileBusy;
   if (!playing) {
     refreshLayers(trigger);
     cueSheet.render(level, editorItems(), triggerId, selection);
@@ -1321,7 +1322,13 @@ $('remove-layer').addEventListener('click', () => {
 });
 $('undo').addEventListener('click', () => restoreHistory(undo, redo)); $('redo').addEventListener('click', () => restoreHistory(redo, undo));
 
-const openLevel = loaded => appendPage(loaded, `Opened ${loaded.name}.`);
+function openLevel(loaded) {
+  // The game's own pages have no notebook beside them, and neither does someone else's map.
+  if (standalone || viewing) { openMyPages(pages => pages.push(pageDraft(loaded, account && unsaved())) - 1); return; }
+  playingToPublish = false;
+  while (mode === 'play') exitPlay();
+  appendPage(loaded, `Opened ${loaded.name}.`);
+}
 
 function downloadFile(bytes, title, extension) {
   const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
@@ -1330,17 +1337,50 @@ function downloadFile(bytes, title, extension) {
   link.click(); setTimeout(() => URL.revokeObjectURL(url), 3000);
 }
 
-$('import').addEventListener('click', () => $('file').click());
-$('file').addEventListener('change', async () => {
-  const file = $('file').files[0]; $('file').value = ''; if (!file) return;
+const openDialog = $('open-dialog'), openLink = $('open-link'), oldCode = $('old-code-text'), openStatus = $('open-status'), fileInput = $('file');
+let openRevision = 0;
+
+function showOpen(text = '') {
+  if (document.querySelector('dialog[open]') || fileBusy || gesture) return;
+  const code = isOldCode(text);
+  openLink.value = code ? '' : text;
+  oldCode.value = code ? text : '';
+  $('old-code').open = code;
+  openStatus.textContent = '';
+  keys.clear();
+  openDialog.showModal();
+  if (code) oldCode.focus();
+}
+
+// `what` names the kind of thing, in case it can't be opened.
+async function receive(what, read) {
+  if (fileBusy) return;
+  const revision = openRevision;
+  let opened, problem;
   fileBusy = true; refresh();
-  try {
-    if (file.size > MAX_COMPRESSED) throw new Error('Level file exceeds the size limit.');
-    openLevel(await decodeLevel(await file.arrayBuffer()));
-  }
-  catch (error) { failed('open map file'); setMessage(`Could not open level: ${error.message}`); }
-  finally { fileBusy = false; refresh(); }
+  openStatus.textContent = 'Opening…';
+  try { opened = await read(); } catch (error) { problem = error.message; }
+  // Closing the dialog cancels what it was opening.
+  if (revision !== openRevision) return;
+  fileBusy = false;
+  if (problem) { failed(what); openStatus.textContent = problem; refresh(); return; }
+  openDialog.close();
+  if (opened.address) location.href = `/${inEditor(location) ? 'editor' : 'maps'}/${opened.address}`;
+  else if (opened.runs) openSharedReplay(opened);
+  else openLevel(opened.level);
+}
+
+$('open').addEventListener('click', () => showOpen());
+openDialog.addEventListener('close', () => { openRevision++; fileBusy = false; refresh(); });
+for (const [form, field, what] of [['open-link-form', openLink, 'open link'], ['old-code-form', oldCode, 'open old code']]) {
+  $(form).addEventListener('submit', event => { event.preventDefault(); receive(what, () => openText(field.value)); });
+}
+$('choose-file').addEventListener('click', () => fileInput.click());
+fileInput.addEventListener('change', () => {
+  const [file] = fileInput.files; fileInput.value = '';
+  if (file) receive('open file', () => openFile(file));
 });
+
 $('export').addEventListener('click', async () => {
   fileBusy = true; refresh();
   try {
@@ -1352,64 +1392,6 @@ $('export').addEventListener('click', async () => {
   finally { fileBusy = false; refresh(); }
 });
 
-const codeDialog = $('map-code-dialog'), codeInput = $('map-code'), codeStatus = $('map-code-status');
-const copyCode = $('copy-map-code'), openCode = $('open-map-code');
-let mapCode = '', sizeRevision = 0, sizeTimer;
-const CHAT_BUDGET = 1900;
-const codeProgress = document.querySelectorAll('[data-code-progress]');
-$('dialog-code-limit').textContent = `Paste limit ${MAX_CODE_LENGTH.toLocaleString(undefined, { notation: 'compact', maximumFractionDigits: 1 })} characters`;
-
-function updateCodeSize() {
-  if (standalone) return;
-  const revision = ++sizeRevision;
-  clearTimeout(sizeTimer);
-  mapCode = '';
-  copyCode.disabled = true;
-  const display = (text, details = text, length = 0) => {
-    $('editor-code-size').textContent = text;
-    $('dialog-code-size').textContent = details;
-    for (const progress of codeProgress) {
-      progress.value = Math.min(length, CHAT_BUDGET);
-      progress.classList.toggle('over-budget', length > CHAT_BUDGET);
-      progress.setAttribute('aria-valuetext', `${length.toLocaleString()} of ${CHAT_BUDGET.toLocaleString()} characters for chat`);
-    }
-  };
-  display('Measuring…');
-  sizeTimer = setTimeout(async () => {
-    try {
-      const code = await encodeLevelCode(level);
-      if (revision !== sizeRevision) return;
-      mapCode = code;
-      copyCode.disabled = fileBusy;
-      const size = `${code.length.toLocaleString()} chars`;
-      const fits = code.length <= CHAT_BUDGET;
-      display(`${size} · ${fits ? 'Fits chat' : 'Over chat budget'}`, `${size} · ${CHAT_BUDGET.toLocaleString()} character chat budget`, code.length);
-    } catch (error) {
-      if (revision === sizeRevision) display('Map code unavailable', error.message);
-    }
-  }, 80);
-}
-
-function showMapCodes(text = '') {
-  codeInput.value = text;
-  codeStatus.textContent = '';
-  if (!codeDialog.open) codeDialog.showModal();
-}
-$('map-codes').addEventListener('click', () => showMapCodes());
-
-async function withMapCode(action) {
-  fileBusy = codeInput.readOnly = copyCode.disabled = openCode.disabled = true;
-  codeStatus.textContent = '';
-  refresh();
-  try { await action(); }
-  catch (error) { failed('map code'); codeStatus.textContent = error.message; }
-  finally {
-    fileBusy = codeInput.readOnly = openCode.disabled = false;
-    copyCode.disabled = !mapCode;
-    refresh();
-  }
-}
-
 async function copyField(field) {
   field.focus();
   field.select();
@@ -1419,47 +1401,25 @@ async function copyField(field) {
   } catch { return false; }
 }
 
-copyCode.addEventListener('click', () => withMapCode(async () => {
-  track('shared', { what: 'map code' });
-  codeInput.value = mapCode;
-  codeStatus.textContent = await copyField(codeInput) ? 'Map code copied.' : 'Map code selected. Copy it to share.';
-}));
-
-openCode.addEventListener('click', () => withMapCode(async () => {
-  const loaded = await decodeLevelCode(codeInput.value);
-  if (!codeDialog.open) return;
-  openLevel(loaded);
-  codeDialog.close();
-}));
-
-const replayDialog = $('replay-dialog'), replayInput = $('replay-code'), replayShareStatus = $('replay-share-status');
+const replayDialog = $('replay-dialog'), replayInput = $('replay-link'), replayShareStatus = $('replay-share-status');
 const replayExport = $('export-replay'), replayCopyLink = $('copy-replay-link');
 const replayShareButtons = [replayExport, replayCopyLink];
 const LONG_LINK = 2000;
-const replayOpenFile = $('open-replay-file'), replayWatch = $('watch-replay-code'), replayFile = $('replay-file');
 let replayDialogRevision = 0, replayBytes = null;
 
 const currentReplayDialog = revision => replayDialog.open && revision === replayDialogRevision;
 
-async function showReplayDialog({ share = false, text = '' } = {}) {
-  if (replayDialog.open || codeDialog.open || fileBusy || gesture) return;
+async function shareReplay() {
+  if (!recap || replayDialog.open || fileBusy || gesture) return;
   const source = recap, revision = ++replayDialogRevision;
-  if (share && !source) return;
   replayBytes = null;
-  $('replay-dialog-title').textContent = share ? 'Share replay' : 'Open replay';
-  $('replay-dialog-help').textContent = !share ? 'Paste a replay link or code, or open a .moe-replay file.'
-    : canKeepOnline() ? '“Copy link” keeps this replay online and gives it a short link.' : `Send a link or the replay file.${cloudReady && !source.link && !replayReturn ? ' Sign in for a shorter link.' : ''}`;
-  replayInput.value = text;
-  replayInput.readOnly = share;
-  replayInput.placeholder = share ? '' : 'https://… or MOE-REPLAY:…';
-  for (const button of replayShareButtons) { button.hidden = !share; button.disabled = true; }
-  replayOpenFile.hidden = replayWatch.hidden = share;
-  replayOpenFile.disabled = replayWatch.disabled = false;
+  $('replay-dialog-help').textContent = canKeepOnline() ? '“Copy link” keeps this replay online and gives it a short link.' : `Send a link or the replay file.${cloudReady && !source.link && !replayReturn ? ' Sign in for a shorter link.' : ''}`;
+  replayInput.value = '';
+  for (const button of replayShareButtons) button.disabled = true;
   $('replay-code-size').hidden = true;
-  replayShareStatus.textContent = share ? 'Preparing replay…' : '';
+  replayShareStatus.textContent = 'Preparing replay…';
   keys.clear();
   replayDialog.showModal();
-  if (!share) return;
   try {
     const bytes = await encodeReplay(source.level, source.runs);
     if (!currentReplayDialog(revision)) return;
@@ -1480,35 +1440,9 @@ function showReplaySize() {
 // Only the player's own runs are uploaded. Anyone else's keeps the link it came with.
 function canKeepOnline() { return !recap.link && !replayReturn && !!lastPlayer(); }
 
-async function receiveReplay(read) {
-  const revision = replayDialogRevision;
-  if (!currentReplayDialog(revision) || replayWatch.disabled) return;
-  replayOpenFile.disabled = replayWatch.disabled = replayInput.readOnly = true;
-  replayShareStatus.textContent = 'Opening replay…';
-  try {
-    const playback = await read();
-    if (!currentReplayDialog(revision)) return;
-    replayDialog.close();
-    openSharedReplay(playback);
-  } catch (error) { failed('open replay'); if (currentReplayDialog(revision)) replayShareStatus.textContent = error.message; }
-  finally {
-    if (currentReplayDialog(revision)) replayOpenFile.disabled = replayWatch.disabled = replayInput.readOnly = false;
-  }
-}
-
-$('open-replay').addEventListener('click', () => showReplayDialog());
-$('share-replay').addEventListener('click', () => showReplayDialog({ share: true }));
+$('share-replay').addEventListener('click', shareReplay);
 $('close-replay').addEventListener('click', closeSharedReplay);
 $('play-replay-map').addEventListener('click', playReplayMap);
-replayOpenFile.addEventListener('click', () => replayFile.click());
-replayFile.addEventListener('change', () => {
-  const file = replayFile.files[0]; replayFile.value = '';
-  if (file) receiveReplay(async () => {
-    if (file.size > MAX_REPLAY_FILE) throw new Error('Replay exceeds the size limit.');
-    return decodeReplay(await file.arrayBuffer());
-  });
-});
-replayWatch.addEventListener('click', () => receiveReplay(() => openReplayText(replayInput.value)));
 replayCopyLink.addEventListener('click', async () => {
   const revision = replayDialogRevision, source = recap;
   let problem = '';
@@ -1533,8 +1467,8 @@ replayExport.addEventListener('click', () => {
 function openLinkedReplay() {
   if (!replayPage) return;
   const text = location.hash || location.pathname !== '/replays' ? location.href : '';
-  showReplayDialog({ text });
-  if (text) receiveReplay(() => openReplayText(text));
+  showOpen(text);
+  if (text) receive('open link', () => openText(text));
 }
 window.addEventListener('hashchange', openLinkedReplay);
 
@@ -1554,7 +1488,7 @@ const accountNotebook = {
     publishDialog.close();
     undo.push(level); redo.length = 0; level = next;
     resetSelection(); validLayer(); treeRevision++;
-    message = 'Updated from another device.'; updateCodeSize(); refresh();
+    message = 'Updated from another device.'; refresh();
   },
   drop(page) {
     const index = pages.indexOf(page), shown = page === activePage();
@@ -1811,12 +1745,7 @@ function selectionText() {
 }
 
 function pasteText(text) {
-  if (!canEdit() || fileBusy || codeDialog.open) return;
-  if (text.trimStart().startsWith('MOE:')) {
-    showMapCodes(text);
-    return;
-  }
-  if (!text.startsWith(SELECTION_PREFIX)) return;
+  if (!canEdit() || fileBusy) return;
   try {
     const next = pasteItems(level, parseLevel(text.slice(SELECTION_PREFIX.length)), activeLayer);
     validateLevel(next.level);
@@ -1831,7 +1760,7 @@ function pasteText(text) {
 }
 
 window.addEventListener('copy', event => {
-  if (mode !== 'edit' || codeDialog.open || typing(event.target) || !selection.size ||
+  if (mode !== 'edit' || openDialog.open || typing(event.target) || !selection.size ||
       !event.clipboardData || !window.getSelection()?.isCollapsed) return;
   try {
     copiedItems = selectionText();
@@ -1842,15 +1771,11 @@ window.addEventListener('copy', event => {
 });
 
 window.addEventListener('paste', event => {
-  if (codeDialog.open || replayDialog.open || typing(event.target)) return;
+  if (dialogOpen() || typing(event.target)) return;
   const text = event.clipboardData?.getData('text/plain') ?? '';
-  if (isReplayText(text) && !fileBusy && !gesture) {
-    event.preventDefault(); showReplayDialog({ text }); return;
-  }
-  if (mode !== 'edit') return;
-  if (!text.startsWith(SELECTION_PREFIX) && !text.trimStart().startsWith('MOE:')) return;
-  event.preventDefault();
-  pasteText(text);
+  if (text.startsWith(SELECTION_PREFIX)) {
+    if (mode === 'edit') { event.preventDefault(); pasteText(text); }
+  } else if (canOpen(text)) { event.preventDefault(); showOpen(text); }
 });
 
 $('copy-items').addEventListener('click', async () => {
@@ -1866,7 +1791,8 @@ $('paste-items').addEventListener('click', async () => {
   let text;
   try { text = await navigator.clipboard.readText(); }
   catch { text = copiedItems; }
-  if (text?.startsWith(SELECTION_PREFIX) || text?.trimStart().startsWith('MOE:')) pasteText(text);
+  if (text?.startsWith(SELECTION_PREFIX)) pasteText(text);
+  else if (text && canOpen(text)) showOpen(text);
   else setMessage('Use the paste shortcut to paste a copied selection.');
 });
 
@@ -2003,7 +1929,7 @@ function closeSharedReplay() {
   ({ mode, recap } = replayReturn);
   discarded.hidden = replayReturn.discardedHidden;
   replayReturn = null; keys.clear();
-  refresh(); placeEndingButtons(); $('open-replay').focus({ preventScroll: true });
+  refresh(); placeEndingButtons(); $('open').focus({ preventScroll: true });
 }
 function drawRecap() {
   const { level: page, time, intro, replayEnd, bound, total, layout, focused, circle } = recap;
@@ -2126,10 +2052,11 @@ function input() {
   for (const key of keys) result[bindings[key] || key] = true;
   return result;
 }
+const dialogOpen = () => openDialog.open || replayDialog.open;
 const padPresses = watchPad();
 function playWithPad() {
   const pressed = padPresses();
-  if (mode !== 'play' || replayDialog.open) return;
+  if (mode !== 'play' || dialogOpen()) return;
   if (pressed.has('go') && recap) goOn();
   if (pressed.has('retry')) retry();
   if (pressed.has('map') && starter) leaveForMap();
@@ -2171,8 +2098,8 @@ function frame(now) {
         drawRecap();
         dirty = false;
       }
-    } else if (tear && !replayDialog.open) animateTear(elapsed);
-    else if (!tear && game?.status === 'playing' && !replayDialog.open) {
+    } else if (tear && !dialogOpen()) animateTear(elapsed);
+    else if (!tear && game?.status === 'playing' && !dialogOpen()) {
       accumulator += elapsed; const current = input();
       const remainingBefore = game.coinsRemaining.size;
       while (accumulator >= STEP && game.status === 'playing') {
@@ -2259,7 +2186,7 @@ if (standalone) {
   openExample();
   // A reload then returns to this page as it was left.
   history.replaceState(null, '', location.pathname);
-} else { updateCodeSize(); refresh(); }
+} else refresh();
 openLinkedReplay();
 $('maps-link').hidden = !cloudReady;
 showAccount($('account'));

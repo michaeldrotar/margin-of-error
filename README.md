@@ -73,15 +73,19 @@ Finishing a level opens the way to the next one. Red ticks mark finished levels,
 
 ### Add or change a starter level
 
-- Each file in [src/levels](src/levels) is an ordinary map that **Open file** in the editor opens as it is. The file name is the level's ID, which its address and saved progress use. [src/starters.js](src/starters.js) lists the files.
+- Each file in [src/levels](src/levels) is an ordinary map that **Open** in the editor opens as it is. The file name is the level's ID, which its address and saved progress use. [src/starters.js](src/starters.js) lists the files.
 - Each file in [src/zones](src/zones) is one zone of the map. `page` is the scenery, which is also an ordinary map, and `levels` gives the IDs in order from left to right with the cell each door stands in. The blob crosses the page by the game's own rules, with the spikes, springs and gaps that are on it. `jumps` lists where the blob jumps on the way right and on the way left, in cells from the left edge. `npm test` checks that it can get between all the doors. `ZONES` in [src/routes.js](src/routes.js) lists the zones in order.
 - [test/starter-runs.json](test/starter-runs.json) holds a winning run of key presses for every level, and `npm test` plays each one through the engine. To record one, finish the level, choose **Share replay**, then **Export replay**. `decodeReplay` in [src/replay-format.js](src/replay-format.js) turns the file into `runs`, and the last run's `inputs` are the key presses.
 
 ## Share a map
 
-In the editor, open **Copy / paste map** and choose **Copy this map**. Send the copied text to someone. In their editor, they open **Copy / paste map**, paste it, select **Open map**, and choose **Play test**. **Open map** and **Open file** add the map as a new page and keep the current page as it was. Pasting a map code directly into the editor also opens the dialog.
+In the editor, choose **Publish** to give a page a short link, or **Export .moe** to save it as a file.
 
-The editor and code dialog show a live progress bar for the 1,900-character chat budget. The dialog also shows the paste limit for longer codes.
+### Open a map or a replay
+
+Choose **Open** in the editor or the game. Paste a link to a map or a replay, or choose a `.moe` or `.moe-replay` file. In the editor, a published map opens [to look inside](#look-inside-a-published-map), and in the game it opens to play. A map file is added as a new page in the editor and keeps your other pages as they were.
+
+Maps and replays that were shared as codes still open. Choose **Have an old code?** in **Open** and paste a code that starts with `MOE:` or `MOE-REPLAY:`. Pasting a link or a code straight into the editor or the game also opens the dialog. [src/old-codes.js](src/old-codes.js) holds the support for these codes.
 
 ## Make a page
 
@@ -91,7 +95,7 @@ The editor and code dialog show a live progress bar for the 1,900-character chat
 4. Use the **Cue sheet** under the page to set offsets and speed or to add and remove targets. It lists every trigger from left to right with the items it moves. **Add connection** opens a list of items to add. Type to filter it by name, then click an item or press **Enter** to add the highlighted one, which is also highlighted in red on the page. The list stays open for adding more until you press **Esc** or click elsewhere. With the Trigger tool, pick an item and use the arrow keys to nudge its destination. Set **Repeatable** to run the trigger on reentry. Click another trigger to switch. Click empty space or press **Esc** to return to **Select (V)**. Use **Play test** to try the page.
    - **Speed** has common presets of **3**, **6**, **12** (the default), **25**, **50** and **100** cells per second. Type any whole number from 1 to 100 for a custom speed, or drag the end of a bar. The bars share one ruler, so their lengths compare how long each move takes.
    - **Preview** plays everything a trigger moves on the page. Click anywhere or press a key to stop it and keep editing.
-5. Return to editing or export the current page as a compressed `.moe` file or map code. The notebook saves its pages locally on the device.
+5. Return to editing or export the current page as a compressed `.moe` file. The notebook saves its pages locally on the device.
 
 Set a **Page title** and an optional **Page note** to write a hint or taunt across the top of the level.
 
@@ -114,7 +118,7 @@ The ink blob shuffles along the ground and squashes and stretches as it jumps an
 
 ### Share a replay
 
-Finish a level and choose **Share replay**. Choose **Copy link** for a link that plays the replay as soon as it opens, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. **Play this map** lets the recipient try the level themselves. They can also choose **Open replay** in the editor or the game, then paste a link or a `MOE-REPLAY:` code and select **Watch replay**, or choose **Open file**. **Close replay** returns to their own page or game.
+Finish a level and choose **Share replay**. Choose **Copy link** for a link that plays the replay as soon as it opens, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. **Play this map** lets the recipient try the level themselves. They can also [open the link or the file](#open-a-map-or-a-replay) in the editor or the game. **Close replay** returns to their own page or game.
 
 When you're signed in, **Copy link** keeps the replay online and gives it a short `/replays/<id>` link that anyone can open. First the server replays the key presses and confirms that they win, in [convex/replayUploads.js](convex/replayUploads.js). A run on a published map counts for that map if it was played on the version that is published now. An account can keep up to 200 replays online, of up to 128 KB each. To take one down, run `npx convex run --deployment grateful-bandicoot-559 replays:takeDown '{"replay":"<id>"}'`.
 
@@ -132,7 +136,7 @@ The player's collision box is **0.72 × 0.76 cells**. Touch a coin to collect it
 
 ## Level format and architecture
 
-[Foundation milestone and retained ideas](docs/foundation.html). Exports and map codes use the versioned `MOE1` envelope with gzip-compressed tile runs and shared movement offsets. The portable level schema and envelope are implemented in [src/format.js](src/format.js). The authored model, simulation, and renderer are separate modules.
+[Foundation milestone and retained ideas](docs/foundation.html). Map files use the versioned `MOE1` envelope with gzip-compressed tile runs and shared movement offsets. The portable level schema and envelope are implemented in [src/format.js](src/format.js). The authored model, simulation, and renderer are separate modules.
 
 ## Tests
 

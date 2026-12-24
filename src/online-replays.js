@@ -2,13 +2,13 @@
 import { ConvexHttpClient } from 'convex/browser';
 import { api } from '../convex/_generated/api.js';
 import { cloudReady, databaseUrl } from './cloud.js';
-import { decodeReplay, decodeReplayCode } from './replay-format.js';
+import { decodeReplay, decodeReplayLink } from './replay-format.js';
 import { openSession } from './session.js';
 
-// Opens a link or code. `page` is the published map it was played on, and `link` is a short link to it.
+// Opens a link. `page` is the published map it was played on, and `link` is a short link to it.
 export async function openReplayText(text) {
   const id = text.match(/\/replays\/(\w+)/)?.[1];
-  if (!id) return decodeReplayCode(text);
+  if (!id) return decodeReplayLink(text);
   const found = cloudReady && await new ConvexHttpClient(databaseUrl).query(api.replays.shared, { replay: id }).catch(() => {
     throw new Error('The replay didn’t load. Check your connection and try again.');
   });

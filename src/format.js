@@ -6,7 +6,7 @@ export const MAP_FORMAT = 'MOE1';
 export const MAX_COMPRESSED = 2 * 1024 * 1024;
 const MAX_JSON = 4 * 1024 * 1024;
 const CODE_PREFIX = 'MOE:';
-export const MAX_CODE_LENGTH = codeLimit(CODE_PREFIX, MAX_COMPRESSED);
+const MAX_CODE_LENGTH = codeLimit(CODE_PREFIX, MAX_COMPRESSED);
 const validId = id => Number.isSafeInteger(id) && id > 0 && id <= 2 ** 31 - 1;
 const fail = message => { throw new Error(message); };
 const require = (condition, message) => { if (!condition) fail(message); };
@@ -187,10 +187,11 @@ export async function decodeLevel(input) {
   return parseLevel(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
 }
 
+// A map as text. Replay files that hold positions keep their map this way.
 export async function encodeLevelCode(level) {
   return encodeCode(CODE_PREFIX, await encodeLevel(level));
 }
 
 export async function decodeLevelCode(code) {
-  return decodeLevel(decodeCode(CODE_PREFIX, code, MAX_CODE_LENGTH, 'Map'));
+  return decodeLevel(decodeCode(CODE_PREFIX, code, MAX_CODE_LENGTH, 'Map code'));
 }

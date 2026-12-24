@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { TYPES, emptyLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, layerShift, moveSelectionLayers, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
 import { sampleLevel } from '../src/starters.js';
-import { encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, stringifyLevel, gameplayText, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
+import { encodeLevel, decodeLevel, stringifyLevel, gameplayText, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
 import { box, copyItems, itemsInBox, itemsOnLayers, mergePaintedGroups, pasteItems, regroup } from '../src/selection.js';
 
 test('versioned compressed levels round-trip notes, group IDs and destinations', async () => {
@@ -36,24 +36,23 @@ test('off-page tiles retain their positions and packed trigger offsets in drafts
   assert.equal(paintObject(level, terrain.id, TYPES.SPAWN, -1, 0), null);
   assert.equal(paintTrigger(level, events.id, 8, 4), null);
   assert.deepEqual(parseLevel(stringifyLevel(level)), level);
-  assert.deepEqual(await decodeLevelCode(await encodeLevelCode(level)), level);
+  assert.deepEqual(await decodeLevel(await encodeLevel(level)), level);
   const copy = pasteItems(level, copyItems(level, new Set([objectKey(group)])), terrain.id);
   assert.deepEqual(copy.level.layers[0].objects.slice(-3).map(tile => tile.x), [-3, -2, -1]);
 });
 
-test('compact codes preserve group names and trigger paths, and older files and codes still open', async () => {
+test('compact files preserve group names and trigger paths, and older files still open', async () => {
   const legacyJson = '{"v":1,"r":1,"n":"Legacy","s":[8,6],"l":[[1,"Graphite",[[2,0,36,2]],[]]]}';
   const legacy = Buffer.concat([Buffer.from('MOE1'), gzipSync(legacyJson)]);
   const legacyLevel = await decodeLevel(legacy);
   assert.equal(legacyLevel.name, 'Legacy');
   assert.deepEqual(legacyLevel.layers[0].objects, [{ id: 2, type: TYPES.BLOCK, x: 4, y: 4, group: 2 }]);
-  assert.deepEqual(await decodeLevelCode('MOE:' + legacy.toString('base64url')), legacyLevel);
 
   const level = sampleLevel();
   level.names = { [triggerKey(triggers(level)[0].id)]: 'Bring up the spikes' };
-  const code = await encodeLevelCode(level);
-  assert.ok(code.length < 750);
-  assert.deepEqual(await decodeLevelCode(code), level);
+  const bytes = await encodeLevel(level);
+  assert.ok(bytes.length < 560);
+  assert.deepEqual(await decodeLevel(bytes), level);
 
   const invalid = toWire(level);
   invalid.l[0][2][0].push(100_000);
@@ -246,11 +245,11 @@ test('overlapping trigger connections conflict when their speed or destination d
   assert.equal(triggerConflicts(level).length,0);
 });
 
-test('connection speeds round-trip through packed codes and survive destination edits', async () => {
+test('connection speeds round-trip through packed files and survive destination edits', async () => {
   const level = sampleLevel(), movement = triggers(level)[0];
   for (const target of movement.targets) target.speed = 100;
   movement.targets.at(-1).speed = 7;
-  const exported = await decodeLevelCode(await encodeLevelCode(level));
+  const exported = await decodeLevel(await encodeLevel(level));
   assert.deepEqual(exported, level);
   const edited = triggers(exported)[0], target = edited.targets[0];
   const tile = exported.layers.flatMap(layer => layer.objects).find(tile => tile.id === target.id);
