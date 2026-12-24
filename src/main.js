@@ -1,5 +1,6 @@
 import '@fontsource/caveat/latin-700.css';
 import './style.css';
+import './tear.css';
 import {
   TYPES, TYPE_NAMES, MAX_DIMENSION, MAX_ITEM_NAME, MAX_LAYERS, MAX_PAGE_NOTE, emptyLevel, sampleLevel, cloneLevel, nextId, addLayer,
   layerById, triggers, occupied, objectKey, triggerKey, triggerItemKey, cellKey, findObject,
@@ -13,7 +14,8 @@ import { startGame, stepGame, STEP } from './engine.js';
 import { createCueSheet } from './cues.js';
 import { beforeStep, openStage, waking, watchStep } from './stage.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
-import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } from './replay.js';
+import { drawEnding, planEnding, progress } from './ending.js';
+import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
 import { decodeReplay, decodeReplayCode, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayCode, replayLink } from './replay-format.js';
 import { pageAddress, pageAt } from './routes.js';
 
@@ -23,7 +25,7 @@ const pageNote = $('page-note');
 pageNote.maxLength = MAX_PAGE_NOTE;
 const discarded = $('discarded-page'), reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'), canHover = matchMedia('(hover: hover)');
 const SPLASH_TIME = .17, TEAR_TIME = .28;
-const STAMP_TIME = .4, STAPLE_TIME = .38, WRITE_TIME = .18, SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
+const SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
 const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level');
 const endingButtons = [skipEnding, watchEnding, retryLevel];
 const params = new URLSearchParams(location.search);
@@ -1569,14 +1571,8 @@ function startRecap() {
   showRecap(level, attempts);
 }
 function showRecap(page, runs) {
-  const plan = planReplay(runs);
-  const quiet = reducedMotion.matches;
-  const intro = quiet || replayReturn ? 0 : STAMP_TIME;
-  const bind = runs.length > 1 && !quiet ? STAPLE_TIME : 0;
-  const replayEnd = intro + plan.duration, contact = replayEnd + bind * .51;
-  const bound = replayEnd + bind, total = bound + (quiet ? 0 : WRITE_TIME);
-  const beats = [intro, intro + plan.playDuration, replayEnd, contact, total];
-  recap = { ...plan, level: page, runs, time: quiet && !replayReturn ? total : 0, intro, replayEnd, contact, bound, total, beats, circle: 0, holdStartFrame: !!replayReturn };
+  const quiet = reducedMotion.matches, plan = planEnding(runs, { quiet, stamped: !quiet && !replayReturn });
+  recap = { ...plan, level: page, time: quiet && !replayReturn ? plan.total : 0, circle: 0, holdStartFrame: !!replayReturn };
   refresh(); placeEndingButtons();
 }
 function openSharedReplay({ level: page, runs }) {
@@ -1593,24 +1589,16 @@ function closeSharedReplay() {
   refresh(); placeEndingButtons(); $('open-replay').focus({ preventScroll: true });
 }
 function drawRecap() {
-  const { level: page, runs, time, intro, replayEnd, bound, total, layout, focused, circle } = recap;
-  const progress = (start, end) => time >= end ? 1 : time <= start ? 0 : (time - start) / (end - start);
-  const stamp = progress(0, intro);
-  const staple = runs.length > 1 ? progress(replayEnd, bound) : 0;
+  const { level: page, time, intro, replayEnd, bound, total, layout, focused, circle } = recap;
   const actions = [];
   if (time >= bound) {
     const writing = total - bound;
-    actions.push([watchEnding.id, progress(bound, bound + .68 * writing)]);
-    if (!replayReturn) actions.push([retryLevel.id, progress(bound + .32 * writing, total)]);
+    actions.push([watchEnding.id, progress(time, bound, bound + .68 * writing)]);
+    if (!replayReturn) actions.push([retryLevel.id, progress(time, bound + .32 * writing, total)]);
   } else if (time >= intro && time < replayEnd) {
-    actions.push([skipEnding.id, progress(intro, Math.min(replayEnd, intro + SKIP_WRITE_TIME))]);
+    actions.push([skipEnding.id, progress(time, intro, Math.min(replayEnd, intro + SKIP_WRITE_TIME))]);
   }
-  drawPage(ctx, page, {
-    mode, game, recap: time >= intro ? replayFrame(runs, time - intro, recap) : null,
-    ...(time < intro && { stage, leaving: time }),
-    animationTime: reducedMotion.matches ? 0 : Math.max(0, time - intro),
-    ending: { layout, stamp, staple, actions, focused, circle, tries: runs.length },
-  });
+  drawEnding(ctx, page, recap, time, { layout, game, stage, still: reducedMotion.matches, actions, focused, circle });
 }
 watchEnding.addEventListener('click', () => {
   if (!recap) return;
