@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DEATH_CAUSE, startGame, stepGame } from '../src/engine.js';
-import { TYPES, emptyLevel, paintObject, paintTrigger } from '../src/level.js';
+import { SONGS, TYPES, emptyLevel, paintObject, paintTrigger } from '../src/level.js';
 import { planReplay, rerunAttempt } from '../src/replay.js';
 import { replayCues, stepSounds } from '../src/sound.js';
-import { SOUNDS } from '../src/soundtrack.js';
+import { MUSIC, SOUNDS } from '../src/soundtrack.js';
 
 const RIGHT = 2;
 
@@ -29,6 +29,10 @@ test('playing a page makes the sound of what happens', () => {
   assert.deepEqual(heard(hallway(), { right: true }), ['coin', 'trigger']);
   assert.deepEqual(heard(hallway(), { left: true }), ['spike']);
   assert.deepEqual(heard(hallway(), { jump: true }), ['jump']);
+});
+
+test('every song a page can choose has music', () => {
+  assert.deepEqual(Object.keys(MUSIC), SONGS);
 });
 
 test('every way to die has a sound', () => {

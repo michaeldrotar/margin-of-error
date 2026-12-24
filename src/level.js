@@ -5,6 +5,8 @@ export const MAX_LAYERS = 32;
 export const MAX_PAGE_NAME = 100;
 export const MAX_PAGE_NOTE = 120;
 export const MAX_ITEM_NAME = 60;
+// The music a page can play. A page that doesn't name a song plays the first one.
+export const SONGS = Object.freeze(['tiptoe', 'rainy-desk', 'wind-up-waltz']);
 export const TYPES = Object.freeze({
   BLOCK: 0, SPIKE_UP: 1, SPIKE_RIGHT: 2, SPIKE_DOWN: 3, SPIKE_LEFT: 4, EXIT: 5, SPAWN: 6, ONE_WAY: 7,
   SPRING: 8, SPRING_RIGHT: 9, SPRING_DOWN: 10, SPRING_LEFT: 11,

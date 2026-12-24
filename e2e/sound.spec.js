@@ -4,7 +4,7 @@ const { defaultBrowserType, ...phone } = devices['iPhone 13'];
 
 test('the sounds and the music can be heard and do not distort', async ({ page }) => {
   await page.goto('/');
-  const { sounds, music } = await page.evaluate(async () => {
+  const { sounds, songs } = await page.evaluate(async () => {
     const { MUSIC, SOUNDS } = await import('/src/soundtrack.js'), rate = 32000;
     const peak = samples => samples.reduce((max, v) => Math.max(max, Math.abs(v)), 0);
     const sounds = await Promise.all(Object.keys(SOUNDS).map(async name => {
@@ -13,17 +13,46 @@ test('the sounds and the music can be heard and do not distort', async ({ page }
       const samples = (await context.startRendering()).getChannelData(0);
       return { name, peak: peak(samples), end: samples.findLastIndex(v => Math.abs(v) > .01) / rate };
     }));
-    const loop = await MUSIC.render(rate);
-    return { sounds, music: { peak: peak(loop.getChannelData(0)), seconds: loop.duration } };
+    const songs = await Promise.all(Object.values(MUSIC).map(async ({ name, render }) => {
+      const loop = await render(rate);
+      return { name, peak: peak(loop.getChannelData(0)), seconds: loop.duration };
+    }));
+    return { sounds, songs };
   });
   for (const { name, peak, end } of sounds) {
     expect(peak, name).toBeGreaterThan(.1);
     expect(peak, name).toBeLessThan(1);
     expect(end, name).toBeLessThan(.6);
   }
-  expect(music.peak).toBeGreaterThan(.1);
-  expect(music.peak).toBeLessThan(1);
-  expect(music.seconds).toBeGreaterThan(20);
+  for (const { name, peak, seconds } of songs) {
+    expect(peak, name).toBeGreaterThan(.1);
+    expect(peak, name).toBeLessThan(1);
+    expect(seconds, name).toBeGreaterThan(20);
+  }
+});
+
+test('a page plays the song its maker picked', async ({ page }) => {
+  // Notes the name of each song that starts to loop, going by its length.
+  await page.addInitScript(() => {
+    window.loops = [];
+    const { start } = AudioBufferSourceNode.prototype;
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (this.context instanceof AudioContext && this.buffer.duration > 20) window.loops.push(Math.round(this.buffer.duration));
+      return start.apply(this, args);
+    };
+  });
+  const loops = () => page.evaluate(() => window.loops);
+  await page.goto('/editor');
+  const music = page.getByRole('combobox', { name: 'Page music' }), play = page.getByRole('button', { name: /Play test/ });
+  await expect(music.locator('option:checked')).toHaveText('Tiptoe');
+  await play.click();
+  await expect.poll(loops).toEqual([53]);
+  await page.getByRole('button', { name: /Edit/ }).first().click();
+  await music.selectOption('Wind-up waltz');
+  await page.reload();
+  await expect(music.locator('option:checked')).toHaveText('Wind-up waltz');
+  await play.click();
+  await expect.poll(loops).toEqual([46]);
 });
 
 test.describe('on a phone', () => {
@@ -42,7 +71,7 @@ test.describe('on a phone', () => {
     const jump = async () => { await page.keyboard.press('Space', { delay: 60 }); await page.waitForTimeout(700); };
     const button = name => page.getByRole('button', { name }), slider = name => page.getByRole('slider', { name });
     const music = slider('Music volume'), effects = slider('Sound effects volume');
-    await page.goto('/play');
+    await page.goto('/play/mind-the-margin');
     for (const control of [music, effects]) await expect(control).toBeInViewport({ ratio: 1 });
     await expect.poll(heard, 'the music starts').toBe(1);
     await jump();

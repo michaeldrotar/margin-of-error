@@ -209,7 +209,7 @@ function track({ name, bpm, beats, swing = .5, room = .2, score }) {
   return { name, seconds, render };
 }
 
-export const MUSIC = track({
+const tiptoe = track({
   name: 'Tiptoe',
   bpm: 108, beats: 96, swing: .62,
   score({ play, tune }) {
@@ -234,3 +234,43 @@ export const MUSIC = track({
     tune('clarinet', 64, `-:8 | -:2 D5:1 Bb4:1 | A4:1 -:3 | A4:3 -:1 | D5:2 Bb4:1 -:1 | -:2 E5:1 C#5:1 | D5:2 -:2`, .09);
   },
 });
+
+const rainyDesk = track({
+  name: 'Rainy desk',
+  bpm: 76, beats: 64, swing: .6, room: .3,
+  score({ play, tune }) {
+    const chords = [['F2', 'A3 C4 E4 G4'], ['D2', 'F3 A3 C4 E4'], ['G2', 'F3 Bb3 D4 A4'], ['C2', 'E3 Bb3 D4 A4'], ['A2', 'G3 C4 E4'], ['D2', 'F#3 C4 Eb4 A4'], ['G2', 'F3 Bb3 D4'], ['C2', 'F3 Bb3 D4 G4'],
+      ['Bb2', 'D3 A3 C4 F4'], ['Bb2', 'Db4 F4 G4'], ['A2', 'G3 C4 E4'], ['Ab2', 'F3 B3 D4'], ['G2', 'F3 Bb3 D4 A4'], ['C2', 'E3 Bb3 D4 A4'], ['F2', 'E3 A3 C4 G4'], ['C2', 'F3 Bb3 D4 G4']];
+    for (const [bar, [root, notes]] of chords.entries()) {
+      const at = bar * 4, voicing = notes.split(' ');
+      for (const [i, note] of voicing.entries()) { play('keys', note, at + i * .02, 2.2, .12); if (bar % 2) play('keys', note, at + 2.5, 1, .07); }
+      play('bass', root, at, 1.4, .42); play('bass', root, at + 2.5, .8, .28);
+      play('kick', 0, at, .2, .3); play('kick', 0, at + 2.5, .2, .2);
+      for (const beat of [1, 3]) play('brush', 0, at + beat, .25, .09);
+      for (const beat of [.5, 1.5, 2, 2.5, 3.5]) play('brush', 0, at + beat, .07, .028);
+    }
+    tune('keys', 0, `-:4 | -:1 E5:.5 G5:.5 A5:1 -:1 | -:4 | G5:.5 E5:.5 D5:2 -:1 | -:1 C5:.5 D5:.5 E5:1.5 -:.5 | Eb5:1 D5:1 C5:1 -:1 | Bb4:1.5 D5:.5 F5:2 | -:4
+      -:1 A5:.5 F5:.5 D5:2 | -:1 G5:.5 F5:.5 Db5:2 | C5:1.5 E5:.5 G5:1 -:1 | F5:1 D5:1 B4:1 -:1 | -:1 Bb4:.5 D5:.5 F5:1 A5:1 | G5:1 E5:2 -:1 | C5:3 -:1 | -:4`, .13);
+  },
+});
+
+const windUpWaltz = track({
+  name: 'Wind-up waltz',
+  bpm: 126, beats: 96, room: .28,
+  score({ play, tune }) {
+    const G = ['G2', 'B3', 'D4'], Em = ['E2', 'B3', 'G3'], C = ['C2', 'C4', 'E4'], D7 = ['D2', 'C4', 'F#3'], B7 = ['B2', 'A3', 'D#4'], G7 = ['G2', 'B3', 'F4'], Cm = ['C2', 'C4', 'Eb4'], A7 = ['A2', 'G3', 'C#4'], D = ['D2', 'A3', 'F#4'];
+    const answer = [G, B7, Em, G7, C, Cm, D7, G];
+    for (const [bar, [root, ...chord]] of [G, G, Em, Em, C, D7, G, D7, ...answer, Em, B7, Em, A7, D, A7, D7, D7, ...answer].entries()) {
+      play('bass', root, bar * 3, 1, .45);
+      if (bar % 8 !== 7) for (const beat of [1, 2]) for (const note of chord) play('reed', note, bar * 3 + beat, .6, .05);
+    }
+    const reply = `D5:1 B4:1 G4:1 | A4:.5 B4:.5 D#5:2 | E5:1 G5:1 B5:1 | A5:.5 G5:.5 F5:2 | E5:1 C5:1 E5:1 | Eb5:1.5 D5:.5 C5:1 | B4:1 A4:1 F#4:1 | G4:2 -:1`;
+    tune('box', 0, `D5:1 B4:1 G4:1 | A4:.5 B4:.5 D5:2 | E5:1 B4:1 G4:1 | F#4:.5 G4:.5 B4:2 | C5:1 E5:1 G5:1 | F#5:1.5 E5:.5 D5:1 | B4:2 -:1 | A4:1 -:2 ${reply}`, .26);
+    tune('reed', 48, 'G4:1 B4:1 E5:1 | D#5:2 B4:1 | E5:1 F#5:1 G5:1 | C#5:3 | F#5:1 A5:1 F#5:1 | G5:1 E5:1 C#5:1 | D5:1 C5:1 A4:1 | F#4:1 -:2', .1);
+    tune('box', 48, '-:3 | -:1 F#5:.5 A5:.5 B5:1 | -:3 | -:1 E5:.5 G5:.5 A5:1 | -:3 | -:3 | -:2 D5:.5 F#5:.5 | A5:1 -:2', .12);
+    tune('box', 72, reply, .26); tune('reed', 72, 'B4:3 | A4:3 | G4:3 | B4:3 | G4:3 | G4:3 | F#4:3 | -:3', .05);
+  },
+});
+
+// Every song in `SONGS`, by its ID.
+export const MUSIC = { tiptoe, 'rainy-desk': rainyDesk, 'wind-up-waltz': windUpWaltz };
