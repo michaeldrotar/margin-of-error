@@ -19,9 +19,9 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="inkmark" aria-hidden="true"><i></i><i></i></span><h1>Margin of Error<span>.</span></h1><a id="map-maker" class="map-maker" hidden></a></div>
-    <div class="file-actions"><a id="game-link" class="switch" href="/play">Play game</a><button id="export">Export .moe</button></div>
+    <div class="file-actions"><a id="game-link" class="switch" href="/play">Play game</a></div>
     <div class="replay-actions"><button id="open" aria-haspopup="dialog">Open</button><button id="share-replay" aria-haspopup="dialog" hidden>Share replay</button><button id="close-replay" hidden>Close replay</button><button id="play-replay-map" class="mode play-cta" hidden>▶ Play this map</button><a id="levels-link" class="switch" href="/play" hidden>Level map</a><a id="maps-link" class="switch" href="/maps" hidden>Maps</a><a id="editor-link" class="switch" href="/editor" hidden>Level editor</a></div>
-    <div id="account-actions" class="account-actions" hidden><button id="save" class="save" data-status="saved" disabled hidden>Saved</button><span id="beaten" class="beaten"></span><button id="publish" class="mode play-cta" aria-haspopup="dialog" aria-describedby="beaten">Publish</button></div>
+    <div id="account-actions" class="account-actions" hidden><button id="save" class="save" data-status="saved" disabled hidden>Saved</button><span id="beaten" class="beaten"></span><button id="share" class="mode play-cta" aria-haspopup="dialog" aria-describedby="beaten">Share</button></div>
     <div id="account" class="account"></div>
   </header>
   <section id="view-banner" class="panel view-banner" aria-label="Shared map" hidden><p id="view-credit"></p><button id="add-to-pages" class="mode play-cta">Add to my pages</button></section>
@@ -108,15 +108,16 @@
     <p id="publish-help" class="small"></p>
     <div id="published-link" class="link-row" hidden><input id="map-link" aria-label="Map link" readonly><button type="button" id="copy-map-link">Copy link</button></div>
     <ol id="publish-steps" class="publish-steps" hidden></ol>
-    <div id="maker">
+    <div id="maker" hidden>
       <label class="field">Your player name<input id="maker-name" maxlength="24" autocomplete="off" aria-describedby="maker-hint"></label>
       <p id="maker-hint" class="small">Shown with every map you publish.</p>
     </div>
+    <div class="share-file"><p class="small">Or save it as a file to keep or send.</p><button type="button" id="save-file">Save .moe file</button></div>
     <p id="publish-status" class="small" role="status"></p>
     <form method="dialog">
       <button type="submit">Close</button>
       <button type="button" id="unpublish" hidden>Unpublish</button>
-      <button type="button" id="publish-page" class="mode play-cta"></button>
+      <button type="button" id="publish-page" class="mode play-cta" hidden></button>
     </form>
   </dialog>
   <dialog id="open-dialog" class="panel map-code-dialog" aria-labelledby="open-heading" aria-describedby="open-help">
