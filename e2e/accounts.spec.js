@@ -141,6 +141,25 @@ test('a guest follows the steps to publish a page and replaces it with a new ver
   await friends.close(); await devices.close();
 });
 
+test('a signed-in player shares a run with a short link', async ({ browser, page }) => {
+  const id = crypto.randomUUID().slice(0, 8), name = `Run ${id}`;
+  await page.goto('/editor');
+  await signIn(page, `runner-${id}+clerk_test@example.com`);
+  await openStroll(page, name);
+  await page.getByRole('button', { name: 'Play test' }).click();
+  await page.keyboard.down('ArrowRight');
+  await page.getByRole('button', { name: 'Share replay' }).click();
+  const share = dialog(page, 'Share replay'), link = share.getByRole('textbox');
+  await share.getByRole('button', { name: 'Copy link' }).click();
+  await expect(link).toHaveValue(/\/replays\/[A-Za-z0-9]{10}$/, { timeout: 15_000 });
+
+  const friends = await browser.newContext(), friend = await friends.newPage();
+  await friend.goto(await link.inputValue());
+  await expect(friend.getByRole('button', { name: 'Play this map' })).toBeVisible();
+  await expect(friend.getByLabel('Level playfield')).toHaveAccessibleDescription(name);
+  await friends.close();
+});
+
 test('guest pages stay on the device until they are added to the account', async ({ page }) => {
   const id = crypto.randomUUID().slice(0, 8);
   await page.goto('/editor');

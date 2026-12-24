@@ -16,9 +16,10 @@ import { beforeStep, openStage, waking, watchStep } from './stage.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { drawEnding, planEnding, progress } from './ending.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
-import { decodeReplay, decodeReplayCode, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayLink } from './replay-format.js';
+import { decodeReplay, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayLink } from './replay-format.js';
 import { mapAt, pageAt } from './routes.js';
 import { cloudReady, loadMap, mapLink } from './cloud.js';
+import { openReplayText, uploadReplay } from './online-replays.js';
 import { lastPlayer, showAccount, signIn } from './session.js';
 import { createSync, placeholder, unsaved } from './sync.js';
 import { openPad } from './pad.js';
@@ -43,7 +44,7 @@ let account = standalone ? null : lastPlayer();
 let sync = null, cloud = null, player = null;
 const removed = new Set();
 const keys = new Set(), brushDirections = new Map();
-const { pages, active } = standalone ? { pages: [pageDraft(sharedMap?.level ?? sampleLevel())], active: 0 } : openNotebook();
+const { pages, active } = standalone ? { pages: [pageDraft(sharedMap?.level ?? sampleLevel(), sharedMap && { id: sharedMap.page })], active: 0 } : openNotebook();
 let pageIndex = active;
 let { level, activeLayer, undo, redo } = pages[pageIndex];
 let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), layerView = 'stack';
@@ -1387,7 +1388,8 @@ async function showReplayDialog({ share = false, text = '' } = {}) {
   if (share && !source) return;
   replayBytes = null;
   $('replay-dialog-title').textContent = share ? 'Share replay' : 'Open replay';
-  $('replay-dialog-help').textContent = share ? 'Send a link or the replay file.' : 'Paste a replay link or code, or open a .moe-replay file.';
+  $('replay-dialog-help').textContent = !share ? 'Paste a replay link or code, or open a .moe-replay file.'
+    : canKeepOnline() ? '“Copy link” keeps this replay online and gives it a short link.' : `Send a link or the replay file.${cloudReady && !source.link && !replayReturn ? ' Sign in for a shorter link.' : ''}`;
   replayInput.value = text;
   replayInput.readOnly = share;
   replayInput.placeholder = share ? '' : 'https://… or MOE-REPLAY:…';
@@ -1403,15 +1405,21 @@ async function showReplayDialog({ share = false, text = '' } = {}) {
     const bytes = await encodeReplay(source.level, source.runs);
     if (!currentReplayDialog(revision)) return;
     replayBytes = bytes;
-    replayInput.value = replayLink(bytes, location.href);
-    const size = $('replay-code-size');
-    size.textContent = `${replayInput.value.length.toLocaleString()} character link · ${bytes.length.toLocaleString()} bytes as a file` +
-      (replayInput.value.length > LONG_LINK ? '. Some chat apps cut off links this long, so the file is safer to send.' : '');
-    size.hidden = false;
+    replayInput.value = source.link ?? replayLink(bytes, location.href);
+    if (!canKeepOnline()) showReplaySize();
     for (const button of replayShareButtons) button.disabled = false;
     replayShareStatus.textContent = '';
   } catch (error) { if (currentReplayDialog(revision)) replayShareStatus.textContent = error.message; }
 }
+
+function showReplaySize() {
+  const size = $('replay-code-size'), { length } = replayInput.value;
+  size.textContent = `${length.toLocaleString()} character link · ${replayBytes.length.toLocaleString()} bytes as a file` +
+    (length > LONG_LINK ? '. Some chat apps cut off links this long, so the file is safer to send.' : '');
+  size.hidden = false;
+}
+// Only the player's own runs are uploaded. Anyone else's keeps the link it came with.
+function canKeepOnline() { return !recap.link && !replayReturn && !!lastPlayer(); }
 
 async function receiveReplay(read) {
   const revision = replayDialogRevision;
@@ -1441,10 +1449,20 @@ replayFile.addEventListener('change', () => {
     return decodeReplay(await file.arrayBuffer());
   });
 });
-replayWatch.addEventListener('click', () => receiveReplay(() => decodeReplayCode(replayInput.value)));
+replayWatch.addEventListener('click', () => receiveReplay(() => openReplayText(replayInput.value)));
 replayCopyLink.addEventListener('click', async () => {
-  const revision = replayDialogRevision, copied = await copyField(replayInput);
-  if (currentReplayDialog(revision)) replayShareStatus.textContent = copied ? 'Link copied.' : 'Link selected. Copy it to share.';
+  const revision = replayDialogRevision, source = recap;
+  let problem = '';
+  if (canKeepOnline()) {
+    replayCopyLink.disabled = true; replayShareStatus.textContent = 'Checking and saving the replay…';
+    try { source.link = await uploadReplay(replayBytes, activePage().cloud?.id); }
+    catch (error) { problem = `${errorText(error)} This longer link holds the whole replay. `; }
+    if (!currentReplayDialog(revision)) return;
+    replayCopyLink.disabled = false;
+    if (source.link) replayInput.value = source.link; else showReplaySize();
+  }
+  const copied = await copyField(replayInput);
+  if (currentReplayDialog(revision)) replayShareStatus.textContent = problem + (copied ? 'Link copied.' : 'Link selected. Copy it to share.');
 });
 replayExport.addEventListener('click', () => {
   if (replayBytes && recap) downloadFile(replayBytes, recap.level.name, REPLAY_EXTENSION);
@@ -1452,9 +1470,9 @@ replayExport.addEventListener('click', () => {
 
 function openLinkedReplay() {
   if (!replayPage) return;
-  const text = location.hash && location.href;
+  const text = location.hash || location.pathname !== '/replays' ? location.href : '';
   showReplayDialog({ text });
-  if (text) receiveReplay(() => decodeReplayCode(text));
+  if (text) receiveReplay(() => openReplayText(text));
 }
 window.addEventListener('hashchange', openLinkedReplay);
 
@@ -1866,15 +1884,16 @@ function showRecap(page, runs) {
   recap = { ...plan, level: page, time: quiet && !replayReturn ? plan.total : 0, circle: 0, holdStartFrame: !!replayReturn };
   refresh(); placeEndingButtons();
 }
-function openSharedReplay({ level: page, runs }) {
-  replayReturn ??= { mode, recap, discardedHidden: discarded.hidden };
+function openSharedReplay({ level: page, runs, page: id, link }) {
+  replayReturn = { mode, recap, discardedHidden: discarded.hidden, ...replayReturn, page: id };
   mode = 'play'; discarded.hidden = true; keys.clear();
   if (replayPage) document.title = `${page.name} replay — Margin of Error`;
   showRecap(page, runs);
+  recap.link = link;
 }
 // Swaps the page's own level for the one in the replay. The editor keeps the player's pages, so it doesn't offer this.
 function playReplayMap() {
-  pages[0] = pageDraft(recap.level);
+  pages[0] = pageDraft(recap.level, replayReturn.page && { id: replayReturn.page });
   ({ level, activeLayer, undo, redo } = pages[0]);
   replayReturn = null; mode = 'edit'; $('map-maker').hidden = true;
   enterPlay();

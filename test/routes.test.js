@@ -13,6 +13,7 @@ test('every link opens its page at that page\'s address', () => {
     ['/maps/abcdefgh12', '/maps/abcdefgh12', 'map'],
     ['/?play=1', '/play', 'play'],
     ['/replays#H4sI-_', '/replays#H4sI-_', 'replay'],
+    ['/replays/abcdefgh12', '/replays/abcdefgh12', 'replay'],
     ['/?play=1#replay=H4sI-_', '/replays#H4sI-_', 'replay'],
     ['/?example=1', '/editor?example=1', 'editor'],
     ['/play#replay=H4sI-_', '/replays#H4sI-_', 'replay'],

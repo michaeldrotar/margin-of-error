@@ -2,5 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "cleanUrls": true,
   "trailingSlash": false,
-  "rewrites": [{ "source": "/maps/:id", "destination": "/map" }]
+  "rewrites": [
+    { "source": "/maps/:id", "destination": "/map" },
+    { "source": "/replays/:id", "destination": "/replays" }
+  ]
 }
