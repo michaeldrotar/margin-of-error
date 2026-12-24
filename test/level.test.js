@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { TYPES, emptyLevel, sampleLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, layerShift, moveSelectionLayers, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
 import { encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, stringifyLevel, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
-import { box, copyItems, itemsInBox, itemsOnLayers, pasteItems, regroup } from '../src/selection.js';
+import { box, copyItems, itemsInBox, itemsOnLayers, mergePaintedGroups, pasteItems, regroup } from '../src/selection.js';
 
 test('versioned compressed levels round-trip notes, group IDs and destinations', async () => {
   const level = sampleLevel(), bytes = await encodeLevel(level);
@@ -89,6 +89,27 @@ test('mixed groups retain trigger links across layers when ungrouped, copied, or
   removeSelection(level, selection, events.id);
   assert.equal(terrain.objects.length, 4);
   assert.equal(events.triggers.length, 0);
+  validateLevel(level);
+});
+
+test('blocks that join a moving group move with it, and items that already move keep their own path', () => {
+  const level = emptyLevel(), [terrain, events] = level.layers;
+  const paint = (type, x, y, group) => paintObject(level, terrain.id, type, x, y, group);
+  const lift = paint(TYPES.BLOCK, 4, 10), drop = paint(TYPES.BLOCK, 20, 10);
+  const [first, second, other] = [3, 5, 7].map(x => paintTrigger(level, events.id, x, 13));
+  first.targets = [{ id: lift.id, x: 6, y: 7, speed: 25 }];
+  second.targets = [{ id: lift.id, x: 4, y: 12 }];
+  other.targets = [{ id: drop.id, x: 20, y: 13 }];
+
+  const painted = paint(TYPES.BLOCK, 5, 10);
+  mergePaintedGroups(level, new Set([objectKey(lift.group), objectKey(painted.group)]));
+  assert.deepEqual(first.targets.at(-1), { id: painted.id, x: 7, y: 7, speed: 25 });
+  assert.deepEqual(second.targets.at(-1), { id: painted.id, x: 5, y: 12 });
+
+  const spike = paint(TYPES.SPIKE_UP, 20, 9);
+  regroup(level, itemsOnLayers([terrain]));
+  assert.deepEqual(other.targets, [{ id: drop.id, x: 20, y: 13 }, { id: spike.id, x: 20, y: 12 }]);
+  assert.equal(first.targets.length, 2);
   validateLevel(level);
 });
 

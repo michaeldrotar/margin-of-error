@@ -108,6 +108,24 @@ export function groupingAction(items) {
   return null;
 }
 
+// Tiles that no trigger moves yet follow the nearest tile in their group that does move, for each trigger that moves it.
+function followGroup(level, tiles) {
+  const all = level.layers.flatMap(layer => layer.triggers), moving = new Set(all.flatMap(trigger => trigger.targets.map(target => target.id)));
+  const leaders = tiles.filter(tile => moving.has(tile.id));
+  if (!leaders.length) return;
+  for (const tile of tiles) {
+    if (moving.has(tile.id) || !isMovable(tile.type)) continue;
+    const distance = leader => Math.abs(leader.x - tile.x) + Math.abs(leader.y - tile.y);
+    const leader = leaders.reduce((nearest, next) => distance(next) < distance(nearest) ? next : nearest);
+    for (const trigger of all) {
+      const target = trigger.targets.find(target => target.id === leader.id);
+      if (!target) continue;
+      const x = tile.x + target.x - leader.x, y = tile.y + target.y - leader.y;
+      if (validDestination(level, x, y)) trigger.targets.push({ ...target, id: tile.id, x, y });
+    }
+  }
+}
+
 export function regroup(level, items, existingGroup) {
   const action = groupingAction(items);
   if (!action) return null;
@@ -125,6 +143,7 @@ export function regroup(level, items, existingGroup) {
       for (const part of action === 'Group' ? [trigger] : splitTrigger(level, trigger)) selection.add(triggerItemKey(part));
     }
   }
+  if (action === 'Group') followGroup(level, items.flatMap(item => item.tiles));
   if (name && action === 'Group') level.names[key] = name;
   if (level.names && !Object.keys(level.names).length) delete level.names;
   return selection;
