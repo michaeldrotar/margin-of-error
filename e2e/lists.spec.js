@@ -53,3 +53,13 @@ test('links to things that are gone lead somewhere useful', async ({ page }) => 
   await page.goto(`${site()}/lists/JJJJJJJ-gone`);
   await expect(page.getByRole('alert')).toContainText('That list isn’t here');
 });
+
+test('a guest who adds a map to a list is asked to sign in', async ({ page }) => {
+  await page.goto(`${site()}/maps/CCCCCCC-one`);
+  const dialog = page.getByRole('dialog', { name: 'Add to list' });
+  await page.getByRole('button', { name: 'Add to list' }).click();
+  await expect(dialog).toContainText('“One”');
+  await page.goto(`${site()}/maps`);
+  await page.getByRole('button', { name: 'Add Two to a list' }).click();
+  await expect(dialog).toContainText('“Two”');
+});

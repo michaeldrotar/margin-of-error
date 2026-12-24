@@ -20,6 +20,7 @@ import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.
 import { encodeReplay, REPLAY_EXTENSION, replayLink } from './replay-format.js';
 import { inEditor, listAround, mapAt, pageAt, starterAt } from './routes.js';
 import { cloudReady, errorText, listLink, loadMap, mapLink, playerLink, showLink, viewLink } from './cloud.js';
+import { addingToList, showAddToList } from './add-to-list.js';
 import { listJourney, starterJourney } from './journey.js';
 import { loadStep } from './list-data.js';
 import { uploadReplay } from './online-replays.js';
@@ -1924,7 +1925,7 @@ function openSharedReplay({ level: page, runs, page: id, link }) {
 function playReplayMap() {
   pages[0] = pageDraft(recap.level, replayReturn.page && { id: replayReturn.page });
   ({ level, activeLayer, undo, redo } = pages[0]);
-  replayReturn = null; journey = null; mode = 'edit'; $('map-maker').hidden = true;
+  replayReturn = null; journey = null; mode = 'edit'; $('map-maker').hidden = $('add-to-list').hidden = true;
   enterPlay(); startLevel();
 }
 function closeSharedReplay() {
@@ -2055,7 +2056,7 @@ function input() {
   for (const key of keys) result[bindings[key] || key] = true;
   return result;
 }
-const dialogOpen = () => openDialog.open || replayDialog.open;
+const dialogOpen = () => openDialog.open || replayDialog.open || addingToList();
 const padPresses = watchPad();
 function playWithPad() {
   const pressed = padPresses();
@@ -2172,6 +2173,10 @@ if (sharedMap) {
     $('levels-link').textContent = sharedMap.step.name;
     $('levels-link').href = journey.out;
     $('levels-link').hidden = false;
+  }
+  if (standalone) {
+    $('add-to-list').hidden = false;
+    $('add-to-list').addEventListener('click', () => { keys.clear(); showAddToList(sharedMap); });
   }
 }
 if (viewing) {

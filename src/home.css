@@ -69,6 +69,20 @@ main>.account{position:absolute;top:6px;right:max(var(--gutter),env(safe-area-in
 .maps section{padding-top:calc(var(--rule) * 2)}
 .maps .actions{margin-top:var(--rule);flex-wrap:wrap}
 .maps #note{color:var(--ink);overflow-wrap:anywhere}
+.maps .danger{color:var(--red);border-color:currentColor}
+.details label{display:block;max-width:22em;margin-bottom:calc(var(--rule) * .5);color:var(--soft)}
+.details input{display:block;width:100%;min-height:44px;padding:0 10px;border:1px solid #968875;border-radius:5px 4px 6px 3px;background:#fffaf0;color:var(--ink);font:inherit}
+.details [role=status]{min-height:var(--rule)}
+.tools{display:flex;flex-wrap:wrap;gap:0 16px}
+.tools button{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:inherit;white-space:nowrap;cursor:pointer}
+.tools button:disabled{color:var(--soft);opacity:.5;cursor:default}.tools .danger{margin-left:auto}
+.grip{min-width:32px;line-height:44px;cursor:grab;touch-action:none}
+.own{margin-top:calc(var(--rule) * .5)}
+.sorting>li{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}.sorting .sheet{cursor:grab}
+.moving{opacity:.55}.moving :is(.sheet,.grip){cursor:grabbing}
+dialog{width:min(480px,calc(100% - 24px));padding:var(--rule);background:var(--paper);color:var(--ink);border:1px solid #968875;border-radius:7px 4px 8px 5px}
+dialog::backdrop{background:#29232a80}
+dialog h2{font-size:42px}
 .privacy-link{margin-top:var(--rule)}.privacy-link a,.privacy a{color:var(--blue)}
 
 /* The privacy page. */
