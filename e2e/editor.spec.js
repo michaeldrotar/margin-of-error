@@ -25,6 +25,11 @@ const pixels = (page, points) => page.locator('#page').evaluate(async (canvas, p
     Math.floor(view.e + x * 30 * view.a), Math.floor(view.f + y * 30 * view.d), 1, 1,
   ).data));
 }, points);
+async function addPage(page) {
+  await page.getByRole('tab', { name: 'Pages', exact: true }).click();
+  await page.getByRole('button', { name: 'Add page' }).click();
+  await page.getByRole('tab', { name: 'Layers', exact: true }).click();
+}
 const palette = (page, name) => page.locator('#palette').getByRole('button', { name, exact: true });
 const cue = (page, name) => page.getByRole('region', { name, exact: true });
 const chosenField = (page, name) => page.locator('.cue-row.chosen').getByRole('spinbutton', { name });
@@ -59,7 +64,7 @@ test('example playtest, quick failure, and return to the unchanged editor', asyn
 
 test('author grouped terrain and destinations, then round-trip a compressed file', async ({ page }) => {
   const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto('/'); await page.getByRole('button', { name: 'New page' }).click();
+  await page.goto('/'); await addPage(page);
   await page.locator('#title').fill('Browser-created page'); await page.locator('#title').press('Tab');
   const note = page.getByRole('textbox', { name: 'Page note' });
   await expect(note).toHaveValue('');
@@ -97,7 +102,7 @@ test('author grouped terrain and destinations, then round-trip a compressed file
   expect(objects(saved).filter(o => o.type === TYPES.BLOCK)).toHaveLength(35);
   const trigger = triggers(saved)[0]; expect(trigger.cells).toHaveLength(2); expect(trigger.repeat).toBe(true);
   expect(trigger.targets.map(t => [t.x,t.y])).toEqual([[12,11],[13,11],[14,11]]);
-  await page.getByRole('button', { name: 'New page' }).click(); await expect(page.locator('#play-mode')).toBeDisabled();
+  await addPage(page); await expect(page.locator('#play-mode')).toBeDisabled();
   await page.locator('#file').setInputFiles({name:'page.moe',mimeType:'application/octet-stream',buffer:bytes});
   await expect(page.locator('#title')).toHaveValue('Browser-created page'); await expect(page.locator('#play-mode')).toBeEnabled();
   await expect(note).toHaveValue('This floor is completely trustworthy.');
@@ -148,7 +153,7 @@ test('selecting a covered spike reveals its shape in Stack view', async ({ page 
 test('ungroup and regroup a floor, preview its trigger, and copy a mixed group across layers', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   const size = page.locator('#editor-code-size');
   await expect(size).toContainText('Fits chat');
   const emptySize = await size.textContent();
@@ -210,7 +215,7 @@ test('ungroup and regroup a floor, preview its trigger, and copy a mixed group a
 
 test('select all targets the active layer, shift-click adds a range, and cmd/ctrl-click toggles items', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await palette(page, 'Block').click();
   for (let x = 4; x < 9; x++) await draw(page, x, 10);
   await page.getByRole('button', { name: 'Add layer' }).click();
@@ -311,7 +316,7 @@ test('a blocked layer move changes nothing, shows an error and highlights the ce
 
 test('layers list their newest items first', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await palette(page, 'Block').click(); await draw(page, 4, 13, 5, 13);
   await palette(page, 'Trigger').click(); await draw(page, 7, 12);
   await palette(page, 'Spike').click(); await draw(page, 9, 13);
@@ -320,7 +325,7 @@ test('layers list their newest items first', async ({ page }) => {
 
 test('triggers list their newest connections first', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await palette(page, 'Block').click();
   for (const x of [4, 8, 12]) await draw(page, x, 14);
   await palette(page, 'Trigger').click(); await draw(page, 2, 12);
@@ -339,7 +344,7 @@ test('triggers list their newest connections first', async ({ page }) => {
 
 test('erase removes the cells under the cursor and Delete removes the selected group', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await palette(page, 'Block').click();
   await draw(page, 4, 10, 7, 10);
   const group = count => page.getByRole('button', { name: `Select Block Group 1, ${count} cells` });
@@ -389,7 +394,7 @@ test('erase follows the visible stack and leaves items beneath the stroke', asyn
 
 test('a brush stroke joins matching groups, replaces different tiles, and can be undone in one step, and triggers ungroup by cell', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await palette(page, 'Block').click();
   await draw(page, 5, 10, 6, 10);
   await draw(page, 9, 10, 10, 10);
@@ -440,7 +445,7 @@ test('a brush stroke joins matching groups, replaces different tiles, and can be
 
 test('trigger connections move groups off the page and save individual connection settings', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await palette(page, 'Block').click(); await draw(page, 4, 14, 5, 14);
   await palette(page, 'Door').click(); await draw(page, 10, 13);
   await palette(page, 'Ink blob').click(); await draw(page, 2, 13);
@@ -532,7 +537,7 @@ test('previewing a trigger plays its movement until a click returns to editing',
 
 test('switch triggers on the canvas and pull newly painted tiles in from the margin', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await palette(page, 'Trigger').click();
   await draw(page, 4, 12);
   await draw(page, 6, 12);
@@ -628,7 +633,7 @@ test('the Trigger tool distinguishes destination edits from normal moves and cle
 
 test('box-selecting a single trigger marks it on the cue sheet', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await palette(page, 'Trigger').click(); await draw(page, 5, 8, 9, 8);
   await page.keyboard.press('v');
   const empty = await cell(page, 4, 6), end = await cell(page, 8, 8);
@@ -642,7 +647,7 @@ test('box-selecting a single trigger marks it on the cue sheet', async ({ page }
 
 test('dragging an unselected item moves it, and stacked items can be picked on the canvas and in trigger Layers', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await palette(page, 'Block').click(); await draw(page, 4, 10);
   await page.getByRole('button', { name: 'Add layer' }).click();
   await page.keyboard.press('0'); await draw(page, 4, 10);
@@ -685,7 +690,7 @@ test('dragging an unselected item moves it, and stacked items can be picked on t
 
 test('spike brushes and springs rotate before and after drawing', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   const spike = palette(page, 'Spike');
   await spike.click();
   const sample = async () => (await pixels(page, [[12.2, 10.5]]))[0][0];
@@ -795,9 +800,26 @@ test('right-clicking a page renames or deletes it, and deletions survive a reloa
   await expect(pageList.getByRole('button')).toHaveText(['Untitled page']);
 });
 
+test('the example link opens the bundled page beside the others without piling up copies', async ({ page }) => {
+  await page.goto('/');
+  const title = page.getByRole('textbox', { name: 'Page title' }), pages = page.locator('#page-list').getByRole('button');
+  await title.fill('My route'); await title.press('Tab');
+  for (let visit = 0; visit < 2; visit++) {
+    await page.goto('/?example=1');
+    await expect(title).toHaveValue('Mind the margin');
+    await page.getByRole('tab', { name: 'Pages', exact: true }).click();
+    await expect(pages).toHaveText(['My route', 'Mind the margin']);
+  }
+  await title.fill('My version'); await title.press('Tab');
+  await page.reload();
+  await expect(title).toHaveValue('My version');
+  await page.getByRole('tab', { name: 'Pages', exact: true }).click();
+  await expect(pages).toHaveText(['My route', 'My version']);
+});
+
 test('right-clicking a layer renames and moves it', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name });
   await layer(page, 'Layer 1').click({ button: 'right' });
   await menuItem('Rename layer').click();
@@ -814,7 +836,7 @@ test('right-clicking a layer renames and moves it', async ({ page }) => {
 
 test('right-clicking an item in Layers or on the paper renames or deletes it', async ({ page }) => {
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name, exact: true });
   await draw(page, 4, 13); await draw(page, 8, 13);
   await page.getByRole('button', { name: 'Select Block 1, 1 cell' }).click({ button: 'right' });
@@ -995,7 +1017,7 @@ test('the standalone game opens the bundled page and replays inside the game scr
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now.getTime() + 1000);
   await page.goto('/');
-  await page.getByRole('button', { name: 'New page' }).click();
+  await addPage(page);
   await page.getByRole('link', { name: 'Play game' }).click();
   await expect(page).toHaveURL(/\?play=1$/);
   await expect(page.getByRole('button', { name: 'Play test' })).toBeHidden();
