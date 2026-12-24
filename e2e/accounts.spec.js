@@ -138,12 +138,32 @@ test('a guest beats a page, signs in, publishes it and replaces it with a new ve
   await friends.close(); await devices.close();
 });
 
-test('signing out leaves the guest pages', async ({ page }) => {
+test('guest pages stay on the device until they are added to the account', async ({ page }) => {
   const id = crypto.randomUUID().slice(0, 8);
   await page.goto('/editor');
+  await openStroll(page, `First ${id}`);
+  await openStroll(page, `Second ${id}`);
   await signIn(page, `leaver-${id}+clerk_test@example.com`);
+  await dialog(page, 'Bring your pages?').getByRole('button', { name: 'Not now' }).click();
   await expect(title(page)).toHaveValue('Untitled page');
-  await rename(page, `Mine ${id}`);
+
+  await page.getByRole('tab', { name: 'Pages' }).click();
+  await page.getByRole('button', { name: `Add First ${id} to account` }).click();
+  await expect(title(page)).toHaveValue(`First ${id}`);
+  await expect(page.locator('#save')).toHaveText('Saved');
+  await expect(page.locator('#device-page-list li')).toHaveText([new RegExp(`Second ${id}`)]);
+
+  // Every page of the site knows who is signed in.
+  for (const address of ['/', '/maps', '/play']) {
+    await page.goto(address);
+    await expect(page.locator('#account').getByRole('button', { name: /user (menu|button)/i })).toBeVisible({ timeout: 15_000 });
+  }
   await page.evaluate(() => window.Clerk.signOut());
-  await expect(title(page)).toHaveValue('Mind the margin');
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled({ timeout: 15_000 });
+
+  // The page that was added is in the account only.
+  await page.goto('/editor');
+  await page.getByRole('tab', { name: 'Pages' }).click();
+  await expect(page.locator('#page-list')).toContainText(`Second ${id}`);
+  await expect(page.locator('#page-list')).not.toContainText(`First ${id}`);
 });
