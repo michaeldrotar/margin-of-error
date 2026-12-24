@@ -51,7 +51,7 @@ test('compact codes preserve group names and trigger paths, and older files and 
   const level = sampleLevel();
   level.names = { [triggerKey(triggers(level)[0].id)]: 'Bring up the spikes' };
   const code = await encodeLevelCode(level);
-  assert.ok(code.length < 600);
+  assert.ok(code.length < 750);
   assert.deepEqual(await decodeLevelCode(code), level);
 
   const invalid = toWire(level);

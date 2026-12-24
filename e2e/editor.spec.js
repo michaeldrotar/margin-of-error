@@ -495,7 +495,7 @@ test('trigger connections move groups off the page and save individual connectio
 
 test('the cue sheet sets speeds by preset, number or bar without disturbing the page', async ({ page }) => {
   await page.goto('/');
-  const [fall, pop] = [cue(page, 'Trigger 1'), cue(page, 'Trigger 2')];
+  const [fall, pop] = [cue(page, 'Trigger 1'), cue(page, 'Trigger Group 1')];
   const speed = fall.getByRole('spinbutton', { name: 'Speed (cells/s)' });
   const drawing = async () => JSON.stringify(await pixels(page, [[10.5, 14.5], [10.5, 16.5], [10.5, 18.5], [10.5, 19.5]]));
   await fall.getByRole('button', { name: 'Edit connection to Block Group 2' }).click();
@@ -1028,9 +1028,13 @@ test('the standalone game opens the bundled page and replays inside the game scr
   await page.keyboard.down('Space');
   await page.clock.runFor(530);
   await page.keyboard.up('Space');
-  await page.clock.runFor(1040);
+  await page.clock.runFor(770);
   await page.keyboard.down('Space');
-  await page.clock.runFor(1400);
+  await page.clock.runFor(400);
+  await page.keyboard.up('Space');
+  await page.clock.runFor(440);
+  await page.keyboard.down('Space');
+  await page.clock.runFor(900);
   await page.keyboard.up('ArrowRight');
   await page.keyboard.up('Space');
   await expect(replay).toContainText('Page complete in one try');

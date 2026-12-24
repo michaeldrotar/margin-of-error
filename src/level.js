@@ -304,15 +304,29 @@ export function sampleLevel() {
   const fill = (layer, type, x1, x2, y1, y2) => paintRectangle(level, layer, type, x1, x2, y1, y2);
   fill(terrain, TYPES.BLOCK, 0, 9, 14, 17);
   const falling = fill(terrain, TYPES.BLOCK, 10, 11, 14, 17);
-  fill(terrain, TYPES.BLOCK, 12, 31, 14, 17);
+  fill(terrain, TYPES.BLOCK, 12, 24, 14, 17);
+  fill(terrain, TYPES.BLOCK, 25, 26, 15, 17);
+  fill(terrain, TYPES.BLOCK, 27, 31, 14, 17);
+  fill(terrain, TYPES.SPIKE_LINE_UP, 25, 26, 14, 14);
+  fill(terrain, TYPES.SPRING, 12, 12, 13, 13);
+  fill(terrain, TYPES.SMALL_SPIKE_UP, 14, 14, 13, 13);
+  const ledge = fill(terrain, TYPES.ONE_WAY, 15, 17, 11, 11);
+  const saw = fill(terrain, TYPES.BUZZSAW, 18, 18, 13, 13);
+  const ceiling = [...fill(terrain, TYPES.BLOCK, 24, 27, 5, 6), ...fill(terrain, TYPES.SPIKE_DOWN, 25, 26, 7, 7)];
   const spikes = fill(hazards, TYPES.SPIKE_UP, 21, 21, 14, 14);
   paintObject(level, marks.id, TYPES.SPAWN, 2, 13);
   paintObject(level, marks.id, TYPES.EXIT, 29, 13);
-  const drop = paintTrigger(level, events.id, 10, 13);
-  drop.speed = 25;
-  drop.targets = falling.map(o => ({ id: o.id, x: o.x, y: o.y + 5 }));
-  const pop = paintTrigger(level, events.id, 19, 13);
-  pop.speed = 18;
-  pop.targets = spikes.map(o => ({ id: o.id, x: o.x, y: o.y - 1 }));
+  paintObject(level, marks.id, TYPES.COIN, 17, 10);
+  paintObject(level, marks.id, TYPES.COIN, 26, 12);
+  const set = (x, y1, y2, speed, targets) => {
+    const trigger = paintTrigger(level, events.id, x, y1);
+    for (let y = y1 + 1; y <= y2; y++) paintTrigger(level, events.id, x, y, trigger.id);
+    Object.assign(trigger, { speed, targets });
+  };
+  const shift = (tiles, dx, dy) => tiles.map(o => ({ id: o.id, x: o.x + dx, y: o.y + dy }));
+  set(10, 13, 13, 25, shift(falling, 0, 5));
+  set(19, 9, 13, 18, shift(spikes, 0, -1));
+  set(16, 10, 10, 3, [...shift(ledge, 1, 0), ...shift(saw, -3, 0)]);
+  set(23, 11, 13, 6, shift(ceiling, 0, 3));
   return level;
 }

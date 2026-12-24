@@ -18,8 +18,10 @@ test('the bundled page punishes obvious routes, supports learned jumps, and rese
   assert.ok(fall.player.y < fall.level.height && fall.player.y + fall.player.h > fall.level.height);
   const spikes = walkSample([9.45]);
   assert.equal(spikes.status,'dead'); assert.equal(spikes.reason,'Point taken.');
-  const win = walkSample([9.45,20.15]);
-  assert.equal(win.status,'won'); assert.equal(win.fired.size,2);
+  const pit = walkSample([9.45,18.9]);
+  assert.equal(pit.status,'dead'); assert.equal(pit.reason,'Point taken.');
+  const win = walkSample([9.45,18.9,24.6]);
+  assert.equal(win.status,'won'); assert.equal(win.fired.size,4); assert.equal(win.coinsRemaining.size,0);
   const retry = startGame(win.level);
   assert.equal(retry.fired.size,0);
   for(const object of retry.objects.values()) assert.equal(object.motion,undefined);
