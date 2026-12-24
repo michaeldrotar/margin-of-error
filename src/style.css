@@ -57,8 +57,7 @@ body.playing .account-actions{display:none}
 .cue.active{background:#fbf5e7}
 .cue header{display:flex;align-items:center;gap:6px;padding:0 14px 0 8px}
 .cue header button{min-height:32px}
-.cue select{margin-left:auto;font:600 12px system-ui,sans-serif;color:inherit;border:1px dashed var(--line);background:transparent;border-radius:4px;padding:4px 8px;min-height:32px;max-width:100%}
-.cue select:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.cue .add{margin-left:auto;border:1px dashed var(--line)}
 .cue-name{font-size:13px;padding-inline:6px 10px;overflow-wrap:anywhere;text-align:left}
 .cue-name i{font-style:normal;color:var(--red);margin-right:7px;font-size:16px}
 .cue-name[aria-pressed=true]{background:#f4d6ce;border-color:transparent;color:#8a3a33;box-shadow:none}
@@ -95,7 +94,7 @@ body.playing .account-actions{display:none}
 @media(max-width:1120px){.cue-columns,.cue-row{grid-template-columns:104px 116px 246px minmax(0,1fr) 32px;gap:8px;padding-inline:10px}}
 @media(max-width:800px){
   .cue-columns>:not(h2){display:none}
-  .cue header{flex-wrap:wrap}.cue header button{min-height:44px}.cue select{width:100%;min-height:44px;font-size:16px}
+  .cue header{flex-wrap:wrap}.cue header button{min-height:44px}.cue .add{width:100%;font-size:16px}
   .cue-row{grid-template-columns:minmax(0,1fr) 130px 44px;gap:8px;padding-block:6px}
   .cue-speed,.lane{grid-column:1/-1}.cue .remove{grid-area:1/3;width:44px;min-height:44px}
   .cue-presets button,.cue input[type=number]{min-height:44px}.cue input[type=number]{font-size:16px}
@@ -145,6 +144,14 @@ kbd{font:600 10px var(--mono);color:var(--muted)}
 .context-menu button{border-color:transparent;background:transparent;text-align:left;min-height:34px;padding:6px 10px}
 .context-menu button:hover:not(:disabled),.context-menu button:focus-visible{background:#e9dfcb}
 .context-menu .danger{color:#9c3f37}
+.picker{--row:34px}
+.picker:popover-open{display:flex;flex-direction:column;gap:4px}
+.picker input{flex:none;font-size:13px}.picker input:focus-visible{outline-offset:-2px}
+.picker [role=listbox]{height:calc(var(--rows)*var(--row));max-height:calc(7.5*var(--row));min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.picker [role=option]{display:block;width:100%;min-height:var(--row);overflow-wrap:anywhere}
+.picker [role=option][aria-selected=true]{background:#e9dfcb}.picker button[role=option]:not([aria-selected=true]):hover{background:transparent}
+.picker [role=status]:not(.sr-only){position:absolute;top:52px;left:15px;margin:0;font-size:12px;color:var(--muted)}
+@media(max-width:800px){.picker{--row:44px}.picker input{min-height:44px;font-size:16px}}
 .delete-page-confirm{background:#9c3f37;border-color:#9c3f37;color:#fff7e7}.delete-page-confirm:hover{background:#7f322c;border-color:#7f322c}
 .layer-row .inline-name,.layer-child .inline-name,.page-list .inline-name{flex:1;font-size:12px;padding:4px;border:0;border-bottom:1px solid var(--blue);border-radius:0;background:transparent;outline:none}
 .selection-summary{padding-left:15px;margin:4px 0 8px;font-size:12px;overflow-wrap:anywhere}
