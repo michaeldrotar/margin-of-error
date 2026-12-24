@@ -1,4 +1,4 @@
-import { STUDIO_VERSION, inside } from './level.js';
+import { inside } from './level.js';
 
 // The first width × height indices address the page. The extension addresses the surrounding grid.
 export function tileIndex(level, { x, y }) {
@@ -92,13 +92,8 @@ function mapTargets(wire, convert) {
   for (const [, , tiles] of wire.l) for (const [id, , cell] of tiles) cells.set(id, tilePosition(...wire.s, cell));
   return { ...wire, l: wire.l.map(([id, name, tiles, triggers]) => [id, name, tiles, triggers.map(row => {
     check(Array.isArray(row) && (row.length === 5 || row.length === 6) && Array.isArray(row[4]));
-    const [triggerId, repeat, sourceOrSpeed, slots, moves, ...group] = row;
-    const converted = wire.v === STUDIO_VERSION ? moves.map(clip => {
-      check(Array.isArray(clip) && clip.length === 4);
-      const [clipId, timing, speed, targets] = clip;
-      return [clipId, timing, speed, convert(targets, cells)];
-    }) : convert(moves, cells);
-    return [triggerId, repeat, sourceOrSpeed, slots, converted, ...group];
+    const [triggerId, repeat, speed, slots, targets, ...group] = row;
+    return [triggerId, repeat, speed, slots, convert(targets, cells), ...group];
   })]) };
 }
 

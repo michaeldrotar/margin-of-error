@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { decodeLevel, encodeLevel, stringifyLevel } from '../src/format.js';
-import { TYPES, STUDIO_VERSION, objects, triggers, emptyLevel, paintObject, paintTrigger, addLayer, nextId, objectKey } from '../src/level.js';
+import { TYPES, objects, triggers, emptyLevel, paintObject, paintTrigger, addLayer, nextId, objectKey } from '../src/level.js';
 
 async function cell(page, x, y) {
   return page.locator('#page').evaluate(async (canvas, { x, y }) => {
@@ -106,62 +106,22 @@ test('author grouped terrain and destinations, then round-trip a compressed file
   expect(errors).toEqual([]);
 });
 
-test('motion studio edits a sequence, preserves classic drafts, and plays an object-triggered chain', async ({ page }) => {
-  const errors = []; page.on('pageerror', e => errors.push(e.message));
-  await page.goto('/?studio=1');
-  await expect(page.locator('#title')).toHaveValue('Chain reaction');
-  await expect(page.locator('.sequence-card')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Edit T1 movement 2, After previous' }).click();
-  await expect(page.getByRole('combobox', { name: 'Movement', exact: true })).toBeVisible();
-  await draw(page, 17, 8, 17, 9); // the current clip begins at the preceding movement's destination
-  await page.getByRole('button', { name: 'Add movement' }).click();
-  await page.getByRole('combobox', { name: 'Start movement' }).selectOption('1');
-  await draw(page, 29, 13, 28, 13);
-  const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
-  const bytes = await readFile(await (await downloaded).path()), exported = await decodeLevel(bytes);
-  expect(exported.version).toBe(2);
-  const sequence = triggers(exported)[0];
-  expect(sequence.clips).toHaveLength(3);
-  expect(sequence.clips[1].targets.map(t => [t.x,t.y])).toEqual([[17,9],[18,9]]);
-  expect(sequence.clips[2].start).toBe(1);
-  expect(sequence.clips[2].targets.map(t => [t.x,t.y])).toEqual([[28,13]]);
-  await page.getByRole('link', { name: 'Classic editor' }).click();
-  await expect(page.locator('#title')).toHaveValue('Mind the margin');
-  await expect(page.locator('#animation-pane')).toBeHidden();
-  await page.locator('#file').setInputFiles({name:'advanced.moe',mimeType:'application/octet-stream',buffer:bytes});
-  await expect(page.locator('#message')).toContainText('Open this v2 level in Motion Studio');
-  await page.getByRole('link', { name: 'Motion Studio' }).click();
-  await expect(page.locator('.clip-row')).toHaveCount(6);
-  await page.getByRole('button', { name: 'Example' }).click();
-  await page.getByRole('button', { name: 'Play test' }).click();
-  await page.keyboard.down('ArrowRight');
-  await expect(page.locator('#motion-events')).toContainText('T2 object activated', { timeout: 5000 });
-  await page.keyboard.up('ArrowRight');
-  await expect(page.locator('#motion-events')).toContainText('T2 move 2');
-  expect(errors).toEqual([]);
-});
-
-test('layer thumbnails, light table and solo are available in both editors', async ({ page }) => {
-  for (const studio of [false, true]) {
-    await page.goto(studio ? '/?studio=1' : '/');
-    if (studio) await page.getByRole('tab', { name: 'Layers', exact: true }).click();
-    const hazard = layer(page, studio ? 'Hidden ink teeth' : 'Hidden spikes');
-    await expect(hazard).toContainText('1 spike');
-    await expect(hazard.locator('.layer-thumbnail')).toBeVisible();
-    await page.getByRole('button', { name: 'Light table' }).click();
-    await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'light');
-    await hazard.click();
-    await page.getByRole('button', { name: 'Solo', exact: true }).click();
-    await expect(page.locator('#layer-view-note')).toContainText(studio ? 'Hidden ink teeth' : 'Hidden spikes');
-    // The spike is visible, while the neighboring floor on another layer is absent.
-    const x = studio ? 20.5 : 21.5;
-    await expect.poll(async () => {
-      const [[empty], [spike]] = await pixels(page, [[x - 1, 14.65], [x, 14.65]]);
-      return empty - spike;
-    }).toBeGreaterThan(100);
-    await page.getByRole('button', { name: 'Stack', exact: true }).click();
-    await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'stack');
-  }
+test('layer thumbnails, light table and solo show the layers in different ways', async ({ page }) => {
+  await page.goto('/');
+  const hazard = layer(page, 'Hidden spikes');
+  await expect(hazard).toContainText('1 spike');
+  await expect(hazard.locator('.layer-thumbnail')).toBeVisible();
+  await page.getByRole('button', { name: 'Light table' }).click();
+  await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'light');
+  await hazard.click();
+  await page.getByRole('button', { name: 'Solo', exact: true }).click();
+  // The spike is visible, while the neighboring floor on another layer is absent.
+  await expect.poll(async () => {
+    const [[empty], [spike]] = await pixels(page, [[20.5, 14.65], [21.5, 14.65]]);
+    return empty - spike;
+  }).toBeGreaterThan(100);
+  await page.getByRole('button', { name: 'Stack', exact: true }).click();
+  await expect(page.locator('#paper-wrap')).toHaveAttribute('data-view', 'stack');
 });
 
 test('selecting a covered spike reveals its shape in Stack view', async ({ page }) => {
@@ -280,8 +240,8 @@ test('select all targets the active layer, shift-click adds a range, and cmd/ctr
   await expect(selected).toHaveCount(4);
 });
 
-test('items move between layers from the menu, shortcuts or by dragging, and keep their trigger links in both editors', async ({ page }) => {
-  const level = emptyLevel(32, 18, 'Layer moves', 1, ['Back', 'Low', 'High', 'Front']), [back, , , front] = level.layers;
+test('items move between layers from the menu, shortcuts or by dragging, and keep their trigger links', async ({ page }) => {
+  const level = emptyLevel(32, 18, 'Layer moves', ['Back', 'Low', 'High', 'Front']), [back, , , front] = level.layers;
   const step = paintObject(level, back.id, TYPES.BLOCK, 10, 14), ledge = paintObject(level, back.id, TYPES.BLOCK, 14, 14);
   paintTrigger(level, front.id, 6, 13).targets = [{ id: step.id, x: 10, y: 16 }];
   level.names = { [objectKey(step.group)]: 'Step', [objectKey(ledge.group)]: 'Ledge' };
@@ -290,43 +250,40 @@ test('items move between layers from the menu, shortcuts or by dragging, and kee
   const row = (item, name) => sheet(name).getByRole('button', { name: `Select ${item}, 1 cell` });
   const menuItem = name => page.getByRole('menu').getByRole('menuitem', { name, exact: true });
   // Starting from the bottom, each route reaches a different layer with every move, so a wrong move type is caught.
-  // Each editor uses the menu for the moves the other editor makes with shortcuts.
-  const editors = [
-    { url: '/', moves: [['Bring to front', 'Front'], ['ControlOrMeta+BracketLeft', 'High'], ['Send to back', 'Back'], ['ControlOrMeta+BracketRight', 'Low']] },
-    { url: '/?studio=1', moves: [['ControlOrMeta+Shift+BracketRight', 'Front'], ['Send backward', 'High'], ['ControlOrMeta+Shift+BracketLeft', 'Back'], ['Bring forward', 'Low']] },
+  const moves = [
+    ['Bring to front', 'Front'], ['ControlOrMeta+BracketLeft', 'High'], ['Send to back', 'Back'], ['ControlOrMeta+BracketRight', 'Low'],
+    ['ControlOrMeta+Shift+BracketRight', 'Front'], ['Send backward', 'High'], ['ControlOrMeta+Shift+BracketLeft', 'Back'], ['Bring forward', 'Low'],
   ];
-  for (const { url, moves } of editors) {
-    const studio = url !== '/';
-    await page.goto(url);
-    await page.locator('#file').setInputFiles({ name: 'layers.moe', mimeType: 'application/octet-stream', buffer });
-    if (studio) await page.getByRole('tab', { name: 'Layers', exact: true }).click();
-    let at = 'Back';
-    await row('Step', at).click();
-    for (const [input, to] of moves) {
-      if (input.startsWith('ControlOrMeta')) await page.keyboard.press(input);
-      else {
-        await row('Step', at).click({ button: 'right' });
-        if (at === 'Back' && !studio) await expect(menuItem('Send backward')).toBeDisabled();
-        await menuItem(input).click();
-      }
-      await expect(row('Step', to)).toHaveAttribute('aria-pressed', 'true');
-      at = to;
+  await page.goto('/');
+  await page.locator('#file').setInputFiles({ name: 'layers.moe', mimeType: 'application/octet-stream', buffer });
+  let at = 'Back';
+  await row('Step', at).click();
+  await row('Step', at).click({ button: 'right' });
+  await expect(menuItem('Send backward')).toBeDisabled();
+  await page.keyboard.press('Escape');
+  for (const [input, to] of moves) {
+    if (input.startsWith('ControlOrMeta')) await page.keyboard.press(input);
+    else {
+      await row('Step', at).click({ button: 'right' });
+      await menuItem(input).click();
     }
-    await expect(page.getByRole('button', { name: /Edit connection to Step$/ })).toBeVisible();
-
-    // Dragging a selection that spans layers moves it by the same number of layers and keeps the spacing.
-    if (studio) await row('Ledge', 'Back').click({ modifiers: ['ControlOrMeta'] });
-    await dragOnto(page, row('Step', 'Low'), layer(page, studio ? 'High' : 'Front'));
-    await expect(row('Step', studio ? 'High' : 'Front')).toHaveAttribute('aria-pressed', 'true');
-    if (studio) await expect(row('Ledge', 'Low')).toHaveAttribute('aria-pressed', 'true');
-    await page.getByRole('button', { name: 'Undo' }).click();
-    await expect(row('Step', 'Low')).toBeVisible();
-    await expect(row('Ledge', 'Back')).toBeVisible();
+    await expect(row('Step', to)).toHaveAttribute('aria-pressed', 'true');
+    at = to;
   }
+  await expect(page.getByRole('button', { name: 'Edit connection to Step' })).toBeVisible();
+
+  // Dragging a selection that spans layers moves it by the same number of layers and keeps the spacing.
+  await row('Ledge', 'Back').click({ modifiers: ['ControlOrMeta'] });
+  await dragOnto(page, row('Step', 'Low'), layer(page, 'High'));
+  await expect(row('Step', 'High')).toHaveAttribute('aria-pressed', 'true');
+  await expect(row('Ledge', 'Low')).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(row('Step', 'Low')).toBeVisible();
+  await expect(row('Ledge', 'Back')).toBeVisible();
 });
 
 test('a blocked layer move changes nothing, shows an error and highlights the cells in the way', async ({ page }) => {
-  const level = emptyLevel(32, 18, 'Blocked move', 1, ['Back', 'Middle', 'Front']), [, middle, front] = level.layers;
+  const level = emptyLevel(32, 18, 'Blocked move', ['Back', 'Middle', 'Front']), [, middle, front] = level.layers;
   const group = nextId(level);
   for (const x of [10, 11]) paintObject(level, front.id, TYPES.BLOCK, x, 14, group);
   paintObject(level, middle.id, TYPES.SPIKE_UP, 11, 14);
@@ -824,7 +781,7 @@ test('right-clicking an item in Layers or on the paper renames or deletes it', a
 });
 
 test('dragging a layer folds the item lists so it can drop between busy layers', async ({ page }) => {
-  const stacked = emptyLevel(32, 18, 'Stacked', undefined, ['Bottom', 'Busy', 'Top']);
+  const stacked = emptyLevel(32, 18, 'Stacked', ['Bottom', 'Busy', 'Top']);
   for (let x = 0; x < 12; x++) paintObject(stacked, stacked.layers[1].id, TYPES.BLOCK, x * 2, 10);
   await page.addInitScript(draft => localStorage.setItem('margin-of-error:page:v1', draft), stringifyLevel(stacked));
   await page.goto('/');
@@ -843,7 +800,7 @@ test('dragging a layer folds the item lists so it can drop between busy layers',
 });
 
 test('adding a layer reveals it and dragging to the bottom scrolls past the last layer', async ({ page }) => {
-  const stacked = emptyLevel(32, 18, 'Stacked', undefined, Array.from({ length: 10 }, (_, i) => `Sheet ${i + 1}`));
+  const stacked = emptyLevel(32, 18, 'Stacked', Array.from({ length: 10 }, (_, i) => `Sheet ${i + 1}`));
   await page.addInitScript(draft => localStorage.setItem('margin-of-error:page:v1', draft), stringifyLevel(stacked));
   await page.goto('/');
   const list = page.locator('#layer-list');
@@ -870,8 +827,8 @@ test('opening a map adds a page and keeps the current page', async ({ page }) =>
   const pagesTab = page.getByRole('tab', { name: 'Pages', exact: true }), pageList = page.locator('#page-list');
   await title.fill('My draft'); await title.press('Tab');
   await pagesTab.click();
-  await open(emptyLevel(32, 18, 'Studio map', STUDIO_VERSION));
-  await expect(page.locator('#message')).toContainText('Open this v2 level in Motion Studio');
+  await page.locator('#file').setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(stringifyLevel(emptyLevel()).replace('"v":1', '"v":2')) });
+  await expect(page.locator('#message')).toContainText('Unsupported level format version: 2');
   await expect(pageList.getByRole('button')).toHaveText(['My draft']);
   await open(emptyLevel(32, 18, 'Friend map'));
   await expect(title).toHaveValue('Friend map');

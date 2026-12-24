@@ -1,6 +1,6 @@
 import {
   TYPE_NAMES, MAX_LAYERS, objects, cloneLevel, nextId, layerById, cellKey, objectKey,
-  triggerKey, triggerItemKey, isMovable, isUnique, movements, targetSpeed, inside, validDestination, validPlacement, removeSelection, splitTrigger,
+  triggerKey, triggerItemKey, isMovable, isUnique, targetSpeed, inside, validDestination, validPlacement, removeSelection, splitTrigger,
 } from './level.js';
 
 export function itemsOnLayers(layers) {
@@ -62,12 +62,12 @@ export function connectionIndex(items) {
   return byId;
 }
 
-export function movementConnections(movement, byId, baseline) {
+export function triggerConnections(trigger, byId) {
   const connections = new Map();
-  for (const target of movement.targets) {
+  for (const target of trigger.targets) {
     const entry = byId.get(target.id);
     if (!entry) continue;
-    const { item, tile } = entry, origin = baseline?.get(tile.id) ?? tile;
+    const { item, tile: origin } = entry;
     if (!connections.has(item.key)) connections.set(item.key, { item, tiles: [] });
     connections.get(item.key).tiles.push({ target, origin });
   }
@@ -77,7 +77,7 @@ export function movementConnections(movement, byId, baseline) {
     item, tiles,
     dx: common(tiles.map(({ target, origin }) => target.x - origin.x)),
     dy: common(tiles.map(({ target, origin }) => target.y - origin.y)),
-    speed: common(tiles.map(({ target }) => targetSpeed(movement, target))),
+    speed: common(tiles.map(({ target }) => targetSpeed(trigger, target))),
   }));
 }
 
@@ -184,7 +184,7 @@ export function pasteItems(level, copy, activeLayer) {
     return {
       source, target, occupied: occupiedCells(target),
       cells: layerItems(source).flatMap(item => item.cells),
-      targets: source.triggers.flatMap(t => movements(t).flatMap(m => m.targets)),
+      targets: source.triggers.flatMap(t => t.targets),
     };
   });
   const offset = pasteOffset(next, plans);
@@ -217,10 +217,7 @@ export function pasteItems(level, copy, activeLayer) {
     for (const trigger of source.triggers) {
       const pasted = { ...cloneLevel(trigger), id: id++, cells: trigger.cells.map(shifted) };
       if (trigger.group !== undefined) pasted.group = copyGroup(trigger.group);
-      for (const movement of movements(pasted)) {
-        if (pasted.clips) movement.id = id++;
-        movement.targets = movement.targets.map(t => ({ ...shifted(t), id: ids.get(t.id) }));
-      }
+      pasted.targets = pasted.targets.map(t => ({ ...shifted(t), id: ids.get(t.id) }));
       target.triggers.push(pasted);
       if (trigger.group === undefined) nameCopy(triggerKey(trigger.id), triggerKey(pasted.id));
     }

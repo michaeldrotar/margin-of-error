@@ -1,4 +1,4 @@
-import { TYPES, SOURCES, STUDIO_VERSION, BUZZSAW_RADIUS, COIN_RADIUS, isSpike, isSpring, cellKey, playabilityIssues, motionBatches, targetSpeed } from './level.js';
+import { TYPES, BUZZSAW_RADIUS, COIN_RADIUS, isSpike, isSpring, cellKey, playabilityIssues, targetSpeed } from './level.js';
 import { validateLevel } from './format.js';
 import { directionalFace, hasSurface, solidFace, solidRect, spikeTriangles } from './terrain.js';
 
@@ -63,10 +63,6 @@ function contactCells(rect, level) {
   return result;
 }
 
-function recordContacts(entries, current, previous, source, actorId) {
-  for (const key of current) if (!previous.has(key)) entries.push({ key, source, actorId });
-}
-
 export function startGame(level) {
   validateLevel(level);
   const issues = playabilityIssues(level);
@@ -84,7 +80,7 @@ export function startGame(level) {
   }
   const coinsRemaining = new Set(all.filter(o => o.type === TYPES.COIN).map(o => o.id));
   return { level, objects: new Map(all.map(o => [o.id, o])), player, coinsRemaining, coinCount: coinsRemaining.size,
-    byCell, triggerOrder, sequences: new Map(), playerContacts: new Set(), fired: new Set(), status: 'playing', reason: '', deathCause: null, events: [] };
+    byCell, triggerOrder, playerContacts: new Set(), fired: new Set(), status: 'playing', reason: '', deathCause: null, events: [] };
 }
 
 function finish(state, status, cause = null) {
@@ -104,81 +100,38 @@ function checkPageEdge(state) {
   return state.status === 'dead';
 }
 
-function assignMotion(state, movement, target) {
+function assignMotion(state, trigger, target) {
   const object = state.objects.get(target.id);
   if (object.type === TYPES.COIN && !state.coinsRemaining.has(object.id)) return;
-  const speed = targetSpeed(movement, target);
-  if (object.motion?.x === target.x && object.motion?.y === target.y && object.motion?.speed === speed) return object.motion;
   if (Math.abs(object.x - target.x) < EPS && Math.abs(object.y - target.y) < EPS) {
     delete object.motion; return;
   }
-  object.motion = { x: target.x, y: target.y, speed };
-  return object.motion;
+  object.motion = { x: target.x, y: target.y, speed: targetSpeed(trigger, target) };
 }
 
-function startBatch(state, sequence) {
-  sequence.targets = new Map();
-  for (const clip of sequence.batches[sequence.index]) {
-    state.events.push({ type: 'motion-start', triggerId: sequence.id, clipId: clip.id });
-    for (const target of clip.targets) {
-      const motion = assignMotion(state, clip, target);
-      if (motion) sequence.targets.set(target.id, motion);
-      else sequence.targets.delete(target.id);
-    }
-  }
-}
-
-function advanceSequences(state) {
-  for (const sequence of state.sequences.values()) {
-    const moving = () => [...sequence.targets].some(([id, motion]) => state.objects.get(id).motion === motion);
-    while (!moving()) {
-      if (++sequence.index >= sequence.batches.length) {
-        state.sequences.delete(sequence.id);
-        state.events.push({ type: 'sequence-complete', triggerId: sequence.id });
-        break;
-      }
-      startBatch(state, sequence);
-    }
-  }
-}
-
-function activateEntries(state, entries) {
-  const candidates = new Map();
-  for (const entry of entries) for (const trigger of state.byCell.get(entry.key) || []) {
-    const source = trigger.source ?? SOURCES.PLAYER;
-    if (source !== SOURCES.EITHER && source !== entry.source) continue;
-    if (!candidates.has(trigger.id)) candidates.set(trigger.id, { trigger, entry });
-  }
-  // Same-tick activations respect layer order even if multiple objects enter different cells.
-  for (const { trigger, entry } of [...candidates.values()].sort((a, b) => state.triggerOrder.get(a.trigger.id) - state.triggerOrder.get(b.trigger.id))) {
-    if ((!trigger.repeat && state.fired.has(trigger.id)) || state.sequences.has(trigger.id)) continue;
+function activateEntries(state, entered) {
+  const candidates = new Set(entered.flatMap(key => state.byCell.get(key) || []));
+  // Same-tick activations respect layer order even if the player enters several cells at once.
+  for (const trigger of [...candidates].sort((a, b) => state.triggerOrder.get(a.id) - state.triggerOrder.get(b.id))) {
+    if (!trigger.repeat && state.fired.has(trigger.id)) continue;
     if (!trigger.repeat) state.fired.add(trigger.id);
-    state.events.push({ type: 'trigger', id: trigger.id, source: entry.source, actorId: entry.actorId });
-    if (!trigger.clips) {
-      for (const target of trigger.targets) assignMotion(state, trigger, target);
-    } else {
-      const sequence = { id: trigger.id, batches: motionBatches(trigger), index: 0, targets: new Map() };
-      state.sequences.set(trigger.id, sequence);
-      startBatch(state, sequence);
-    }
+    state.events.push({ type: 'trigger', id: trigger.id });
+    for (const target of trigger.targets) assignMotion(state, trigger, target);
   }
 }
 
 // Tile movement ignores other tiles. A player can ride a platform, be pushed, or be crushed.
 function advanceObjects(state) {
-  const p = state.player, moved = [], entries = [];
+  const p = state.player, moved = [];
   for (const object of state.objects.values()) {
     if (!object.motion) continue;
     const { x, y, speed } = object.motion, old = { ...tileRect(object), type: object.type };
     const dx = x - object.x, dy = y - object.y, distance = Math.hypot(dx, dy), travel = speed * STEP;
     if (distance <= travel) { object.x = x; object.y = y; delete object.motion; }
     else { object.x += dx * travel / distance; object.y += dy * travel / distance; }
-    if (state.level.version === STUDIO_VERSION && state.byCell.size) recordContacts(
-      entries, contactCells(tileRect(object), state.level), contactCells(old, state.level), SOURCES.OBJECT, object.id,
-    );
     if (hasSurface(object.type)) moved.push({ object, old, dx: object.x - old.x, dy: object.y - old.y });
   }
-  if (!moved.length) return entries;
+  if (!moved.length) return;
   const supportOverlap = object => {
     const face = solidFace(object.type, 'y', 1);
     return face && Math.abs(p.y + p.h - object.y - face.edge) < .015 ? faceOverlap(p, object, face, 'y') : 0;
@@ -222,7 +175,6 @@ function advanceObjects(state) {
     landOnFace(state, object, best.axis, best.direction);
   }
   if (!checkPageEdge(state) && overlapsSolid(state)) finish(state, 'dead', DEATH_CAUSE.CRUSH);
-  return entries;
 }
 
 function moveAxis(state, axis, amount, surfaces) {
@@ -284,16 +236,15 @@ function touchesCircle(player, object, radius) {
 export function stepGame(state, input = {}) {
   state.events = [];
   if (state.status !== 'playing') return state;
-  const entries = advanceObjects(state);
+  advanceObjects(state);
   if (state.status !== 'playing') return state;
-  advanceSequences(state);
   movePlayer(state, input);
   if (checkPageEdge(state)) return state;
   if (state.byCell.size) {
     const current = contactCells(state.player, state.level);
-    recordContacts(entries, current, state.playerContacts, SOURCES.PLAYER);
+    const entered = [...current].filter(key => !state.playerContacts.has(key));
     state.playerContacts = current;
-    activateEntries(state, entries);
+    activateEntries(state, entered);
   }
   const p = state.player;
   if (overlapsSolid(state)) { finish(state, 'dead', DEATH_CAUSE.CRUSH); return state; }
