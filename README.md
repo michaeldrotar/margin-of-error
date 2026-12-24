@@ -63,6 +63,8 @@ Clerk's session token needs the claim `"aud": "convex"`. In Clerk's development 
 
 The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<key>"}'`.
 
+`npx convex run --deployment grateful-bandicoot-559 maps:addKeys` gives a key to every player and published map that has none. Run it after the deploy that adds keys, before merging. It changes nothing else, and running it again is harmless.
+
 ## Count how the game gets played
 
 [PostHog](https://posthog.com) counts visits, tries at each level, editor use, sign-ins, sharing and errors. A production build needs PostHog's public project key in `VITE_POSTHOG_KEY`, and nothing is counted without it. The project needs **Cookieless tracking** turned on in its Web analytics settings, or PostHog throws the events away. [vercel.json](vercel.json) passes `/ingest` on the site to PostHog.
