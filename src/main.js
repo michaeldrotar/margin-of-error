@@ -18,7 +18,7 @@ import { drawEnding, planEnding, progress } from './ending.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
 import { decodeReplay, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayLink } from './replay-format.js';
 import { mapAt, pageAt } from './routes.js';
-import { cloudReady, loadMap, mapLink } from './cloud.js';
+import { cloudReady, loadMap, mapLink, playerLink } from './cloud.js';
 import { openReplayText, uploadReplay } from './online-replays.js';
 import { lastPlayer, showAccount, signIn } from './session.js';
 import { createSync, placeholder, unsaved } from './sync.js';
@@ -2119,6 +2119,7 @@ function frame(now) {
 if (sharedMap) {
   document.title = `${sharedMap.title} — Margin of Error`;
   $('map-maker').textContent = `By ${sharedMap.maker}`;
+  $('map-maker').href = playerLink(sharedMap.maker);
   $('map-maker').hidden = false;
 }
 if (standalone) {

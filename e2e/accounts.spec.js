@@ -80,9 +80,13 @@ test('a guest follows the steps to publish a page and replaces it with a new ver
   // A friend without an account finds it in the gallery.
   const friends = await browser.newContext(), friend = await friends.newPage(), playfield = friend.getByLabel('Level playfield');
   await friend.goto('/maps');
-  await friend.getByRole('link', { name: `${name} by Maker ${id}` }).click();
+  await friend.getByRole('link', { name, exact: true }).click();
   await expect(playfield).toHaveAccessibleDescription(name);
-  await expect(friend.getByText(`By Maker ${id}`)).toBeVisible();
+  // The maker's name leads to their page.
+  await friend.getByRole('link', { name: `By Maker ${id}` }).click();
+  await expect(friend.getByRole('heading', { name: `Maker ${id}` })).toBeVisible();
+  await friend.getByRole('link', { name }).click();
+  await expect(playfield).toHaveAccessibleDescription(name);
 
   // Another device gets the page and that it was beaten.
   const devices = await browser.newContext(), phone = await devices.newPage();

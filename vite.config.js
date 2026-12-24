@@ -22,20 +22,20 @@ const crawlerFilesPlugin = {
 };
 
 // Gives each address its own HTML file, so search engines and link previews see that address.
-// `home.html` is the homepage, `maps.html` is the gallery, and `index.html` is the game and the editor.
+// `home.html` is the homepage, `maps.html` is the gallery, `player.html` is a player's page, and `index.html` is the game and the editor.
 const pageFilesPlugin = {
   name: 'page-files',
   enforce: 'post',
   configureServer({ middlewares }) {
     middlewares.use((request, _, next) => {
       const url = new URL(request.url, siteUrl), page = pageAt(url);
-      if (url.pathname === '/' || page === 'maps') request.url = `/${page}.html${url.search}`;
+      if (url.pathname === '/' || page === 'maps' || page === 'player') request.url = `/${page}.html${url.search}`;
       next();
     });
   },
-  // Every published map opens the same file, and so does every replay. vercel.json does this on the site.
+  // Every published map opens the same file, and so do every player and every replay. vercel.json does this on the site.
   configurePreviewServer({ middlewares }) {
-    const files = { map: '/map.html', replay: '/replays.html' };
+    const files = { map: '/map.html', player: '/player.html', replay: '/replays.html' };
     middlewares.use((request, _, next) => { request.url = files[pageAt(new URL(request.url, siteUrl))] ?? request.url; next(); });
   },
   generateBundle(_, bundle) {
@@ -65,5 +65,5 @@ const oldLinksPlugin = {
 
 export default defineConfig({
   plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin, oldLinksPlugin],
-  build: { rollupOptions: { input: ['index.html', 'home.html', 'maps.html'] } },
+  build: { rollupOptions: { input: ['index.html', 'home.html', 'maps.html', 'player.html'] } },
 });

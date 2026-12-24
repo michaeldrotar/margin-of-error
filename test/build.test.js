@@ -6,5 +6,5 @@ import { PAGES } from '../src/routes.js';
 test('the site has a file for every address', async () => {
   const { output } = await build({ logLevel: 'silent', build: { write: false } });
   const files = output.map(({ fileName }) => fileName).filter(name => name.endsWith('.html'));
-  assert.deepEqual(files.sort(), [...Object.keys(PAGES).map(path => `${path.slice(1) || 'index'}.html`), 'map.html', 'replays.html'].sort());
+  assert.deepEqual(files.sort(), [...Object.keys(PAGES).map(path => `${path.slice(1) || 'index'}.html`), 'map.html', 'player.html', 'replays.html'].sort());
 });

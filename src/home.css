@@ -2,7 +2,7 @@
 :root{--paper:#f7f0db;--ink:#1e1923;--soft:#4c5a6b;--blue:#345f87;--red:#ad5147;--rule:34px;--margin:clamp(18px,7.5vw,112px);--gutter:clamp(16px,3vw,44px);--hand:"Caveat","Bradley Hand","Segoe Print","Marker Felt","Comic Sans MS",cursive}
 *{box-sizing:border-box}
 html{background:var(--paper)}
-body{margin:0;color:var(--ink);font:700 27px/var(--rule) var(--hand);-webkit-text-size-adjust:100%;
+body{margin:0;min-height:100vh;color:var(--ink);font:700 27px/var(--rule) var(--hand);-webkit-text-size-adjust:100%;
   background:
     linear-gradient(90deg,transparent calc(var(--margin) - 1px),#d3908799 calc(var(--margin) - 1px) calc(var(--margin) + .6px),transparent calc(var(--margin) + .6px)),
     radial-gradient(circle at calc(var(--margin) * .36) 50%,#d9ceb4 9px,transparent 10px) 0 0/100% calc(var(--rule) * 14),
@@ -52,12 +52,15 @@ main>.account{position:absolute;top:6px;right:max(var(--gutter),env(safe-area-in
 #rewind::-webkit-slider-thumb{appearance:none;width:44px;height:44px;margin-top:3px;border:0;background:url(../assets/icon.svg) center/contain no-repeat}
 #rewind::-moz-range-thumb{width:44px;height:44px;border:0;border-radius:0;background:url(../assets/icon.svg) center/contain no-repeat}
 
-/* The gallery. */
-.maps nav{display:flex;align-items:center;justify-content:space-between;padding-top:calc(var(--rule) * 2)}
+/* The gallery and players' pages. */
+.maps nav{display:flex;align-items:center;gap:14px;justify-content:space-between;padding-top:calc(var(--rule) * 2)}
 .maps nav a:first-child{color:var(--ink);font-size:36px;text-decoration:none}.maps nav span{color:var(--red)}
 .maps h1{margin-bottom:var(--rule)}
 .maps ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:var(--rule);list-style:none;margin:var(--rule) 0}
-.maps li a{display:block;color:var(--soft);text-decoration:none}
+.maps h1:empty{min-height:calc(var(--rule) * 3)}
+.maps #player{font-size:clamp(44px,8vw,96px);line-height:calc(var(--rule) * 2);padding-top:calc(var(--rule) * .5);white-space:normal;overflow-wrap:anywhere}
+.maps li>a{display:block;color:var(--soft);text-decoration:none}
+.maps li span{color:var(--soft)}.maps li span a,.missing a{color:var(--blue)}
 .maps li strong{display:block;margin-top:calc(var(--rule) * .5);color:var(--ink);font-size:32px;overflow-wrap:anywhere}
 .maps li a:hover strong{text-decoration:underline 2px;text-underline-offset:4px}
 .maps button.make{font-family:inherit;cursor:pointer}

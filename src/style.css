@@ -50,7 +50,7 @@ body.playing:not(.standalone) .account,.account:empty{display:none}
 .device-pages li{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:600}
 .device-pages li span{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .device-pages li button{flex:none}
-.map-maker{font:700 20px/1 var(--hand);color:var(--muted)}
+.map-maker{font:700 20px/1 var(--hand);color:var(--muted);text-underline-offset:3px}
 .publish-dialog .small{font-size:12px}
 .publish-dialog .field{display:block;margin-top:14px;font-size:12px;font-weight:600}
 .publish-dialog .field input{display:block;margin-top:5px}

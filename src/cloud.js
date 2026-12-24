@@ -15,13 +15,17 @@ export async function loadMap(page) {
   return map && openMap(map);
 }
 
-export async function loadGallery(cursor = null) {
-  const { page, continueCursor, isDone } = await read.query(api.maps.gallery, { paginationOpts: { numItems: 12, cursor } });
-  const maps = page.flatMap(map => {
+// Lists everyone's published maps, or only those of the player called `name`. Gives null when there is no such player.
+export async function loadGallery(cursor = null, name) {
+  const paginationOpts = { numItems: 12, cursor };
+  const result = await (name ? read.query(api.maps.player, { name, paginationOpts }) : read.query(api.maps.gallery, { paginationOpts }));
+  if (!result) return null;
+  const maps = result.page.flatMap(map => {
     try { return [openMap(map)]; }
     catch { return []; /* A map from a newer version of the game doesn't hide the others. */ }
   });
-  return { maps, next: isDone ? null : continueCursor };
+  return { name: result.name, maps, next: result.isDone ? null : result.continueCursor };
 }
 
 export const mapLink = page => new URL(`/maps/${page}`, location.href).href;
+export const playerLink = name => new URL(`/players/${encodeURIComponent(name)}`, location.href).href;
