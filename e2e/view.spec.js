@@ -148,6 +148,22 @@ test('a signed-in player adds a copy to their account’s pages, and opens their
   await expect(title(page)).toBeEditable();
 });
 
+test('a pasted map link opens in the editor or the game, wherever it was pasted', async ({ page }) => {
+  const openLink = async text => {
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Map or replay link' }).fill(text);
+    await page.keyboard.press('Enter');
+  };
+  await page.goto(`${site}/editor`);
+  await openLink(`Try this: https://playmarginoferror.com/maps/${ID}`);
+  await expect(page).toHaveURL(`${site}/editor/${ID}`);
+  await expect(add(page)).toBeVisible();
+  await page.goto(`${site}/play/mind-the-margin`);
+  await openLink(`${site}/maps/${ID}`);
+  await expect(page).toHaveURL(`${site}/maps/${ID}`);
+  await expect(page.getByLabel('Level playfield')).toHaveAccessibleDescription('Stroll');
+});
+
 test('a map that is missing leads to the gallery with a message', async ({ page }) => {
   await page.goto(`${site}/editor/gonegonego`);
   await expect(page).toHaveURL(`${site}/maps?missing=1`);

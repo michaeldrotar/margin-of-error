@@ -5,10 +5,9 @@ import { DEATH_CAUSE, PLAYER, STEP, startGame, stepGame } from '../src/engine.js
 import { TYPES, paintObject, triggers } from '../src/level.js';
 import { sampleLevel } from '../src/starters.js';
 import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayDuration, replayFrame, rerunAttempt } from '../src/replay.js';
-import { decodeReplay, decodeReplayCode, encodeReplay, replayLink } from '../src/replay-format.js';
-import { decodeCode } from '../src/portable.js';
+import { decodeReplay, decodeReplayLink, encodeReplay, replayLink } from '../src/replay-format.js';
 
-const RECORDED = 'MOE-REPLAY:TU9SMh-LCAAAAAAAABM9kUloFEEUhq3qTnVNUEREvTYl6MFnnFddNfbMRUTBBQTB7dAMGMmQtEkmYWYQiSiC24AoCu4R9SJqFNGDQjQRETG4JWr0IIhGRRA9aFxAowepmo6Hbur7X9Vb_kcO9wy8ZMPuFrFJ5BBEyf6LIidWxMUmv9JS8NsbS81xUYCoiJxY19jW6lc6bKCpo6PU4K9uaazMLvtxpcFfWepoj8uFBgGi3eYpi1wUSMAwD6JN5KIoALE0bmoqFP1yZ9xaKAuIIgwCQFCZbB4iDEKQaQgyGObzEJkPQSwpNXa2xJWCua0hDUqFoAHTJmo5TI-zNKxRjnNgWalxVva-Ds0xY49ZUNrQfEPZdEKhJUwoa5JIWSOdthQkhIa0Skha0gkFJksmDToAaarPt0JW_heygc2l_guIVtGZRElMkCBWl-Lm5kLJWJa3rpn2pYZIyYwR7GQawrw1LTDjYAiRCnQ-MVkiYJCEzUQoIVJK1sIa5pqECFKP70HVrpsHCsSyYqs_yy9sjiu1pSnIgDKbtY81KKVr3eZBdIqc3Or3rifV1NeTjrvdO8v5wnMvCammXk_zxtjvOjxFcG2vd_gZJdXUo_1k-kc26uBzgoMEwzmV0xQ3YBe2YLGbrp-846FDqqkbe-jEV-yph8tPUxwhuJt8IJ3F0UWkmjq_3XHfsfuc6zd9psiR3477g31gfB99fI2yMfbH4-9dfpHuLJFq6uZlx73LvnM-49sn4p7y_nh81YXZdMQddUbeU7fH-8z4F3L0DKm_y7o9XI4bhig-cIadwVemj13HKbtlij1mfF7fGlJNfT9o9J5B4l5iu1J85tt6d4x1e_wLOTZA2SF2lfOhOv6TDO0wze2-7dRfYm853-tgFy7udxr6_xr9Rzj9Ud01hgcodvVTvEx76cZBgtcJbpvTR7079ARdcPGn8WvClCfsoYeLX1C8QqbeI_iLeLco3qaTntB_mhujqdEDAAA';
+const RECORDED = 'TU9SMh-LCAAAAAAAABM9kUloFEEUhq3qTnVNUEREvTYl6MFnnFddNfbMRUTBBQTB7dAMGMmQtEkmYWYQiSiC24AoCu4R9SJqFNGDQjQRETG4JWr0IIhGRRA9aFxAowepmo6Hbur7X9Vb_kcO9wy8ZMPuFrFJ5BBEyf6LIidWxMUmv9JS8NsbS81xUYCoiJxY19jW6lc6bKCpo6PU4K9uaazMLvtxpcFfWepoj8uFBgGi3eYpi1wUSMAwD6JN5KIoALE0bmoqFP1yZ9xaKAuIIgwCQFCZbB4iDEKQaQgyGObzEJkPQSwpNXa2xJWCua0hDUqFoAHTJmo5TI-zNKxRjnNgWalxVva-Ds0xY49ZUNrQfEPZdEKhJUwoa5JIWSOdthQkhIa0Skha0gkFJksmDToAaarPt0JW_heygc2l_guIVtGZRElMkCBWl-Lm5kLJWJa3rpn2pYZIyYwR7GQawrw1LTDjYAiRCnQ-MVkiYJCEzUQoIVJK1sIa5pqECFKP70HVrpsHCsSyYqs_yy9sjiu1pSnIgDKbtY81KKVr3eZBdIqc3Or3rifV1NeTjrvdO8v5wnMvCammXk_zxtjvOjxFcG2vd_gZJdXUo_1k-kc26uBzgoMEwzmV0xQ3YBe2YLGbrp-846FDqqkbe-jEV-yph8tPUxwhuJt8IJ3F0UWkmjq_3XHfsfuc6zd9psiR3477g31gfB99fI2yMfbH4-9dfpHuLJFq6uZlx73LvnM-49sn4p7y_nh81YXZdMQddUbeU7fH-8z4F3L0DKm_y7o9XI4bhig-cIadwVemj13HKbtlij1mfF7fGlJNfT9o9J5B4l5iu1J85tt6d4x1e_wLOTZA2SF2lfOhOv6TDO0wze2-7dRfYm853-tgFy7udxr6_xr9Rzj9Ud01hgcodvVTvEx76cZBgtcJbpvTR7079ARdcPGn8WvClCfsoYeLX1C8QqbeI_iLeLco3qaTntB_mhujqdEDAAA';
 const page = { width: 32, height: 18 };
 function run(outcome, ticks, direction, index, y = 12, x = 4, deathCause = DEATH_CAUSE.FALL) {
   const player = { ...PLAYER, x, y, facing: direction, vx: 0, vy: 0 };
@@ -154,10 +153,10 @@ test('shared replays preserve moving traps, coins, stains and handwritten reacti
   const originalRuns = [fall.run, spikes.run, win.run];
   const bytes = await encodeReplay(level, originalRuns), link = replayLink(bytes, 'https://example.com/editor?example=1#old');
   assert.match(link, /^https:\/\/example\.com\/replays#[\w-]+$/);
-  const shared = await decodeReplayCode(link);
+  const shared = await decodeReplayLink(link);
   assert.deepEqual(shared, { level, runs: originalRuns });
   const older = link.replace('/replays#', '/play#replay=');
-  assert.deepEqual(await decodeReplayCode(` ${older.slice(0, 60)}\n${older.slice(60)} `), shared);
+  assert.deepEqual(await decodeReplayLink(` ${older.slice(0, 60)}\n${older.slice(60)} `), shared);
   const posesOnly = originalRuns.map(({ inputs, ...run }) => run);
   assert.deepEqual(await decodeReplay(await encodeReplay(level, posesOnly)), { level, runs: posesOnly });
   const unshaped = posesOnly.map(run => ({ ...run, stain: run.stain && { ...run.stain, seed: undefined } }));
@@ -203,9 +202,9 @@ test('waiting adds nothing to a shared replay and does not change the run', () =
   assert.deepEqual(rerunAttempt(sampleLevel(), patient.inputs, 0), patient);
 });
 
-// If this fails after an engine change, shared replays no longer play as recorded. Raise PHYSICS and record a new code.
+// If this fails after an engine change, shared replays no longer play as recorded. Raise PHYSICS and record a new replay.
 test('a recorded replay still plays out the same way', async () => {
-  const { level, runs } = await decodeReplayCode(RECORDED);
+  const { level, runs } = await decodeReplay(Buffer.from(RECORDED, 'base64url'));
   assert.equal(level.name, 'Mind the margin');
   assert.equal(runs.length, 32);
   const endings = {};
@@ -214,7 +213,7 @@ test('a recorded replay still plays out the same way', async () => {
 });
 
 test('a replay from different physics is refused', async () => {
-  const bytes = decodeCode('', RECORDED.slice('MOE-REPLAY:'.length), Infinity, 'Replay');
+  const bytes = Buffer.from(RECORDED, 'base64url');
   // The first byte is the physics version and the next is part of the hash of the endings.
   for (const offset of [0, 1]) {
     const data = gunzipSync(bytes.subarray(4)); data[offset] ^= 2;

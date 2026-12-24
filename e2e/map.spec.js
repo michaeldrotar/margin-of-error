@@ -78,9 +78,9 @@ test('Escape leaves a level for the map', async ({ page }) => {
 
 test('beating the map of a shared replay does not finish the level it was opened from', async ({ page, baseURL }) => {
   await page.goto('/play/baby-steps');
-  await page.getByRole('button', { name: 'Open replay' }).click();
-  await page.getByRole('textbox', { name: 'Replay code or link' }).fill(replayLink(await recordStroll(strollLevel('A shared run')), baseURL));
-  await page.getByRole('button', { name: 'Watch replay' }).click();
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Map or replay link' }).fill(replayLink(await recordStroll(strollLevel('A shared run')), baseURL));
+  await page.getByRole('button', { name: 'Open link' }).click();
   await page.getByRole('button', { name: 'Play this map' }).click();
   await page.keyboard.down('ArrowRight');
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();

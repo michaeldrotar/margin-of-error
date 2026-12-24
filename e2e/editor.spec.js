@@ -13,6 +13,11 @@ async function cell(page, x, y) {
     };
   }, { x, y });
 }
+async function saveFile(page) {
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export .moe' }).click();
+  return readFile(await (await downloaded).path());
+}
 async function draw(page, x1, y1, x2 = x1, y2 = y1) {
   const a = await cell(page, x1, y1), b = await cell(page, x2, y2);
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 10 }); await page.mouse.up();
@@ -106,9 +111,7 @@ test('author grouped terrain and destinations, then round-trip a compressed file
   await draw(page, 11, 10, 12, 11);
   await expect(page.locator('.cue-row')).toHaveCount(2);
   await page.getByRole('checkbox', { name: 'Repeatable' }).check();
-  const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
-  const download = await downloaded, bytes = await readFile(await download.path());
-  const saved = await decodeLevel(bytes);
+  const bytes = await saveFile(page), saved = await decodeLevel(bytes);
   expect(saved.name).toBe('Browser-created page');
   expect(saved.note).toBe('This floor is completely trustworthy.');
   expect(objects(saved).filter(o => o.type === TYPES.BLOCK)).toHaveLength(35);
@@ -164,15 +167,8 @@ test('ungroup and regroup a floor, preview its trigger, and copy a mixed group a
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   await page.goto('/editor');
   await addPage(page);
-  const size = page.locator('#editor-code-size');
-  await expect(size).toContainText('Fits chat');
-  const emptySize = await size.textContent();
   await palette(page, 'Block').click();
-  const progress = page.locator('#editor-code-size + progress');
-  const initial = Number(await progress.getAttribute('value'));
   await draw(page, 4, 13, 9, 13);
-  await expect(size).not.toHaveText(emptySize);
-  await expect.poll(async () => Number(await progress.getAttribute('value'))).toBeGreaterThan(initial);
   await page.keyboard.press('v');
   await draw(page, 5, 13);
   const seam = async () => (await patch(page, 6 - 2 / 30, 13.2, 1 / 30, .6))[0];
@@ -553,8 +549,7 @@ test('trigger connections move groups off the page and save individual connectio
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Select Door, 1 cell', exact: true }).click();
   await page.keyboard.press('ArrowRight');
-  const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
-  const saved = await decodeLevel(await readFile(await (await downloaded).path()));
+  const saved = await decodeLevel(await saveFile(page));
   expect(triggers(saved)[0].targets.map(({ x, y, speed }) => [x, y, speed])).toEqual([[4, 20, 27], [5, 20, 27], [12, 13, undefined]]);
   expect(objects(saved).find(o => o.type === TYPES.EXIT).x).toBe(11);
 });
@@ -628,9 +623,7 @@ test('switch triggers on the canvas and pull newly painted tiles in from the mar
   await page.keyboard.press('t');
   await draw(page, 12, 19, 12, 13);
 
-  const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export .moe' }).click();
-  const level = await decodeLevel(await readFile(await (await downloaded).path()));
+  const level = await decodeLevel(await saveFile(page));
   const [left, right, spike] = objects(level);
   expect(objects(level).map(({ x, y }) => [x, y])).toEqual([[-2, 8], [-1, 8], [12, 19]]);
   expect(triggers(level).map(t => t.targets)).toEqual([
@@ -695,9 +688,7 @@ test('the Trigger tool distinguishes destination edits from normal moves and cle
   await expect(selectTool).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('.cue.active')).toHaveCount(0);
 
-  const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export .moe' }).click();
-  const saved = await decodeLevel(await readFile(await (await downloaded).path()));
+  const saved = await decodeLevel(await saveFile(page));
   const blocks = objects(saved);
   expect(blocks.map(({ x, y }) => [x, y])).toEqual([[11, 8], [12, 8]]);
   expect(triggers(saved)[0].targets).toEqual(blocks.map(({ id }, index) => ({ id, x: 14 + index, y: 8 })));
@@ -753,8 +744,7 @@ test('dragging an unselected item moves it, and stacked items can be picked on t
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Escape');
 
-  const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
-  const saved = await decodeLevel(await readFile(await (await downloaded).path()));
+  const saved = await decodeLevel(await saveFile(page));
   const [lower, upper] = objects(saved);
   expect([lower, upper].map(({ type, x, y }) => [type, x, y])).toEqual([[TYPES.BLOCK, 4, 10], [TYPES.BUZZSAW, 4, 10]]);
   expect(triggers(saved)[0].targets).toEqual([{ id: lower.id, x: 5, y: 10 }, { id: upper.id, x: 4, y: 11 }]);
@@ -794,9 +784,7 @@ test('spike brushes and springs rotate before and after drawing', async ({ page 
   const mixed = page.getByRole('button', { name: 'Select Group 1, 3 cells' });
   await expect(mixed).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('r');
-  const downloaded = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Export .moe' }).click();
-  const saved = await decodeLevel(await readFile(await (await downloaded).path()));
+  const saved = await decodeLevel(await saveFile(page));
   expect(objects(saved).map(object => object.type)).toEqual([
     TYPES.SPIKE_DOWN, TYPES.ONE_WAY, TYPES.SPRING_DOWN, TYPES.SMALL_SPIKE_DOWN, TYPES.SPIKE_LINE_RIGHT, TYPES.COIN,
   ]);
@@ -989,7 +977,7 @@ test('opening a map adds a page and keeps the current page', async ({ page }) =>
   await title.fill('My draft'); await title.press('Tab');
   await pagesTab.click();
   await page.locator('#file').setInputFiles({ name: 'other.json', mimeType: 'application/json', buffer: Buffer.from(stringifyLevel(emptyLevel()).replace('"v":1', '"v":2')) });
-  await expect(page.locator('#message')).toContainText('Unsupported level format version: 2');
+  await expect(page.locator('#open-status')).toContainText('Unsupported level format version: 2');
   await expect(pageList.getByRole('button')).toHaveText(['My draft']);
   await open(emptyLevel(32, 18, 'Friend map'));
   await expect(title).toHaveValue('Friend map');

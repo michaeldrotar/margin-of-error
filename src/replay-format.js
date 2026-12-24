@@ -6,7 +6,6 @@ import { codeLimit, decodeCode, encodeCode, gunzipFile, gzipFile } from './porta
 
 const POSES_MAGIC = 'MOR1'; // Sampled positions, for runs without recorded key presses.
 const INPUTS_MAGIC = 'MOR2'; // Key presses, rerun by the engine when the replay is opened.
-const REPLAY_PREFIX = 'MOE-REPLAY:';
 // Where a link's replay starts. `#replay=` links came before `/replays`.
 const REPLAY_LINK = /#replay=|\/replays#/;
 export const REPLAY_EXTENSION = '.moe-replay';
@@ -203,7 +202,8 @@ export async function decodeReplay(input) {
   return { level, runs: wire.runs.map((run, index) => readRun(run, index, ids, coinIds)) };
 }
 
-export const isReplayText = text => text.trimStart().startsWith(REPLAY_PREFIX) || REPLAY_LINK.test(text) || text.includes('/replays/');
+export const isReplayFile = bytes => new TextDecoder().decode(bytes.subarray(0, 3)) === 'MOR';
+export const isReplayLink = text => REPLAY_LINK.test(text) || text.includes('/replays/');
 
 // The fragment stays in the browser, so a long replay never reaches the server's URL limit.
 export function replayLink(bytes, page) {
@@ -212,8 +212,8 @@ export function replayLink(bytes, page) {
   return url.href;
 }
 
-export async function decodeReplayCode(text) {
-  const [link] = text.match(REPLAY_LINK) ?? [];
-  const code = link ? REPLAY_PREFIX + text.slice(text.indexOf(link) + link.length) : text;
-  return decodeReplay(decodeCode(REPLAY_PREFIX, code, codeLimit(REPLAY_PREFIX, MAX_REPLAY_FILE), 'Replay'));
+export async function decodeReplayLink(text) {
+  const link = text.match(REPLAY_LINK);
+  if (!link) throw new Error('Paste a link to a replay.');
+  return decodeReplay(decodeCode('', text.slice(link.index + link[0].length), codeLimit('', MAX_REPLAY_FILE), 'Replay link'));
 }

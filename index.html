@@ -19,8 +19,8 @@
 <body>
   <header class="topbar">
     <div class="brand"><span class="inkmark" aria-hidden="true"><i></i><i></i></span><h1>Margin of Error<span>.</span></h1><a id="map-maker" class="map-maker" hidden></a></div>
-    <div class="file-actions"><a id="game-link" class="switch" href="/play">Play game</a><button id="import">Open file</button><button id="export">Export .moe</button><button id="map-codes" aria-haspopup="dialog">Copy / paste map</button><input id="file" type="file" accept=".moe,.json,application/octet-stream,application/json" hidden></div>
-    <div class="replay-actions"><button id="open-replay" aria-haspopup="dialog">Open replay</button><button id="share-replay" aria-haspopup="dialog" hidden>Share replay</button><button id="close-replay" hidden>Close replay</button><button id="play-replay-map" class="mode play-cta" hidden>▶ Play this map</button><a id="levels-link" class="switch" href="/play" hidden>Level map</a><a id="maps-link" class="switch" href="/maps" hidden>Maps</a><a id="editor-link" class="switch" href="/editor" hidden>Level editor</a></div>
+    <div class="file-actions"><a id="game-link" class="switch" href="/play">Play game</a><button id="export">Export .moe</button></div>
+    <div class="replay-actions"><button id="open" aria-haspopup="dialog">Open</button><button id="share-replay" aria-haspopup="dialog" hidden>Share replay</button><button id="close-replay" hidden>Close replay</button><button id="play-replay-map" class="mode play-cta" hidden>▶ Play this map</button><a id="levels-link" class="switch" href="/play" hidden>Level map</a><a id="maps-link" class="switch" href="/maps" hidden>Maps</a><a id="editor-link" class="switch" href="/editor" hidden>Level editor</a></div>
     <div id="account-actions" class="account-actions" hidden><button id="save" class="save" data-status="saved" disabled hidden>Saved</button><span id="beaten" class="beaten"></span><button id="publish" class="mode play-cta" aria-haspopup="dialog" aria-describedby="beaten">Publish</button></div>
     <div id="account" class="account"></div>
   </header>
@@ -59,7 +59,7 @@
           </section>
         </div>
       </div></div>
-      <div id="page-footer" class="page-footer"><div id="message" role="status" aria-live="polite">Ready.</div><div id="play-stats" hidden><span id="coin-progress" aria-live="polite" hidden></span><span>Ink blots: <b id="deaths">0</b></span><button id="retry">↻ Retry</button></div><div class="code-meter"><span id="editor-code-size">Measuring…</span><progress data-code-progress aria-label="Chat code budget" max="1900" value="0"></progress></div><div id="active-layer-label" class="small" hidden></div><div id="coords" class="small">32 × 18</div></div>
+      <div id="page-footer" class="page-footer"><div id="message" role="status" aria-live="polite">Ready.</div><div id="play-stats" hidden><span id="coin-progress" aria-live="polite" hidden></span><span>Ink blots: <b id="deaths">0</b></span><button id="retry">↻ Retry</button></div><div id="active-layer-label" class="small" hidden></div><div id="coords" class="small">32 × 18</div></div>
       <div class="touch-controls" id="touch" hidden><div id="steer" class="steer"><div class="pad" role="group" aria-label="Move left or right"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5 8 12l7 7"/></svg></i><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></i></div></div><button data-input="jump"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 15l7-7 7 7"/></svg>Jump</button></div>
       <p class="canvas-help" id="warnings"></p>
     </section>
@@ -86,19 +86,6 @@
       <div id="cue-list" class="cue-list"></div>
     </section>
   </main>
-  <dialog id="map-code-dialog" class="panel map-code-dialog" aria-labelledby="map-code-heading" aria-describedby="map-code-help">
-    <h2 id="map-code-heading">Map codes</h2>
-    <p id="map-code-help" class="small">Copy this map’s code, or paste one you received.</p>
-    <textarea id="map-code" aria-label="Map code" rows="4" autofocus spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
-    <div class="code-meter"><span id="dialog-code-size">Measuring…</span><progress data-code-progress aria-label="Chat code budget" max="1900" value="0"></progress></div>
-    <p id="dialog-code-limit" class="small"></p>
-    <p id="map-code-status" class="small" role="status"></p>
-    <form method="dialog">
-      <button type="submit">Close</button>
-      <button type="button" id="copy-map-code">Copy this map</button>
-      <button type="button" id="open-map-code" class="mode play-cta">Open map</button>
-    </form>
-  </dialog>
   <div id="context-menu" class="context-menu" role="menu" popover></div>
   <dialog id="delete-page-dialog" class="panel map-code-dialog" aria-labelledby="delete-page-heading" aria-describedby="delete-page-help">
     <h2 id="delete-page-heading">Delete page?</h2>
@@ -119,7 +106,7 @@
   <dialog id="publish-dialog" class="panel map-code-dialog publish-dialog" aria-labelledby="publish-heading" aria-describedby="publish-help">
     <h2 id="publish-heading"></h2>
     <p id="publish-help" class="small"></p>
-    <div id="published-link" class="published-link" hidden><input id="map-link" aria-label="Map link" readonly><button type="button" id="copy-map-link">Copy link</button></div>
+    <div id="published-link" class="link-row" hidden><input id="map-link" aria-label="Map link" readonly><button type="button" id="copy-map-link">Copy link</button></div>
     <ol id="publish-steps" class="publish-steps" hidden></ol>
     <div id="maker">
       <label class="field">Your player name<input id="maker-name" maxlength="24" autocomplete="off" aria-describedby="maker-hint"></label>
@@ -132,20 +119,35 @@
       <button type="button" id="publish-page" class="mode play-cta"></button>
     </form>
   </dialog>
+  <dialog id="open-dialog" class="panel map-code-dialog" aria-labelledby="open-heading" aria-describedby="open-help">
+    <h2 id="open-heading">Open</h2>
+    <p id="open-help" class="small">Paste a link to a map or a replay, or choose a file.</p>
+    <form id="open-link-form" class="link-row"><input id="open-link" aria-label="Map or replay link" placeholder="https://…" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" autofocus><button class="mode play-cta">Open link</button></form>
+    <details id="old-code">
+      <summary>Have an old code?</summary>
+      <form id="old-code-form">
+        <textarea id="old-code-text" aria-label="Map or replay code" placeholder="MOE:… or MOE-REPLAY:…" rows="4" spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+        <button>Open code</button>
+      </form>
+    </details>
+    <p id="open-status" class="small" role="status"></p>
+    <form method="dialog">
+      <button type="submit">Close</button>
+      <button type="button" id="choose-file">Choose file</button>
+    </form>
+    <input id="file" type="file" accept=".moe,.json,.moe-replay,application/octet-stream,application/json" hidden>
+  </dialog>
   <dialog id="replay-dialog" class="panel map-code-dialog" aria-labelledby="replay-dialog-title" aria-describedby="replay-dialog-help">
-    <h2 id="replay-dialog-title">Open replay</h2>
+    <h2 id="replay-dialog-title">Share replay</h2>
     <p id="replay-dialog-help" class="small"></p>
-    <textarea id="replay-code" aria-label="Replay code or link" rows="4" autofocus spellcheck="false" autocapitalize="off" autocorrect="off"></textarea>
+    <textarea id="replay-link" aria-label="Replay link" rows="4" autofocus readonly></textarea>
     <p id="replay-code-size" class="small" hidden></p>
     <p id="replay-share-status" class="small" role="status"></p>
     <form method="dialog">
       <button type="submit">Close</button>
-      <button type="button" id="open-replay-file">Open file</button>
-      <button type="button" id="watch-replay-code" class="mode play-cta">Watch replay</button>
-      <button type="button" id="export-replay" hidden>Export replay</button>
-      <button type="button" id="copy-replay-link" class="mode play-cta" hidden>Copy link</button>
+      <button type="button" id="export-replay">Export replay</button>
+      <button type="button" id="copy-replay-link" class="mode play-cta">Copy link</button>
     </form>
-    <input id="replay-file" type="file" accept=".moe-replay,application/octet-stream" hidden>
   </dialog>
   <script type="module" src="/src/main.js"></script>
 </body></html>
