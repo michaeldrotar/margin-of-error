@@ -14,6 +14,7 @@ test.beforeAll(async ({}, testInfo) => {
 test.afterAll(() => server?.close());
 
 const playfield = page => page.getByLabel('Level playfield');
+const map = page => page.getByRole('main', { name: 'Level map' });
 const title = page => page.getByRole('textbox', { name: 'Page title' });
 
 test('the game and the editor open from their own addresses, links and reloads', async ({ page }) => {
@@ -23,9 +24,12 @@ test('the game and the editor open from their own addresses, links and reloads',
   for (const visit of [() => {}, () => page.reload()]) {
     await visit();
     await expect(page).toHaveURL(`${site}/play`);
-    await expect(playfield(page)).toHaveAccessibleDescription(/Mind the margin/);
+    await expect(map(page)).toBeVisible();
     await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', /\/play$/);
   }
+  await page.goto(`${site}/play/mind-the-margin`);
+  await expect(playfield(page)).toHaveAccessibleDescription(/Mind the margin/);
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', /\/play\/mind-the-margin$/);
   await page.getByRole('link', { name: 'Level editor' }).click();
   for (const visit of [() => {}, () => page.reload()]) {
     await visit();
@@ -54,7 +58,7 @@ test('nested addresses load scripts and styles', async ({ page }) => {
 test('links that name the game in the query open it', async ({ page }) => {
   await page.goto(`${site}/?play=1`);
   await expect(page).toHaveURL(`${site}/play`);
-  await expect(playfield(page)).toHaveAccessibleDescription(/Mind the margin/);
+  await expect(map(page)).toBeVisible();
 });
 
 test('new and old replay links start the replay, and its map can be played', async ({ page }) => {

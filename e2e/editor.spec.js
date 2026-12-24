@@ -1098,8 +1098,7 @@ test('the standalone game opens the bundled page and replays inside the game scr
   await page.clock.pauseAt(now.getTime() + 1000);
   await page.goto('/editor');
   await addPage(page);
-  await page.getByRole('link', { name: 'Play game' }).click();
-  await expect(page).toHaveURL('/play');
+  await page.goto('/play/mind-the-margin');
   await expect(page.getByRole('button', { name: 'Play test' })).toBeHidden();
   await expect(page.getByRole('link', { name: 'Level editor' })).toBeVisible();
   const screen = page.getByRole('group', { name: 'Game screen' });

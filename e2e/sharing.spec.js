@@ -116,7 +116,7 @@ test('open the same completed replay from a link, a pasted code and a file', asy
     await recipient.getByRole('button', { name: 'Close replay' }).click();
     await expect(recipient.getByRole('textbox', { name: 'Page title' })).toHaveValue('Mind the margin');
 
-    await recipient.getByRole('link', { name: 'Play game' }).click();
+    await recipient.goto('/play/mind-the-margin');
     await recipient.getByRole('button', { name: 'Open replay' }).click();
     await recipient.locator('#replay-file').setInputFiles({ name: file.suggestedFilename(), mimeType: 'application/octet-stream', buffer: bytes });
     await expect(playfield).toHaveAccessibleDescription(level.name);

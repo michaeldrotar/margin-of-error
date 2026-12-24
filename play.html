@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#eee5d6">
+  <title>Play — Margin of Error</title>
+  <meta name="description" content="Cross a hand-drawn map of short trick levels. Each one teaches something new, then uses it against you.">
+  <link rel="canonical" href="%SITE_URL%/play">
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Margin of Error">
+  <meta property="og:title" content="Play Margin of Error">
+  <meta property="og:description" content="Cross a hand-drawn map of short trick levels. Each one teaches something new, then uses it against you.">
+  <meta property="og:url" content="%SITE_URL%/play">
+  <meta property="og:image" content="%SITE_URL%/og-image.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Tinted ink ghosts, splats and handwritten notes such as Ouch! from four attempts at a level on notebook paper, under the name Margin of Error.">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <header class="top">
+    <h1><a href="/">Margin of Error<span>.</span></a></h1>
+    <nav class="links" aria-label="Site"><a id="maps-link" href="/maps" hidden>Maps</a><a href="/editor">Level editor</a><div id="account" class="account"></div></nav>
+  </header>
+  <main id="stage" aria-label="Level map">
+    <canvas id="world" aria-hidden="true"></canvas>
+    <ol id="stops"></ol>
+  </main>
+  <footer class="stop">
+    <div role="status"><h2 id="stop-title"></h2><p id="stop-note"></p></div>
+    <p id="tally"></p>
+    <a id="play-level" href="/play">Play</a>
+  </footer>
+  <script type="module" src="/src/play.js"></script>
+</body></html>

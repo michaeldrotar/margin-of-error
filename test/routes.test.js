@@ -8,6 +8,7 @@ test('every link opens its page at that page\'s address', () => {
   const links = [
     ['/', '/', 'home'],
     ['/play', '/play', 'play'],
+    ['/play/baby-steps', '/play/baby-steps', 'level'],
     ['/editor', '/editor', 'editor'],
     ['/maps', '/maps', 'maps'],
     ['/maps/abcdefgh12', '/maps/abcdefgh12', 'map'],

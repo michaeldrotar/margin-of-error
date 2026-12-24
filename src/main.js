@@ -18,13 +18,15 @@ import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetT
 import { drawEnding, planEnding, progress } from './ending.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
 import { decodeReplay, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayLink } from './replay-format.js';
-import { inEditor, mapAt, pageAt } from './routes.js';
+import { inEditor, mapAt, pageAt, starterAt } from './routes.js';
 import { cloudReady, loadMap, mapLink, playerLink } from './cloud.js';
 import { openReplayText, uploadReplay } from './online-replays.js';
 import { lastPlayer, linkOwnPage, showAccount, signIn } from './session.js';
 import { createSync, placeholder, unsaved } from './sync.js';
 import { openPad } from './pad.js';
-import { sampleLevel } from './starters.js';
+import { sampleLevel, starterLevel } from './starters.js';
+import { finishLevel } from './progress.js';
+import { gamepad, watchPad } from './gamepad.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
@@ -33,11 +35,13 @@ pageNote.maxLength = MAX_PAGE_NOTE;
 const discarded = $('discarded-page'), reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'), canHover = matchMedia('(hover: hover)');
 const SPLASH_TIME = .17, TEAR_TIME = .28;
 const SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
-const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level');
-const endingButtons = [skipEnding, watchEnding, retryLevel];
+const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level'), openMap = $('open-map');
+const endingButtons = [skipEnding, watchEnding, retryLevel, openMap];
 const params = new URLSearchParams(location.search);
 const standalone = !inEditor(location), replayPage = pageAt(location) === 'replay';
 if (standalone) document.body.classList.add('playing', 'standalone');
+// The starter level that this address plays.
+let starter = starterAt(location);
 const DRAFT = 'margin-of-error:page:v1';
 const NOTEBOOK = 'margin-of-error:notebook:v1';
 // The last player to sign in on this device. Their pages show right away, while sign-in is still loading.
@@ -54,7 +58,7 @@ const sharedMap = mapAt(location) ? await openSharedMap() : null;
 // Someone else's map in the editor can be looked at and played, but not changed or saved.
 const viewing = !!sharedMap && !standalone;
 const keys = new Set(), brushDirections = new Map();
-const { pages, active } = standalone || viewing ? { pages: [pageDraft(sharedMap?.level ?? sampleLevel(), sharedMap && { id: sharedMap.page })], active: 0 } : notebook;
+const { pages, active } = standalone || viewing ? { pages: [pageDraft(sharedMap?.level ?? (starter ? starterLevel(starter) : sampleLevel()), sharedMap && { id: sharedMap.page })], active: 0 } : notebook;
 let pageIndex = active;
 let { level, activeLayer, undo, redo } = pages[pageIndex];
 let tool = viewing ? 'select' : 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), layerView = 'stack';
@@ -1851,8 +1855,10 @@ function enterPlay() {
   const goal = game.coinCount ? 'Collect every coin to unlock the door.' : 'Reach the door.';
   message = `${goal} ← → / A D · Space / ↑ / W jump · R retry.`; refresh(); $('play-mode').blur();
 }
+function leaveForMap() { location.href = '/play'; }
 function exitPlay() {
   if (replayReturn) { if (!replayPage) closeSharedReplay(); return; }
+  if (starter) leaveForMap();
   if (standalone) return;
   if (mode !== 'play') return;
   mode = 'edit'; game = null; attempt = null; attempts = []; recap = null; tear = null; discarded.hidden = true;
@@ -1905,6 +1911,7 @@ function refreshRecap() {
   if (time >= replayEnd && skipEnding.matches(':focus-visible')) recap.focusReplay = true;
   watchEnding.hidden = !finished;
   retryLevel.hidden = !finished || !!replayReturn;
+  openMap.hidden = !finished || !!replayReturn || !starter;
   skipEnding.hidden = playbackTime < 0 || time >= replayEnd;
   if (finished && recap.focusReplay) {
     recap.focusReplay = false;
@@ -1914,9 +1921,9 @@ function refreshRecap() {
 }
 function placeEndingButtons() {
   if (!recap) return;
-  recap.layout = endingLayout(recap.level, canvas.clientWidth);
+  recap.layout = endingLayout(recap.level, canvas.clientWidth, { toMap: !!starter && !replayReturn });
   const { width, height, actions } = recap.layout;
-  for (const button of endingButtons) {
+  for (const button of endingButtons.filter(button => actions[button.id])) {
     const { x, y, w, h } = actions[button.id];
     Object.assign(button.style, {
       left: `${x / width * 100}%`, top: `${y / height * 100}%`,
@@ -1929,7 +1936,8 @@ function updateEndingFocus() {
   if (!recap) return;
   const visible = endingButtons.filter(button => !button.hidden);
   const target = visible.find(button => button.matches(':focus-visible'))
-    ?? (canHover.matches ? visible.find(button => button.matches(':hover')) : undefined);
+    ?? (canHover.matches ? visible.find(button => button.matches(':hover')) : undefined)
+    ?? (openMap.hidden ? undefined : openMap);
   const focused = target?.id;
   if (focused === recap.focused) return;
   recap.focused = focused;
@@ -1938,6 +1946,7 @@ function updateEndingFocus() {
 }
 function startRecap() {
   endAttempt('won');
+  if (starter) finishLevel(starter);
   message = 'Page complete! All runs are on the light table.';
   if (!standalone) { activePage().beaten.add(gameplayText(level)); storeNotebook(); }
   showRecap(level, attempts);
@@ -1958,7 +1967,7 @@ function openSharedReplay({ level: page, runs, page: id, link }) {
 function playReplayMap() {
   pages[0] = pageDraft(recap.level, replayReturn.page && { id: replayReturn.page });
   ({ level, activeLayer, undo, redo } = pages[0]);
-  replayReturn = null; mode = 'edit'; $('map-maker').hidden = true;
+  replayReturn = null; starter = undefined; mode = 'edit'; $('map-maker').hidden = true;
   enterPlay();
 }
 function closeSharedReplay() {
@@ -1975,6 +1984,7 @@ function drawRecap() {
     const writing = total - bound;
     actions.push([watchEnding.id, progress(time, bound, bound + .68 * writing)]);
     if (!replayReturn) actions.push([retryLevel.id, progress(time, bound + .32 * writing, total)]);
+    if (layout.actions[openMap.id]) actions.push([openMap.id, progress(time, bound + .32 * writing, total)]);
   } else if (time >= intro && time < replayEnd) {
     actions.push([skipEnding.id, progress(time, intro, Math.min(replayEnd, intro + SKIP_WRITE_TIME))]);
   }
@@ -1991,8 +2001,13 @@ function showFinalSheet() {
   if (!recap || skipEnding.hidden) return;
   recap.time = recap.replayEnd; refreshRecap(); invalidate();
 }
+// Skips to the end of the ending, then on to the map.
+function goOn() {
+  if (openMap.hidden) showFinalSheet(); else leaveForMap();
+}
 skipEnding.addEventListener('click', showFinalSheet);
 retryLevel.addEventListener('click', retry);
+openMap.addEventListener('click', leaveForMap);
 for (const button of endingButtons) {
   for (const event of ['pointerenter', 'pointerleave', 'focus', 'blur']) {
     button.addEventListener(event, () => queueMicrotask(updateEndingFocus));
@@ -2016,7 +2031,7 @@ window.addEventListener('keydown', event => {
     if (!recap && bindings[event.code]) { event.preventDefault(); keys.add(event.code); }
     if (recap && event.target === document.body && (event.code === 'Space' || event.code === 'Enter')) {
       event.preventDefault();
-      if (!event.repeat) showFinalSheet();
+      if (!event.repeat) goOn();
     }
     if (event.code === 'KeyR' && !event.repeat && !replayReturn) { event.preventDefault(); retry(); }
     if (event.code === 'Escape') exitPlay(); return;
@@ -2078,11 +2093,18 @@ for (const button of document.querySelectorAll('[data-input]')) {
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, () => press(false));
 }
 function input() {
-  let pad; try { pad = navigator.getGamepads?.()[0]; } catch { /* Some WebViews deny gamepad access. */ }
-  const axis = pad?.axes[0] || 0, result = { left: axis < -.3 || !!pad?.buttons[14]?.pressed, right: axis > .3 || !!pad?.buttons[15]?.pressed, jump: !!pad?.buttons[0]?.pressed };
+  const pad = gamepad(), axis = pad?.axes[0] || 0, result = { left: axis < -.3 || !!pad?.buttons[14]?.pressed, right: axis > .3 || !!pad?.buttons[15]?.pressed, jump: !!pad?.buttons[0]?.pressed };
   if (result.left || result.right || result.jump) touchInput(false);
   for (const key of keys) result[bindings[key] || key] = true;
   return result;
+}
+const padPresses = watchPad();
+function playWithPad() {
+  const pressed = padPresses();
+  if (mode !== 'play' || replayDialog.open) return;
+  if (pressed.has('go') && recap) goOn();
+  if (pressed.has('retry')) retry();
+  if (pressed.has('map') && starter) leaveForMap();
 }
 let last = performance.now(), accumulator = 0;
 function discardPage() {
@@ -2107,6 +2129,7 @@ function animateTear(elapsed) {
 }
 function frame(now) {
   const elapsed = Math.min(.08, Math.max(0, (now - last) / 1000)); last = now;
+  playWithPad();
   if (mode === 'play') {
     if (recap) {
       const circling = recap.focused && recap.circle < 1;
@@ -2196,6 +2219,10 @@ if (viewing) {
   $('title').readOnly = pageNote.readOnly = $('pages-tab').hidden = true;
 }
 if (standalone) {
+  if (starter) {
+    document.title = `${level.name} — Margin of Error`;
+    $('levels-link').hidden = false;
+  }
   $('editor-link').hidden = false;
   enterPlay();
 } else if (params.get('example') === '1') {
