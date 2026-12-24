@@ -10,6 +10,8 @@ const star = (r, inner = .45, turn = -Math.PI / 2) => Array.from({ length: 11 },
   const a = turn + i * Math.PI / 5, d = i % 2 ? r * inner : r; return [Math.cos(a) * d, Math.sin(a) * d];
 });
 const dot = (p, x, y, rx, ry = rx, color = p.color) => p.fill(arc(x, y, rx, ry, 0, TAU, 12), color);
+// The part of a saw's blade that its face covers.
+export const SAW_HUB = arc(0, 0, .29, .29, 0, TAU, 12);
 const inColor = (p, color, draw) => { const old = p.color; p.color = color; draw(); p.color = old; };
 
 // A pair of eyes that opens with `wake` and looks along `look`. `mean` lowers the brows.
@@ -153,19 +155,22 @@ export default {
   },
   // `look` is where the blob is. `move` is the saw's own velocity.
   saw(p, angle, { look = REST, move = REST } = {}) {
-    const teeth = 11, rim = Array.from({ length: teeth * 2 + 1 }, (_, i) => { const a = i / 2 / teeth * TAU + (i % 2 ? .16 : 0), r = i % 2 ? .36 : .49; return [Math.cos(a) * r, Math.sin(a) * r]; });
     const speed = Math.hypot(move.x, move.y), rush = clamp(speed / 4), back = Math.atan2(-move.y, -move.x);
     if (rush) for (const [off, long] of [[-.55, .3], [-.1, .5], [.4, .36]]) p.with(.5, .5, back, 1, 1, () => p.line([[.52, off * .62], [.54 + long * rush, off * .62 + p.wild(.02)]], { w: .042, tone: .7 }));
-    p.with(.5, .5, angle, 1, 1, () => {
-      p.fill(rim); p.shade(rim, .4); p.line(rim, { w: .05, tone: .95, smooth: false, taper: .1, wob: .008 });
-      for (let i = 0; i < teeth; i++) { const a = (i + .1) / teeth * TAU; p.line([[Math.cos(a) * .33, Math.sin(a) * .33], [Math.cos(a) * .4, Math.sin(a) * .4]], { w: .025, tone: .55 }); }
-    });
-    p.with(.5, .5, Math.sin(angle * 2) * .06 + clamp(move.x / 30, -.25, .25), 1, 1, () => {
-      dot(p, 0, 0, .29, .29, p.paper); p.line(arc(0, 0, .285, .285, -.5, 6.2), { w: .034, tone: .75, wob: .012 });
-      eyes(p, 0, -.04, .078, { look, mean: 1, gap: 1.3 });
-      const bite = .02 + .035 * rush * (1 + Math.sin(angle * 5)), jaw = [-.15, -.09, -.03, .03, .09, .15];
-      for (const s of rush ? [-1, 1] : [1]) p.line(jaw.map((x, i) => [x, .145 + s * bite * (i % 5 ? (s < 0 ? .45 : 1) : .3) + (i % 2 ? -.018 : .018)]), { w: .034, tone: .95, smooth: false, wob: .003 });
-    });
+    p.with(.5, .5, angle, 1, 1, () => this.sawBlade(p));
+    p.with(.5, .5, this.sawTilt(angle) + clamp(move.x / 30, -.25, .25), 1, 1, () => this.sawFace(p, angle, { look, rush }));
+  },
+  sawTilt: angle => Math.sin(angle * 2) * .06,
+  sawBlade(p) {
+    const teeth = 11, rim = Array.from({ length: teeth * 2 + 1 }, (_, i) => { const a = i / 2 / teeth * TAU + (i % 2 ? .16 : 0), r = i % 2 ? .36 : .49; return [Math.cos(a) * r, Math.sin(a) * r]; });
+    p.fill(rim); p.shade(rim, .4); p.line(rim, { w: .05, tone: .95, smooth: false, taper: .1, wob: .008 });
+    for (let i = 0; i < teeth; i++) { const a = (i + .1) / teeth * TAU; p.line([[Math.cos(a) * .33, Math.sin(a) * .33], [Math.cos(a) * .4, Math.sin(a) * .4]], { w: .025, tone: .55 }); }
+  },
+  sawFace(p, angle, { look = REST, rush = 0 } = {}) {
+    p.fill(SAW_HUB); p.line(arc(0, 0, .285, .285, -.5, 6.2), { w: .034, tone: .75, wob: .012 });
+    eyes(p, 0, -.04, .078, { look, mean: 1, gap: 1.3 });
+    const bite = .02 + .035 * rush * (1 + Math.sin(angle * 5)), jaw = [-.15, -.09, -.03, .03, .09, .15];
+    for (const s of rush ? [-1, 1] : [1]) p.line(jaw.map((x, i) => [x, .145 + s * bite * (i % 5 ? (s < 0 ? .45 : 1) : .3) + (i % 2 ? -.018 : .018)]), { w: .034, tone: .95, smooth: false, wob: .003 });
   },
   trigger(p, lit = 0) {
     for (const [a, b] of [[[.1, .1], [.9, .1]], [[.9, .1], [.9, .9]], [[.9, .9], [.1, .9]], [[.1, .9], [.1, .1]]]) for (let i = 0; i < 4; i++) { const u = i / 4 + .03, v = u + .15, q = t => [lerp(a[0], b[0], t), lerp(a[1], b[1], t)]; p.line([q(u), q(v)], { w: .038, tone: .8, wob: .008, taper: .15 }); }

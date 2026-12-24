@@ -1,9 +1,10 @@
 import { TYPES, BUZZSAW_RADIUS, COIN_RADIUS, isSpike, isSpring, isMovable, rotation, brushType, canRotateTile, objectKey, triggerItemKey, destination } from './level.js';
-import doodle, { SAG } from './doodle.js';
+import doodle, { SAG, SAW_HUB } from './doodle.js';
 import { overlaps } from './engine.js';
 import { spikeTriangles } from './terrain.js';
 import { drawHandwriting, layoutHandwriting } from './handwriting.js';
 import { LEAD, PAPER, Pencil, massOf } from './pencil.js';
+import { Sprites } from './sprites.js';
 import { blinking, doorway, flexed, mood, popAge, puffAge, recoil, sinceBounce, sinceLanding, sprung } from './stage.js';
 
 export const CELL = 30;
@@ -155,10 +156,27 @@ const remember = (cache, limit, key, make) => {
   cache.set(key, value); return value;
 };
 
+// A replay can show hundreds of attempts at once, so it stamps them from pictures. Whatever moves is posed in steps
+// too fine to notice, which lets every attempt share the same few pictures.
+const TAU = Math.PI * 2, WAKE_STEPS = 4;
+const snap = (value, step) => Math.round(value / step) * step;
+// Splits an endless motion into `steps` poses. The lines are redrawn four times on the way round.
+const loop = (angle, steps) => {
+  const step = Math.floor((angle / TAU - Math.floor(angle / TAU)) * steps) % steps;
+  return { step, angle: step / steps * TAU, frame: Math.floor(step / steps * 4) };
+};
+const sprites = new Sprites();
+function stampSprite(key, box, { frame = 0, tint, paper }, draw, warp) {
+  sprites.add(`${key}:${frame}:${tint}`, box, (ctx, x, y) => draw(new Pencil(ctx, { cell: sprites.cell, x, y, frame, boil: doodle.boil, color: tint, paper })), warp);
+}
+
 // Runs `draw` with a pencil that works in cells. Marks land on the canvas's own pixels, so the paper grain stays crisp.
 // A see-through drawing is finished on a scratch sheet first, so its overlapping marks fade as one.
+// In a replay, `key` names the pose so the drawing can be reused.
 let scratch;
-function sketch(ctx, box, { frame = 0, tint, paper }, draw) {
+function sketch(ctx, box, style, draw, key) {
+  if (style.posed && key) { stampSprite(key, box, style, draw); return; }
+  const { frame = 0, tint, paper } = style;
   const { a, e, f } = ctx.getTransform(), cell = a * CELL, options = { cell, frame, boil: doodle.boil, color: tint, paper };
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (ctx.globalAlpha === 1) draw(new Pencil(ctx, { ...options, x: e, y: f }));
@@ -173,12 +191,16 @@ function sketch(ctx, box, { frame = 0, tint, paper }, draw) {
   ctx.restore();
 }
 
-// Draws a still picture once and reuses it. `reach` is how far its marks spread past the `w` by 1 cells at x, y.
+// Draws a still picture once and reuses it. `reach` is how far its marks spread past the `w` by `h` cells at x, y.
 const pictures = new Map();
-function stamp(ctx, key, { x, y, w = 1, reach = .5 }, { frame = 0, tint, paper }, draw) {
+function stamp(ctx, key, { x, y, w = 1, h = 1, reach = .5 }, { frame = 0, tint, paper, posed }, draw) {
+  if (posed) {
+    stampSprite(key, { x: x - reach, y: y - reach, w: w + 2 * reach, h: h + 2 * reach, still: atRest({ x, y }) }, { frame, tint, paper }, p => p.with(x, y, 0, 1, 1, () => draw(p)));
+    return;
+  }
   const { a, e, f } = ctx.getTransform(), cell = a * CELL;
   const picture = remember(pictures, 600, `${key}:${cell}:${frame}:${tint}:${paper}`, () => {
-    const canvas = document.createElement('canvas'); canvas.width = Math.ceil((w + 2 * reach) * cell); canvas.height = Math.ceil((1 + 2 * reach) * cell);
+    const canvas = document.createElement('canvas'); canvas.width = Math.ceil((w + 2 * reach) * cell); canvas.height = Math.ceil((h + 2 * reach) * cell);
     draw(new Pencil(canvas.getContext('2d'), { cell, x: reach * cell, y: reach * cell, frame, boil: doodle.boil, color: tint, paper }));
     return canvas;
   });
@@ -248,20 +270,28 @@ function convoys(list, moodOf) {
 }
 
 function drawBlocks(ctx, blocks, style, moodOf, ground) {
-  const still = blocks.filter(o => atRest(o) && !moodOf(o).wake);
-  if (still.length) drawGround(ctx, ground ?? groundSheet(ctx, still, style), still);
+  // Blocks on an attempt's own sheet are few, and a ground sheet for each attempt would be too many.
+  const still = style.posed && style.tint !== LEAD ? [] : blocks.filter(o => atRest(o) && !moodOf(o).wake);
+  if (still.length) {
+    if (style.posed) sprites.flush();
+    drawGround(ctx, ground ?? groundSheet(ctx, still, style), still);
+  }
   for (const { off, first, cells } of convoys(blocks.filter(o => !still.includes(o)), moodOf)) {
     const xs = cells.map(c => c.x), ys = cells.map(c => c.y), left = Math.min(...xs), top = Math.min(...ys), right = Math.max(...xs) + 1, bottom = Math.max(...ys) + 1;
     const { sway = REST, ...state } = moodOf(first), x = (left + right) / 2;
-    sketch(ctx, { x: left + off.x - .5, y: top + off.y - .5, w: right - left + 1, h: bottom - top + 1 }, style, p => {
+    sketch(ctx, { x: left + off.x - .5, y: top + off.y - .5, w: right - left + 1, h: bottom - top + 1, still: atRest(off) }, style, p => {
       p.with(x + off.x, bottom + off.y, sway.x * .12, 1 + sway.y * .12, 1 - sway.y * .22, () => p.with(-x, -bottom, 0, 1, 1, () => doodle.blocks(p, massOf(cells), state)));
-    });
+    }, `blocks:${cells.map(cellName).join(' ')}:${state.wake}`);
   }
 }
 
+// How fast a waking plank bobs. Its wings beat twice as fast.
+const FLAP = 8.5;
 // Neighbouring one-way tiles are one plank. Returns how far the blob's plank bends under it.
 function drawLedges(ctx, ledges, style, moodOf, { stage, player, clock = 0 }) {
-  let ride = 0;
+  let ride = 0, moving = style;
+  const flap = loop(clock * FLAP, 24);
+  if (style.posed) { clock = flap.angle / FLAP; moving = { ...style, frame: flap.frame }; }
   for (const { off, cells } of convoys(ledges, moodOf)) {
     cells.sort((a, b) => a.y - b.y || a.x - b.x);
     for (let i = 0; i < cells.length;) {
@@ -269,17 +299,18 @@ function drawLedges(ctx, ledges, style, moodOf, { stage, player, clock = 0 }) {
       const plank = cells.slice(i, i += n), { x, y } = plank[0], ids = plank.map(c => c.id), at = { x: x + off.x, y: y + off.y };
       const { wake, sway = REST } = moodOf(ledges.find(o => o.id === ids[0])), seed = x * 7 + y, bend = stage ? flexed(sinceLanding(stage, ids)) * Math.min(1, .4 + n / 5) : 0;
       if (stage && ids.includes(stage.perch)) ride = bend * SAG * Math.sin(Math.max(0, Math.min(1, (player.x + player.w / 2 - at.x) / n)) * Math.PI);
-      if (!wake && !bend) stamp(ctx, `plank:${n}:${seed % 4}`, { ...at, w: n }, style, p => doodle.platform(p, 0, 0, n, 0, { seed: seed % 4 }));
-      else sketch(ctx, { x: at.x - 1, y: at.y - 1, w: n + 2, h: 3 }, style, p => p.with(at.x + n / 2, at.y, sway.x * .25, 1, 1, () => doodle.platform(p, -n / 2, 0, n, bend + .25 * wake * Math.sin(clock * 8.5), { wake, t: clock, seed: seed % 4 })));
+      if (!wake && !bend) stamp(ctx, `plank:${n}:${seed % 4}`, { ...at, w: n, ...(style.posed && { h: .4, reach: .15 }) }, style, p => doodle.platform(p, 0, 0, n, 0, { seed: seed % 4 }));
+      else sketch(ctx, { x: at.x - .8, y: at.y - .9, w: n + 1.6, h: 1.65 }, moving, p => p.with(at.x + n / 2, at.y, sway.x * .25, 1, 1, () => doodle.platform(p, -n / 2, 0, n, bend + .25 * wake * Math.sin(clock * FLAP), { wake, t: clock, seed: seed % 4 })),
+        `ledge:${n}:${seed % 4}:${wake}:${flap.step}`);
     }
   }
   return ride;
 }
 
 // `tint` recolours the pencil and `paper` whatever it leaves blank. A `stage` acts out a playtest.
-function drawObjects(ctx, list, { edit = false, frame = 0, tint = LEAD, paper = PAPER, clock = 0, doorLocked, ground, stage, game, leaving } = {}) {
-  const style = { frame, tint, paper }, known = new Map();
-  const moodOf = o => { if (!known.has(o)) known.set(o, stage ? mood(stage, game, o) : { wake: o.wake ?? 0 }); return known.get(o); };
+function drawObjects(ctx, list, { edit = false, frame = 0, tint = LEAD, paper = PAPER, clock = 0, doorLocked, ground, stage, game, leaving, posed } = {}) {
+  const style = { frame, tint, paper, posed }, known = new Map();
+  const moodOf = o => { if (!known.has(o)) known.set(o, stage ? mood(stage, game, o) : { wake: posed ? snap(o.wake ?? 0, 1 / WAKE_STEPS) : o.wake ?? 0 }); return known.get(o); };
   const blocks = list.filter(o => o.type === TYPES.BLOCK), ledges = list.filter(o => o.type === TYPES.ONE_WAY);
   if (blocks.length) drawBlocks(ctx, blocks, style, moodOf, ground);
   const ride = ledges.length ? drawLedges(ctx, ledges, style, moodOf, { stage, player: game?.player, clock }) : 0;
@@ -293,8 +324,12 @@ function drawObjects(ctx, list, { edit = false, frame = 0, tint = LEAD, paper = 
     }
     const state = moodOf(o), seed = id % 4;
     let live = state.wake > 0 || Math.abs(state.sway?.x ?? 0) + Math.abs(state.sway?.y ?? 0) > .004, kind = type;
+    if (posed && type === TYPES.BUZZSAW) { stampSaw(o, seed, .2 + clock * 7, style); continue; }
     if (type === TYPES.BUZZSAW) { state.angle = .2 + clock * 7; live ||= stage || clock; }
-    else if (type === TYPES.COIN) { state.spin = clock && clock * 2.6 + home(o).x; live ||= clock; }
+    else if (type === TYPES.COIN) {
+      state.spin = clock && clock * 2.6 + home(o).x; live ||= clock;
+      if (posed) { const turn = loop(state.spin, 48); state.spin = turn.angle; kind = `coin${turn.step}`; }
+    }
     else if (isSpring(type) && stage) { const since = sinceBounce(stage, id); if (since < .95) { Object.assign(state, sprung(since)); live = true; } }
     else if (type === TYPES.EXIT && !edit) {
       if (stage) {
@@ -303,12 +338,20 @@ function drawObjects(ctx, list, { edit = false, frame = 0, tint = LEAD, paper = 
       } else if (doorLocked) { state.locked = true; kind = 'locked'; }
       else { Object.assign(state, OPEN); kind = 'open'; }
     }
-    if (live) sketch(ctx, { x: x - .7, y: y - .7, w: 2.4, h: 2.4 }, style, p => p.with(x, y, 0, 1, 1, () => tileArt(p, type, { ...state, seed })));
+    if (posed) stamp(ctx, `${kind}:${seed}:${state.wake}`, o, style, p => tileArt(p, type, { ...state, seed }));
+    else if (live) sketch(ctx, { x: x - .7, y: y - .7, w: 2.4, h: 2.4 }, style, p => p.with(x, y, 0, 1, 1, () => tileArt(p, type, { ...state, seed })));
     else stamp(ctx, `${kind}:${seed}`, o, style, p => tileArt(p, type, { ...state, seed }));
   }
   return ride;
 }
 const home = o => o.home ?? o;
+// A saw's blade turns under its face, so a replay keeps one picture of each and leaves a hole in the blade for the face.
+function stampSaw({ x, y }, seed, angle, style) {
+  const box = { x: x - .1, y: y - .1, w: 1.2, h: 1.2 }, part = (name, turn, draw) => stampSprite(`${name}:${seed}`, box, style, p => p.start(seed).with(x + .5, y + .5, 0, 1, 1, () => draw(p)),
+    { x: x + .5, y: y + .5, by: [Math.cos(turn), Math.sin(turn), -Math.sin(turn), Math.cos(turn)] });
+  part('blade', angle, p => { doodle.sawBlade(p); p.cut(SAW_HUB); });
+  part('face', doodle.sawTilt(angle), p => doodle.sawFace(p, 0));
+}
 
 // Before anything moves, a tile buried under a block is left out, so not even a stray mark gives it away.
 function withoutBuried(layers) {
@@ -336,9 +379,33 @@ function drawPlayer(ctx, { player: { x, y, w, h, facing, vx, vy, grounded }, obj
     sketch(ctx, REST, { frame }, p => p.faded(1 - gone ** 3, () => p.with(at.x, at.y, 0, size, size, () => blobArt(p, { ...pose, vx: 3 * facing, run: stage.run + gone }))));
   } else drawBlob(ctx, pose, { frame });
 }
-function drawSplat(ctx, { x, y, seed, age }, style = {}) {
-  if (age === undefined) stamp(ctx, `splat:${seed}`, { x: x - .5, y: y - .5, reach: 1.6 }, style, p => p.with(.5, .5, 0, 1, 1, () => doodle.splat(p, 9, seed)));
-  else sketch(ctx, REST, style, p => p.with(x, y, 0, 1, 1, () => doodle.splat(p, Math.max(.04, age), seed)));
+// Attempts share pictures of a ghost posed in steps. Its lean, squash and facing bend the picture, so they stay smooth.
+const STRIDE = 1.5, TALL = .69, WINCE = .25;
+function stampGhost({ x, y, w, h, facing, vx, vy, grounded, run, sway }, tint) {
+  const walking = grounded && Math.abs(vx) > .5, motion = loop(walking ? run / STRIDE * TAU : 0, 12);
+  const sit = snap(sway.sit, .5), crouch = sway.y > .2 ? WINCE : 0, lean = sway.x * (1 - .7 * sway.sit), foot = { x: x + w / 2, y: y + h };
+  const pose = { grounded, vx: snap(vx * facing, 2.25), vy: grounded ? 0 : snap(vy, 3), run: motion.angle / TAU * STRIDE, t: 0,
+    sway: { x: 0, y: crouch, sit } };
+  const wide = (1 + sway.y * .7) / (1 + crouch * .7), tall = (1 - sway.y) / (1 - crouch);
+  stampSprite(`ghost:${grounded}:${pose.vx}:${pose.vy}:${motion.step}:${sit}:${crouch}`, { x: foot.x - .66, y: foot.y - 1.1, w: 1.32, h: 1.45 }, { frame: motion.frame, tint },
+    p => p.with(foot.x, foot.y, 0, 1, 1, () => blobArt(p, pose)), { ...foot, by: [facing * wide, 0, -lean / TALL * tall, tall] });
+}
+// Dried ink never changes, so each replay splat joins one running picture of them all.
+let driedInk;
+function drawStains(ctx, stains) {
+  if (!stains.length) return;
+  const { a, e, f } = ctx.getTransform(), { width, height } = ctx.canvas;
+  if (!driedInk || driedInk.scale !== a || driedInk.canvas.width !== width || driedInk.canvas.height !== height ||
+      stains.reduce((count, stain) => count + driedInk.dried.has(stain), 0) < driedInk.dried.size) {
+    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = height;
+    driedInk = { canvas, scale: a, dried: new Set(), ink: canvas.getContext('2d') };
+    driedInk.ink.setTransform(a, 0, 0, a, 0, 0); driedInk.ink.globalAlpha = .52;
+  }
+  for (const stain of stains) if (!driedInk.dried.has(stain)) { drawSplat(driedInk.ink, stain, { tint: sheetTint(stain.index) }); driedInk.dried.add(stain); }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(driedInk.canvas, Math.round(e), Math.round(f)); ctx.restore();
+}
+function drawSplat(ctx, { x, y, seed, age = 9 }, style = {}) {
+  sketch(ctx, { x: x - 2.1, y: y - 2.1, w: 4.2, h: 4.2 }, style, p => p.with(x, y, 0, 1, 1, () => doodle.splat(p, Math.max(.04, age), seed)));
 }
 
 // Traces one outline around an item's cells, so a selected group reads as one shape and separate items keep their own boxes.
@@ -399,7 +466,8 @@ export function drawBrushIcon(canvas, type, time) {
   });
 }
 
-function drawReplayLayer(ctx, objects, recap, style, ground) {
+const spot = ({ x, y }) => x * 8192 + y;
+function drawReplayLayer(ctx, objects, recap, style) {
   const winner = recap.sheetCount - 1;
   const base = [], divergent = [], sheets = [];
   for (const object of objects) {
@@ -409,14 +477,21 @@ function drawReplayLayer(ctx, objects, recap, style, ground) {
       continue;
     }
     const primary = poses.get(winner) ?? object;
-    const seen = new Set([`${primary.x},${primary.y}`]);
-    for (let index = 0; index < winner; index++) {
-      const position = poses.get(index) ?? object;
-      const key = `${position.x},${position.y}`;
-      if (seen.has(key)) continue;
+    const seen = new Set([spot(primary)]);
+    const show = (index, position) => {
+      const key = spot(position);
+      if (index >= winner || seen.has(key)) return;
       seen.add(key);
-      (sheets[index] ??= []).push({ ...object, home: object, ...position });
+      (sheets[index] ??= []).push({ id: object.id, type: object.type, home: object, x: position.x, y: position.y, wake: position.wake });
+    };
+    // An attempt without a pose left this object at home. The first of them shows it there.
+    let atHome = 0;
+    while (poses.has(atHome)) atHome++;
+    for (const [index, position] of poses) {
+      if (index > atHome) { show(atHome, object); atHome = Infinity; }
+      show(index, position);
     }
+    show(atHome, object);
     (seen.size > 1 ? divergent : base).push({ ...object, home: object, ...primary });
   }
   ctx.globalAlpha = .55;
@@ -630,6 +705,8 @@ export function drawPage(ctx, level, options = {}) {
     const still = lists.flat().filter(o => o.type === TYPES.BLOCK && atRest(o) && !(stage ? mood(stage, game, o).wake : o.wake));
     if (still.length) style.ground = groundSheet(ctx, still, style);
   }
+  if (recap) { style.posed = true; sprites.begin(ctx, CELL); }
+  else if (sprites.sheets.length) { sprites.clear(); driedInk = undefined; }
   let ride = 0;
   for (const [row, layer] of sheets.entries()) {
     ctx.save();
@@ -645,17 +722,15 @@ export function drawPage(ctx, level, options = {}) {
       for (const c of t.cells) triggerIcon(ctx, c.x + (offset?.x ?? 0), c.y + (offset?.y ?? 0), chosen || trigger?.id === t.id);
     }
   }
+  if (recap) sprites.flush();
   if (!ending) drawPageHeading(ctx, heading);
   if (playing) {
     if (recap) {
-      ctx.save(); ctx.globalAlpha = .52;
-      for (const stain of recap.stains) drawSplat(ctx, stain, { tint: sheetTint(stain.index) });
-      ctx.restore();
-      for (const ghost of recap.ghosts) {
-        ctx.save(); ctx.globalAlpha = ghost.won ? 1 : .49;
-        drawBlob(ctx, ghost, { frame, tint: ghost.won ? LEAD : sheetTint(ghost.index) });
-        ctx.restore();
-      }
+      drawStains(ctx, recap.stains);
+      ctx.save(); ctx.globalAlpha = .49;
+      for (const ghost of recap.ghosts) if (!ghost.won) stampGhost(ghost, sheetTint(ghost.index));
+      ctx.restore(); sprites.flush();
+      for (const ghost of recap.ghosts) if (ghost.won) drawBlob(ctx, ghost, { frame });
       const { layout } = ending;
       const occupied = [layout.stamp, layout.staple, layout.actions['watch-replay'], layout.actions['retry-level']];
       for (const reaction of recap.reactions) drawReaction(ctx, reaction, w, h, occupied);

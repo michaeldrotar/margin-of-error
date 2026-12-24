@@ -31,11 +31,11 @@ function lead(color, tone) {
   const level = Math.round(clamp(tone) * TONES), key = color + level;
   if (patterns.has(key)) return patterns.get(key);
   const tile = document.createElement('canvas'); tile.width = tile.height = TOOTH;
-  const ctx = tile.getContext('2d'), image = ctx.createImageData(TOOTH, TOOTH), t = level / TONES;
-  const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+  const ctx = tile.getContext('2d'), image = ctx.createImageData(TOOTH, TOOTH), { data } = image, t = level / TONES;
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
   for (let i = 0; i < tooth.length; i++) {
     const cover = clamp((t * 1.3 - tooth[i]) / .6 + .3);
-    image.data.set([...rgb, 255 * cover * (.42 + .56 * t)], i * 4);
+    data[i * 4] = r; data[i * 4 + 1] = g; data[i * 4 + 2] = b; data[i * 4 + 3] = 255 * cover * (.42 + .56 * t);
   }
   ctx.putImageData(image, 0, 0);
   const pattern = probe.createPattern(tile, 'repeat'); patterns.set(key, pattern); return pattern;
@@ -66,6 +66,7 @@ export class Pencil {
   }
   fill(pts, color = this.paper) { this.path(pts); this.ctx.globalAlpha = this.ink; this.ctx.fillStyle = color; this.ctx.fill(); this.ctx.globalAlpha = 1; }
   shade(pts, tone) { this.path(pts); this.ctx.globalAlpha = this.ink; this.ctx.fillStyle = lead(this.color, tone); this.ctx.fill(); this.ctx.globalAlpha = 1; }
+  cut(pts) { this.path(pts); this.ctx.globalCompositeOperation = 'destination-out'; this.ctx.fill(); this.ctx.globalCompositeOperation = 'source-over'; }
   clip(pts, draw) { this.ctx.save(); this.path(pts); this.ctx.clip(); draw(this); this.ctx.restore(); }
   // Outlines the rows of a block mass, with a little spill over their edges.
   outline({ rows }, spill) {
@@ -77,12 +78,17 @@ export class Pencil {
     }
   }
   within(mass, spill, draw) { this.ctx.save(); this.outline(mass, spill); this.ctx.clip(); draw(this); this.ctx.restore(); }
-  // Covers a block mass with a repeating picture, `size` cells across, that `draw` makes once.
+  // Covers a block mass with a repeating picture, `size` cells across, that `draw` makes once. Other colours recolour it.
   cover(mass, spill, size, draw) {
     const { ctx, m, cell } = this, px = Math.max(1, Math.round(size * cell)), key = `${this.color}:${px}`;
     if (!draw.pictures?.has(key)) {
-      const canvas = document.createElement('canvas'); canvas.width = canvas.height = px;
-      draw(new Pencil(canvas.getContext('2d'), { cell: px / size, color: this.color }));
+      const blank = () => { const canvas = document.createElement('canvas'); canvas.width = canvas.height = px; return canvas; };
+      if (draw.master?.width !== px) { draw.master = blank(); draw(new Pencil(draw.master.getContext('2d'), { cell: px / size })); }
+      let canvas = draw.master;
+      if (this.color !== LEAD) {
+        canvas = blank(); const tinted = canvas.getContext('2d'); tinted.drawImage(draw.master, 0, 0);
+        tinted.globalCompositeOperation = 'source-in'; tinted.fillStyle = this.color; tinted.fillRect(0, 0, px, px);
+      }
       if (!draw.pictures || draw.pictures.size > 12) draw.pictures = new Map();
       draw.pictures.set(key, probe.createPattern(canvas, 'repeat'));
     }
