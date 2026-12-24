@@ -26,6 +26,22 @@ body.standalone .page-toolbar{display:none}
 .map-code-dialog [role=status]{min-height:1.4em}
 .map-code-dialog form{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;margin-top:10px}
 .replay-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:2px}
+.account-actions{display:flex;align-items:center;gap:8px;margin-left:8px}
+body.playing .account-actions{display:none}
+.account-actions #publish{min-width:134px}
+.beaten{min-width:84px;text-align:right;font-size:12px;font-weight:600;color:var(--muted);white-space:nowrap}
+.beaten.done{color:#2f6b4c}.beaten.done::before{content:"✓ "}
+.save{min-width:78px;--button-line:var(--line)}
+.save:disabled{opacity:.65}
+.save[data-status=saving]{opacity:1;background:#dce5e9;border-color:var(--blue);color:#264b6d}
+.save:is([data-status=failed],[data-status=refused]){color:#9c3f37;border-color:currentColor}
+#account-button{width:28px;height:28px}
+.map-maker{font:700 20px/1 var(--hand);color:var(--muted)}
+.publish-dialog .small{font-size:12px}
+.publish-dialog .field{display:block;margin-top:14px;font-size:12px;font-weight:600}
+.publish-dialog .field input{display:block;margin-top:5px}
+.published-link{display:flex;gap:6px;margin-top:12px}.published-link button{flex:none}
+.page-list button.published::after{content:"Published";float:right;margin-left:8px;font-size:11px;color:var(--blue)}
 #play-stats{flex-wrap:wrap;justify-content:flex-end}
 #coin-progress{color:#79551b;font-weight:700;font-variant-numeric:tabular-nums}
 
@@ -143,7 +159,7 @@ kbd{font:600 10px var(--mono);color:var(--muted)}
 .page-footer .code-meter{display:flex;align-items:center;font-size:11px;white-space:nowrap}
 .page-footer .code-meter progress{width:90px;height:5px}
 @media(max-width:800px){
-  .map-code-dialog textarea{font-size:16px}
+  .map-code-dialog :is(textarea,input){font-size:16px}
   .layer-row .layer-thumbnail{display:none}
   .layer-child .layer-item{min-height:44px}
   .layer-row .layer-select{padding:4px}

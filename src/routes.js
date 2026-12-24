@@ -3,7 +3,10 @@ export const PAGES = {
   '/': 'home',
   '/play': 'play',
   '/editor': 'editor',
+  '/maps': 'maps',
 };
+// The ID in a published map's address, such as `/maps/abcdefgh12`.
+export const mapAt = ({ pathname }) => pathname.match(/^\/maps\/([^/]+)$/)?.[1];
 
 // Links such as `/?play=1#replay=…` and `/?example=1` name their page in the query. This gives the page's own address.
 export function pageAddress(href) {
@@ -16,4 +19,4 @@ export function pageAddress(href) {
   return url;
 }
 
-export const pageAt = url => PAGES[url.pathname] ?? PAGES['/'];
+export const pageAt = url => PAGES[url.pathname] ?? (mapAt(url) ? 'map' : PAGES['/']);

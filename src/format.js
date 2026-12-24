@@ -138,6 +138,12 @@ export function fromWire(wire) {
 }
 
 export const stringifyLevel = level => JSON.stringify(toWire(level));
+// Only what decides whether a level can be beaten. Names, notes, layers and groups are left out.
+export function gameplayText(level) {
+  const { s: size, l: layers } = toWire(level);
+  const objects = layers.flatMap(([, , objects]) => objects.map(([id, type, cell]) => [id, type, cell])).sort(([a], [b]) => a - b);
+  return JSON.stringify([size, objects, layers.flatMap(([, , , triggers]) => triggers.map(trigger => trigger.slice(0, 5)))]);
+}
 export function parseLevel(text) {
   require(typeof text === 'string' && text.length <= MAX_JSON, 'Level data is too large.');
   try { return fromWire(JSON.parse(text)); }

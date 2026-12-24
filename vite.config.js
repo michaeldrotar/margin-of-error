@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { PAGES, pageAddress } from './src/routes.js';
+import { PAGES, mapAt, pageAddress, pageAt } from './src/routes.js';
 
 // Search engines and link previews need absolute URLs. Vercel supplies the production domain at build time.
 const siteUrl = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || 'playmarginoferror.com'}`;
@@ -22,19 +22,30 @@ const crawlerFilesPlugin = {
 };
 
 // Gives each address its own HTML file, so search engines and link previews see that address.
-// `home.html` is the homepage, and `index.html` is the game and the editor.
+// `home.html` is the homepage, `maps.html` is the gallery, and `index.html` is the game and the editor.
 const pageFilesPlugin = {
   name: 'page-files',
   enforce: 'post',
   configureServer({ middlewares }) {
-    middlewares.use((request, _, next) => { request.url = request.url.replace(/^\/(?=\?|$)/, '/home.html'); next(); });
+    middlewares.use((request, _, next) => {
+      const url = new URL(request.url, siteUrl), page = pageAt(url);
+      if (url.pathname === '/' || page === 'maps') request.url = `/${page}.html${url.search}`;
+      next();
+    });
+  },
+  // Every published map opens the same file. vercel.json does this on the site.
+  configurePreviewServer({ middlewares }) {
+    middlewares.use((request, _, next) => { if (mapAt(new URL(request.url, siteUrl))) request.url = '/map.html'; next(); });
   },
   generateBundle(_, bundle) {
-    const app = bundle['index.html'].source, home = bundle['home.html'].source;
-    delete bundle['index.html']; delete bundle['home.html'];
+    const files = {};
+    for (const name of ['index', 'home', 'maps']) { files[name] = bundle[`${name}.html`].source; delete bundle[`${name}.html`]; }
+    const emit = (name, source) => this.emitFile({ type: 'asset', fileName: `${name}.html`, source });
     for (const [path, page] of Object.entries(PAGES)) {
-      this.emitFile({ type: 'asset', fileName: `${path.slice(1) || 'index'}.html`, source: page === 'home' ? home : app.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`) });
+      emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
     }
+    // A map that was shared as a link is only for the people who have it.
+    emit('map', files.index.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'));
   },
 };
 
@@ -49,5 +60,5 @@ const oldLinksPlugin = {
 
 export default defineConfig({
   plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin, oldLinksPlugin],
-  build: { rollupOptions: { input: ['index.html', 'home.html'] } },
+  build: { rollupOptions: { input: ['index.html', 'home.html', 'maps.html'] } },
 });

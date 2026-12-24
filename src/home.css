@@ -45,6 +45,18 @@ canvas{display:block;width:100%}
 #rewind::-webkit-slider-thumb{appearance:none;width:44px;height:44px;margin-top:3px;border:0;background:url(../assets/icon.svg) center/contain no-repeat}
 #rewind::-moz-range-thumb{width:44px;height:44px;border:0;border-radius:0;background:url(../assets/icon.svg) center/contain no-repeat}
 
+/* The gallery. */
+.maps nav{display:flex;align-items:center;justify-content:space-between;padding-top:var(--rule)}
+.maps nav a:first-child{color:var(--ink);font-size:36px;text-decoration:none}.maps nav span{color:var(--red)}
+.maps h1{margin-bottom:var(--rule)}
+.maps ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:var(--rule);list-style:none;margin:var(--rule) 0}
+.maps li a{display:block;color:var(--soft);text-decoration:none}
+.maps li strong{display:block;margin-top:calc(var(--rule) * .5);color:var(--ink);font-size:32px;overflow-wrap:anywhere}
+.maps li a:hover strong{text-decoration:underline 2px;text-underline-offset:4px}
+.maps button.make{font-family:inherit;cursor:pointer}
+.missing{color:var(--red)}
+#maps-link{margin-top:var(--rule)}#maps-link a{color:var(--blue)}
+
 [hidden]{display:none!important}
 
 @media(max-width:800px){
