@@ -1,20 +1,20 @@
-import { clerkSetup, setupClerkTestingToken } from '@clerk/testing/playwright';
 import { test, expect } from '@playwright/test';
 import { loadEnv } from 'vite';
 import { encodeLevel } from '../src/format.js';
 import { TYPES, emptyLevel, paintObject } from '../src/level.js';
 
-// Signs in for real, so it needs a local database (`npx convex dev`) and Clerk's development key. Clerk accepts this code for test addresses.
-const { VITE_CONVEX_URL, VITE_CLERK_PUBLISHABLE_KEY: publishableKey, CLERK_SECRET_KEY: secretKey } = loadEnv('development', process.cwd(), ['VITE_', 'CLERK_']);
-test.skip(!VITE_CONVEX_URL?.includes('127.0.0.1') || !publishableKey?.startsWith('pk_test_') || !secretKey, 'Accounts are not set up for local testing.');
-test.beforeAll(() => clerkSetup({ publishableKey, secretKey, dotenv: false }));
-// Clerk's development copy holds 100 accounts, so each test deletes the ones it makes.
+// Signs in for real, so it needs a local database (`npx convex dev`). Clerk's development copy accepts this code for test addresses.
+const { VITE_CONVEX_URL } = loadEnv('development', process.cwd());
+test.skip(!VITE_CONVEX_URL?.includes('127.0.0.1'), 'Accounts are not set up for local testing.');
+// Clerk's development copy holds 100 accounts, so each test deletes the ones it makes. Signing in again works wherever the test stopped.
 const emails = new Set();
-test.afterEach(async () => {
-  const users = 'https://api.clerk.com/v1/users', headers = { authorization: `Bearer ${secretKey}` };
+test.afterEach(async ({ browser }) => {
   for (const email of emails) {
-    const found = await fetch(`${users}?email_address=${encodeURIComponent(email)}`, { headers });
-    for (const { id } of await found.json()) await fetch(`${users}/${id}`, { method: 'DELETE', headers });
+    const context = await browser.newContext(), page = await context.newPage();
+    await page.goto('/');
+    await signIn(page, email);
+    await page.evaluate(() => window.Clerk.user.delete());
+    await context.close();
   }
   emails.clear();
 });
@@ -27,7 +27,6 @@ const dialog = (page, name) => page.getByRole('dialog', { name });
 
 async function signIn(page, email, button = page.getByRole('button', { name: 'Sign in' })) {
   emails.add(email);
-  await setupClerkTestingToken({ page });
   await button.click();
   await page.locator('.cl-modalContent input[name=identifier]').fill(email);
   const sent = page.waitForResponse(/\/prepare_(first_factor|verification)/);
