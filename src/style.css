@@ -35,7 +35,11 @@ body.playing .account-actions{display:none}
 .save:disabled{opacity:.65}
 .save[data-status=saving]{opacity:1;background:#dce5e9;border-color:var(--blue);color:#264b6d}
 .save:is([data-status=failed],[data-status=refused]){color:#9c3f37;border-color:currentColor}
-#account-button{width:28px;height:28px}
+.account{display:flex;align-items:center;margin-left:8px}
+.account-button{width:28px;height:28px}
+body.standalone .brand{margin-right:auto}
+body.playing:not(.standalone) .account,.account:empty{display:none}
+@media(max-width:520px){.brand{order:-2;margin-right:auto}.account{order:-1}}
 .map-maker{font:700 20px/1 var(--hand);color:var(--muted)}
 .publish-dialog .small{font-size:12px}
 .publish-dialog .field{display:block;margin-top:14px;font-size:12px;font-weight:600}

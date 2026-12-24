@@ -3,6 +3,7 @@ import './home.css';
 import { cloudReady, loadGallery, mapLink } from './cloud.js';
 import { drawPage } from './draw.js';
 import { startGame } from './engine.js';
+import { showAccount } from './session.js';
 
 const $ = id => document.getElementById(id);
 const more = $('more'), status = $('status');
@@ -35,6 +36,7 @@ async function showMaps() {
   more.hidden = next === null;
 }
 
+showAccount($('account'));
 $('missing').hidden = !new URLSearchParams(location.search).has('missing');
 more.addEventListener('click', showMaps);
 if (cloudReady) showMaps();

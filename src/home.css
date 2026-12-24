@@ -18,6 +18,13 @@ section{padding-top:calc(var(--rule) * 4)}
 canvas{display:block;width:100%}
 .sheet{position:relative;overflow:hidden;background:var(--paper);border:1px solid #968875;border-radius:2px 1px 4px 2px;box-shadow:3px 4px 0 #c6baa3}
 
+.account{display:flex;align-items:center;min-height:var(--rule);min-width:28px}
+.account .sign-in{padding:0 6px;border:0;background:none;color:var(--blue);font:inherit;font-size:27px;white-space:nowrap;cursor:pointer}
+.account .sign-in:hover{text-decoration:underline 2px;text-underline-offset:4px}
+.account .sign-in:disabled{color:var(--soft);cursor:default;text-decoration:none}
+.account-button{width:28px;height:28px}
+main>.account{position:absolute;top:6px;right:max(var(--gutter),env(safe-area-inset-right))}
+
 .hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--rule);align-items:end;padding-top:var(--rule)}
 .hero .show{grid-column:1/-1}
 .actions{display:flex;align-items:center;gap:14px}
@@ -46,7 +53,7 @@ canvas{display:block;width:100%}
 #rewind::-moz-range-thumb{width:44px;height:44px;border:0;border-radius:0;background:url(../assets/icon.svg) center/contain no-repeat}
 
 /* The gallery. */
-.maps nav{display:flex;align-items:center;justify-content:space-between;padding-top:var(--rule)}
+.maps nav{display:flex;align-items:center;justify-content:space-between;padding-top:calc(var(--rule) * 2)}
 .maps nav a:first-child{color:var(--ink);font-size:36px;text-decoration:none}.maps nav span{color:var(--red)}
 .maps h1{margin-bottom:var(--rule)}
 .maps ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr));gap:var(--rule);list-style:none;margin:var(--rule) 0}
