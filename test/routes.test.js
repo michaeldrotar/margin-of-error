@@ -12,9 +12,10 @@ test('every link opens its page at that page\'s address', () => {
     ['/maps', '/maps', 'maps'],
     ['/maps/abcdefgh12', '/maps/abcdefgh12', 'map'],
     ['/?play=1', '/play', 'play'],
-    ['/?play=1#replay=H4sI-_', '/play#replay=H4sI-_', 'play'],
+    ['/replays#H4sI-_', '/replays#H4sI-_', 'replay'],
+    ['/?play=1#replay=H4sI-_', '/replays#H4sI-_', 'replay'],
     ['/?example=1', '/editor?example=1', 'editor'],
-    ['/play#replay=H4sI-_', '/play#replay=H4sI-_', 'play'],
+    ['/play#replay=H4sI-_', '/replays#H4sI-_', 'replay'],
   ];
   for (const [link, address, page] of links) {
     const url = pageAddress(site + link);
