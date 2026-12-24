@@ -22,7 +22,7 @@ export async function fingerprint(data) {
   return Array.from(hash, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-async function currentPlayer(ctx) {
+export async function currentPlayer(ctx) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) return null;
   const player = await ctx.db.query('players').withIndex('by_token', q => q.eq('token', identity.tokenIdentifier)).unique();
@@ -40,7 +40,9 @@ async function findPlayer(ctx, name) {
   const key = tidyName(name).toLowerCase(), players = () => ctx.db.query('players');
   return await players().withIndex('by_key', q => q.eq('key', key)).first() ?? players().withIndex('by_linkedName', q => q.eq('linkedName', key)).first();
 }
-const playerAddress = ({ addressKey, name }) => addressFor(addressKey, name);
+// Finds a player by the last part of their address, which is only their name in older links.
+export const findLinkedPlayer = async (ctx, address) => await findByAddress(ctx, 'players', address) ?? findPlayer(ctx, address);
+export const playerAddress = ({ addressKey, name }) => addressFor(addressKey, name);
 
 export const findMap = (ctx, page) => ctx.db.query('maps').withIndex('by_page', q => q.eq('page', page)).unique();
 
@@ -51,7 +53,7 @@ async function ownMap(ctx, page) {
 const requireOwnMap = async (ctx, page) => await ownMap(ctx, page) ?? fail('That page isn’t in your account.');
 
 // Finds a map by the last part of its address. Older links hold the page's own ID.
-const findLinkedMap = async (ctx, address) => await findByAddress(ctx, 'maps', address) ?? findMap(ctx, address);
+export const findLinkedMap = async (ctx, address) => await findByAddress(ctx, 'maps', address) ?? findMap(ctx, address);
 const mapAddress = ({ addressKey, live }) => addressFor(addressKey, live.title);
 
 export const bodyOf = async (ctx, id) => (await ctx.db.get('bodies', id)).data;
@@ -122,7 +124,7 @@ export const remove = mutation({
   },
 });
 
-async function nameMaker(ctx, player, value) {
+export async function nameMaker(ctx, player, value) {
   const name = tidyName(value);
   if (!name || name.length > MAX_NAME) fail(`Choose a player name of 1–${MAX_NAME} characters.`);
   if (name === player.name) return;
@@ -185,7 +187,7 @@ export const addKeys = internalMutation({
   },
 });
 
-async function publicMap(ctx, map) {
+export async function publicMap(ctx, map) {
   const { page, owner, live } = map, player = await ctx.db.get('players', owner);
   return { page, address: mapAddress(map), title: live.title, maker: player.name, makerAddress: playerAddress(player), data: await bodyOf(ctx, live.body) };
 }
@@ -211,11 +213,21 @@ export const gallery = query({
   handler: (ctx, { paginationOpts }) => listMaps(ctx, ctx.db.query('maps').withIndex('by_publishedAt', q => q.gt('publishedAt', 0)), paginationOpts),
 });
 
-// What anyone can see of a player: their name and published maps. `name` is the last part of their address, which is only their name in older links.
+// Published maps with a title like `text`, best matches first.
+export const search = query({
+  args: { text: v.string() },
+  handler: async (ctx, { text }) => {
+    if (!text.trim()) return [];
+    const maps = await ctx.db.query('maps').withSearchIndex('search_title', q => q.search('live.title', text)).take(12);
+    return Promise.all(maps.filter(({ live }) => live).map(map => publicMap(ctx, map)));
+  },
+});
+
+// What anyone can see of a player: their name and published maps. `name` is the last part of their address.
 export const player = query({
   args: { name: v.string(), paginationOpts: paginationOptsValidator },
   handler: async (ctx, { name, paginationOpts }) => {
-    const found = await findByAddress(ctx, 'players', name) ?? await findPlayer(ctx, name);
+    const found = await findLinkedPlayer(ctx, name);
     if (!found?.name) return null;
     const maps = ctx.db.query('maps').withIndex('by_owner_and_publishedAt', q => q.eq('owner', found._id).gt('publishedAt', 0));
     return { name: found.name, address: playerAddress(found), ...await listMaps(ctx, maps, paginationOpts) };
