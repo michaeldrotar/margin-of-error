@@ -58,6 +58,7 @@ body.viewing .tools .hint{margin-top:10px}body.viewing .cue-presets [aria-presse
 .publish-dialog .small{font-size:12px}
 .publish-dialog .field{display:block;margin-top:14px;font-size:12px;font-weight:600}
 .publish-dialog .field input{display:block;margin-top:5px}
+.list-dialog .my-lists li{font-size:14px}.list-dialog .my-lists :is(a,small){font-size:13px}.new-list label{font-size:12px;font-weight:600}
 .link-row{display:flex;gap:6px;margin-top:12px}.link-row button{flex:none}
 .map-code-dialog .link-row{flex-wrap:nowrap;margin-top:12px}
 .map-code-dialog details{margin-top:12px;font-size:12px}.map-code-dialog details :is(form,textarea){margin-top:2px}.map-code-dialog summary{width:fit-content;padding:6px 0;color:var(--blue);font-weight:600;cursor:pointer}
@@ -65,6 +66,7 @@ body.viewing .tools .hint{margin-top:10px}body.viewing .cue-presets [aria-presse
 /* The header stays on one row on a phone, whichever links a map has. */
 #levels-link{display:block;align-content:center;max-width:16em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 @media(max-width:800px){
+  .replay-actions:has(#add-to-list:not([hidden]))>*{padding-inline:4px}
   #levels-link{max-width:92px}
 }
 .page-list button.published::after{content:"Published";float:right;margin-left:8px;font-size:11px;color:var(--blue)}

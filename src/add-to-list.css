@@ -1,0 +1,9 @@
+/* The dialog takes its fonts and colors from the page around it, which is the game or a sheet of ruled paper. */
+.list-dialog .my-lists{display:block;list-style:none;margin:10px 0 0;padding:0;max-height:40vh;overflow-y:auto}
+.list-dialog .my-lists li{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border-bottom:1px solid #c6baa3;font-weight:600}
+.list-dialog .my-lists label{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:44px;overflow-wrap:anywhere;cursor:pointer}
+.list-dialog .my-lists input{flex:none;width:18px;height:18px;margin:0;accent-color:var(--blue)}
+.list-dialog .my-lists a{color:var(--blue);text-decoration:underline}
+.list-dialog .my-lists small{color:#5b5560}
+.list-dialog .new-list{display:grid;justify-content:stretch;gap:12px;margin-top:14px}
+.list-dialog .new-list input{display:block;margin-top:5px;width:100%}

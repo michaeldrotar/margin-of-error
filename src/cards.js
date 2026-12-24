@@ -27,11 +27,22 @@ function card(href, { title, level, maker, makerAddress }) {
 // `maker` is left out on a player's own page. `list` is the address of the list that the map is played in.
 export const mapCard = (map, list) => card(mapLink(map.address, list), map);
 
-export function listCard({ address, name, note, count, ...list }) {
+// `published` and `unpublished` come only with the player's own lists: whether the list is published, and how many of its maps aren't.
+export function listCard({ address, name, note, count, published, unpublished, ...list }) {
   const item = card(listLink(address), { ...list, title: name });
+  const facts = [count === 1 ? '1 map' : `${count} maps`, unpublished && `${unpublished} unpublished`, published === false && 'Private'];
   const line = text => Object.assign(document.createElement('span'), { className: 'note', textContent: text });
-  item.querySelector('strong').after(...note ? [line(note)] : [], line(count === 1 ? '1 map' : `${count} maps`));
+  item.querySelector('strong').after(...note ? [line(note)] : [], line(facts.filter(Boolean).join(' · ')));
   return item;
+}
+
+// Adds a button below a card. `label` says what it does for people who can't see the card around it.
+export function addTool(item, text, label, act) {
+  const tools = item.querySelector('.tools') ?? item.appendChild(Object.assign(document.createElement('div'), { className: 'tools' }));
+  const button = Object.assign(document.createElement('button'), { type: 'button', textContent: text, ariaLabel: label });
+  button.addEventListener('click', act);
+  tools.append(button);
+  return button;
 }
 
 // Shows what `load` gives for each cursor, and more of it at the press of a button. `load` gives null when there is nothing to list, and `shown` runs after each screenful. `what` names a failure when counting.
