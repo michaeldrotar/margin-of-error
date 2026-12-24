@@ -43,7 +43,7 @@ test.describe('a phone held sideways', () => {
     const now = new Date('2026-01-01T12:00:00Z');
     await page.clock.install({ time: now });
     await page.clock.pauseAt(now.getTime() + 1000);
-    await page.goto('/?play=1');
+    await page.goto('/play');
     const playfield = page.getByLabel('Level playfield');
     const right = page.getByRole('button', { name: 'Move right' }), jump = page.getByRole('button', { name: 'Jump' });
     await expectFitsScreen(page, playfield, [page.getByRole('button', { name: 'Move left' }), right, jump]);
@@ -72,7 +72,7 @@ test.describe('a phone held sideways', () => {
   });
 
   test('the touch buttons hide for a keyboard and come back on touch', async ({ page }) => {
-    await page.goto('/?play=1');
+    await page.goto('/play');
     const jump = page.getByRole('button', { name: 'Jump' });
     await expect(jump).toBeVisible();
     await page.keyboard.press('ArrowRight');
@@ -87,7 +87,7 @@ for (const name of ['iPhone 13 landscape', 'iPhone 13']) {
     test.use(phone(name));
 
     test('a play test from the editor fits the screen', async ({ page }) => {
-      await page.goto('/');
+      await page.goto('/editor');
       await page.getByRole('button', { name: 'Play test' }).tap();
       const playfield = page.getByLabel('Level playfield');
       const buttons = ['Move left', 'Move right', 'Jump', 'Retry', 'Edit'].map(name => page.getByRole('button', { name }));
