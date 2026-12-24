@@ -12,7 +12,7 @@ export function planEnding(runs, { quiet = false, stamped = !quiet } = {}) {
   const intro = stamped ? STAMP_TIME : 0, bind = runs.length > 1 && !quiet ? STAPLE_TIME : 0;
   const replayEnd = intro + plan.duration, contact = replayEnd + bind * .51;
   const bound = replayEnd + bind, total = bound + (quiet ? 0 : WRITE_TIME);
-  return { ...plan, runs, intro, replayEnd, contact, bound, total, beats: [intro, intro + plan.playDuration, replayEnd, contact, total] };
+  return { ...plan, runs, intro, stampLands: intro * .42, replayEnd, contact, bound, total, beats: [intro, intro + plan.playDuration, replayEnd, contact, total] };
 }
 
 export function drawEnding(ctx, level, plan, time, { layout, game, stage, still = false, view, actions = [], focused, circle = 0 }) {

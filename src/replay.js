@@ -34,7 +34,7 @@ export function beginAttempt({ player, level, objects }) {
     const object = objects.get(id);
     return { object, x: object.x, y: object.y, frames: [] };
   });
-  return { ticks: 0, frames: pose(0, player), tracks, coinPickups: [], reaction: null, player: { ...player }, inputs: [] };
+  return { ticks: 0, frames: pose(0, player), tracks, coinPickups: [], triggerHits: [], reaction: null, player: { ...player }, inputs: [] };
 }
 
 // Each entry holds the pressed keys, coded 0–5, and how many ticks they were held.
@@ -54,6 +54,9 @@ export function recordAttempt(attempt, { player, status, events = [] }, input) {
   // A tick that leaves the game exactly as it was can be left out without affecting the rest of the run.
   if (input && (changed || attempt.tracks.some(track => track.object.motion) ||
       Object.keys(player).some(key => player[key] !== previous[key]))) recordInput(attempt.inputs, input);
+  for (const { type, id } of events) {
+    if (type === 'trigger' && !attempt.triggerHits.some(([hit]) => hit === id)) attempt.triggerHits.push([id, attempt.ticks]);
+  }
   if (!changed) return;
   if (++attempt.ticks % EVERY === 0) attempt.frames.push(...pose(attempt.ticks, player));
   for (const { id } of pickups) attempt.coinPickups.push([id, attempt.ticks]);
@@ -96,6 +99,7 @@ export function finishAttempt(attempt, { player, level, deathCause }, outcome, i
   const ending = stain || outcome === 'won' ? { time: duration, x, y, cause: deathCause } : null;
   return { frames: Float32Array.from(attempt.frames), tracks, reaction: attempt.reaction, duration, outcome, stain, ending,
     ...(attempt.coinPickups.length ? { coinPickups: attempt.coinPickups } : {}),
+    ...(attempt.triggerHits.length ? { triggerHits: attempt.triggerHits } : {}),
     ...(attempt.inputs.length ? { inputs: attempt.inputs } : {}) };
 }
 
@@ -181,7 +185,7 @@ function scheduleAttempts(runs) {
 }
 
 const finalTime = timings => timings.reduce((max, timing) => Math.max(max, timing.end), 0);
-const timeOnReplay = (run, timing, time) => run.duration ? timing.start + (timing.end - timing.start) * time / run.duration : timing.start;
+export const timeOnReplay = (run, timing, time) => run.duration ? timing.start + (timing.end - timing.start) * time / run.duration : timing.start;
 export const replayDuration = runs => finalTime(scheduleAttempts(runs));
 
 function chooseNotes(runs, timings) {

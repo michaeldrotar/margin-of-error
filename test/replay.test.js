@@ -158,7 +158,7 @@ test('shared replays preserve moving traps, coins, stains and handwritten reacti
   const older = link.replace('/replays#', '/play#replay=');
   assert.deepEqual(await decodeReplayLink(` ${older.slice(0, 60)}\n${older.slice(60)} `), shared);
   const posesOnly = originalRuns.map(({ inputs, ...run }) => run);
-  assert.deepEqual(await decodeReplay(await encodeReplay(level, posesOnly)), { level, runs: posesOnly });
+  assert.deepEqual(await decodeReplay(await encodeReplay(level, posesOnly)), { level, runs: posesOnly.map(({ triggerHits, ...run }) => run) });
   const unshaped = posesOnly.map(run => ({ ...run, stain: run.stain && { ...run.stain, seed: undefined } }));
   assert.deepEqual((await decodeReplay(await encodeReplay(level, unshaped))).runs.map(run => run.stain?.seed), [20, 21, undefined]);
   const unknownVersion = bytes.slice(); unknownVersion[3] = 57;
