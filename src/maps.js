@@ -1,6 +1,7 @@
 // The gallery at `/maps`, and one player's maps at `/players/<name>`.
 import '@fontsource/caveat/latin-700.css';
 import './home.css';
+import { failed } from './analytics.js';
 import { cloudReady, loadGallery, mapLink, playerLink } from './cloud.js';
 import { drawPage } from './draw.js';
 import { startGame } from './engine.js';
@@ -33,12 +34,12 @@ async function showMaps() {
   more.disabled = true;
   try {
     const [gallery] = await Promise.all([loadGallery(next, player), font]);
-    if (!gallery) { $('missing').hidden = false; showName('Who’s that?'); status.textContent = ''; return; }
+    if (!gallery) { failed('missing player'); $('missing').hidden = false; showName('Who’s that?'); status.textContent = ''; return; }
     if (player) showName(gallery.name);
     next = gallery.next;
     $('maps').append(...gallery.maps.map(mapCard));
     status.textContent = $('maps').childElementCount ? '' : player ? 'No published maps right now.' : 'Nobody has published a map yet. Yours could be the first.';
-  } catch { status.textContent = 'The maps didn’t load. Check your connection and reload the page.'; }
+  } catch { failed('load gallery'); status.textContent = 'The maps didn’t load. Check your connection and reload the page.'; }
   more.disabled = false;
   more.hidden = next === null;
 }
@@ -51,6 +52,7 @@ function showName(name) {
 showAccount($('account'));
 if (player) showName(player);
 else $('missing').hidden = !new URLSearchParams(location.search).has('missing');
+if (!$('missing').hidden) failed('missing map');
 more.addEventListener('click', showMaps);
 if (cloudReady) showMaps();
 else status.textContent = 'The gallery isn’t open yet.';
