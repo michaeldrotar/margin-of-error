@@ -168,7 +168,8 @@ function scheduleAttempts(runs) {
     const start = slot * gap;
     const end = start + runs[index].duration / speed;
     const lead = Math.min(FINISH_GAP, (finish - start) / 2);
-    timings[index] = { start, end: index === winner ? end : Math.min(end, finish - lead) };
+    const { stain } = runs[index];
+    timings[index] = { start, end: index === winner ? end : Math.min(end, finish - lead), stain: stain && { ...stain, index } };
   }
   return timings;
 }
@@ -227,15 +228,14 @@ export function replayFrame(runs, elapsed, { timings = scheduleAttempts(runs), n
     if (index === runs.length - 1) for (const [id, pickedUpAt] of run.coinPickups ?? []) {
       if (tick >= pickedUpAt - 1e-6) collectedCoins.add(id);
     }
-    if (ended && run.stain) stains.push({ ...run.stain, index });
+    if (ended && run.stain) stains.push(timings[index].stain);
     else if (!ended || run.outcome === 'won') {
-      const frame = sample(run.frames, PLAYER_FIELDS, tick);
+      const frame = sample(run.frames, PLAYER_FIELDS, tick), bodies = bodyFrames(run);
       const lerp = offset => interpolate(run.frames, frame, offset);
-      const [distance, swayX, swayY, sit] = [0, 1, 2, 3].map(field => interpolate(bodyFrames(run), {
-        a: frame.a / PLAYER_FIELDS * BODY_FIELDS, b: frame.b / PLAYER_FIELDS * BODY_FIELDS, mix: frame.mix,
-      }, field));
-      ghosts.push({ x: lerp(1), y: lerp(2), facing: run.frames[frame.a + 3], vy: lerp(4), vx: lerp(5), ...PLAYER, index, won: run.outcome === 'won',
-        grounded: run.frames[frame.a + 4] === 0, run: distance, sway: { x: swayX, y: swayY, sit }, t: time });
+      const bodyFrame = { a: frame.a / PLAYER_FIELDS * BODY_FIELDS, b: frame.b / PLAYER_FIELDS * BODY_FIELDS, mix: frame.mix };
+      const body = field => interpolate(bodies, bodyFrame, field);
+      ghosts.push({ x: lerp(1), y: lerp(2), facing: run.frames[frame.a + 3], vy: lerp(4), vx: lerp(5), w: PLAYER.w, h: PLAYER.h, index, won: run.outcome === 'won',
+        grounded: run.frames[frame.a + 4] === 0, run: body(0), sway: { x: body(1), y: body(2), sit: body(3) }, t: time });
     }
     for (const { id, frames } of run.tracks) {
       const frame = sample(frames, OBJECT_FIELDS, tick);
