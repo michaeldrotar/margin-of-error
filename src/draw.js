@@ -668,7 +668,7 @@ function drawEndingAction(ctx, id, box, unit, progress, circle) {
 
 export function drawPage(ctx, level, options = {}) {
   const { mode = 'edit', game, hidden = new Set(), selected = new Set(), activeLayer, layerView, trigger, triggerTool, showPath,
-    drag, draggingTargets, hover, connectionOutline, brushPreview, marquee, inTheWay = [], deathStain, stage, leaving = -1, recap, ending, animationTime = 0,
+    drag, draggingTargets, hover, connectionOutline, brushPreview, marquee, inTheWay = [], suggested = [], deathStain, stage, leaving = -1, recap, ending, animationTime = 0,
     view = { x: 0, y: 0, width: level.width, height: level.height } } = options;
   const playing = mode === 'play', light = !playing && layerView === 'light';
   const frame = Math.floor(animationTime * doodle.fps) % 4;
@@ -781,6 +781,7 @@ export function drawPage(ctx, level, options = {}) {
     if (light) registrationMarks(ctx, w, h, level.layers.length - hidden.size);
     drawSelection(ctx, selectedTiles, selectedTriggerCells);
     drawSelection(ctx, inTheWay.filter(item => !item.trigger), inTheWay.filter(item => item.trigger), IN_THE_WAY);
+    drawSelection(ctx, suggested, [], ACTIVE_TRIGGER);
     if (triggerTool && trigger) drawSelection(ctx, [], trigger.cells.map(cell => ({ ...cell, trigger })), ACTIVE_TRIGGER);
     if (marquee) {
       const { left, top, right, bottom } = marquee;

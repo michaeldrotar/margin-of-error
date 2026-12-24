@@ -40,6 +40,10 @@ async function addPage(page) {
 }
 const palette = (page, name) => page.locator('#palette').getByRole('button', { name, exact: true });
 const cue = (page, name) => page.getByRole('region', { name, exact: true });
+async function addConnection(page, name) {
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await page.getByRole('option', { name, exact: true }).click();
+}
 const chosenField = (page, name) => page.locator('.cue-row.chosen').getByRole('spinbutton', { name });
 const layer = (page, name) => page.locator('.layer-select').filter({ hasText: name });
 // The layer list folds once a row starts dragging, so aim at the target only after it folds, as a person would.
@@ -336,16 +340,78 @@ test('triggers list their newest connections first', async ({ page }) => {
   for (const x of [4, 8, 12]) await draw(page, x, 14);
   await palette(page, 'Trigger').click(); await draw(page, 2, 12);
   await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).click();
-  const add = page.getByRole('combobox', { name: 'Add connection' });
-  await add.selectOption({ label: 'Block 1' });
+  await addConnection(page, 'Block 1');
   await draw(page, 12, 14, 12, 16);
-  await add.selectOption({ label: 'Block 2' });
+  await addConnection(page, 'Block 2');
   const newestFirst = ['Block 2', 'Block 3', 'Block 1'];
   await expect(page.locator('.cue-item')).toHaveText(newestFirst);
   // Moving an existing destination keeps its place in the list.
   await draw(page, 4, 14, 4, 16);
   await expect(chosenField(page, 'Vertical offset')).toHaveValue('2');
   await expect(page.locator('.cue-item')).toHaveText(newestFirst);
+});
+
+test('Add connection filters by name and stays open to add more', async ({ page }) => {
+  await page.goto('/editor');
+  await addPage(page);
+  await palette(page, 'Block').click();
+  for (let x = 4; x < 28; x += 2) await draw(page, x, 14);
+  await palette(page, 'Trigger').click(); await draw(page, 2, 12);
+  const add = page.getByRole('button', { name: 'Add connection' }), box = page.getByRole('combobox', { name: 'Add connection' });
+  const options = page.getByRole('option'), highlighted = page.getByRole('option', { selected: true }), connected = page.locator('.cue-item');
+  const places = () => page.locator('.topbar, #page, #cue-sheet, .cue-list, .cue header > *').evaluateAll(nodes => nodes.map(node => JSON.stringify(node.getBoundingClientRect())));
+  const before = await places();
+  await add.click();
+  await expect(box).toBeFocused();
+  await expect(options).toHaveCount(12);
+  expect(await places()).toEqual(before);
+  // The whole list is on top of the page and inside the window.
+  const seen = await page.getByRole('listbox').evaluate(list => {
+    const { left, right, top, bottom } = list.getBoundingClientRect();
+    return [top + 2, bottom - 2].every(y => list.contains(document.elementFromPoint((left + right) / 2, y)));
+  });
+  expect(seen).toBe(true);
+
+  await page.keyboard.type('BLOCK 1');
+  await expect(options).toHaveText([/^Block 1/, /^Block 1/, /^Block 1/, /^Block 1/]);
+  await expect(palette(page, 'Trigger')).toHaveClass('active');
+  await page.keyboard.press('ArrowDown');
+  const second = await options.nth(1).textContent();
+  await expect(highlighted).toHaveText(second);
+  await expect(box).toHaveAttribute('aria-activedescendant', await highlighted.getAttribute('id'));
+  await page.keyboard.press('Enter');
+  await expect(connected).toHaveText([second]);
+
+  await expect(box).toBeFocused();
+  await expect(box).toHaveValue('');
+  await expect(options).toHaveCount(11);
+  await box.fill('zzz');
+  await expect(page.getByRole('status').filter({ hasText: 'No items match' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(box).toBeHidden();
+  await expect(add).toBeFocused();
+  await expect(connected).toHaveText([second]);
+  await expect(page.locator('.cue-row.chosen')).toHaveCount(1);
+});
+
+test('the item highlighted in Add connection stands out on the page', async ({ page }) => {
+  await page.goto('/editor');
+  await addPage(page);
+  await palette(page, 'Block').click();
+  for (const x of [6, 12]) await draw(page, x, 10);
+  await palette(page, 'Trigger').click(); await draw(page, 2, 12);
+  const highlighted = () => Promise.all([6, 12].map(async x => {
+    const [r, g, b] = await patch(page, x + .2, 10.2, .6, .6);
+    return r - (g + b) / 2 > 35;
+  }));
+  await page.getByRole('button', { name: 'Add connection' }).click();
+  await page.getByRole('option', { name: 'Block 1' }).hover();
+  await expect.poll(highlighted).toEqual([true, false]);
+  await page.getByRole('option', { name: 'Block 2' }).hover();
+  await expect.poll(highlighted).toEqual([false, true]);
+  await page.keyboard.press('Escape');
+  await expect.poll(highlighted).toEqual([false, false]);
 });
 
 test('erase removes the cells under the cursor and Delete removes the selected group', async ({ page }) => {
@@ -472,11 +538,11 @@ test('trigger connections move groups off the page and save individual connectio
   await page.keyboard.press('ArrowDown');
   const speed = chosenField(page, 'Speed (cells/s)');
   await speed.fill('27'); await speed.press('Enter');
-  await page.getByRole('combobox', { name: 'Add connection' }).selectOption({ label: 'Door' });
+  await addConnection(page, 'Door');
   await expect(speed).toHaveValue('12');
   await page.getByRole('button', { name: 'Remove connection to Door' }).click();
   await expect(page.getByRole('button', { name: 'Remove connection to Door' })).toHaveCount(0);
-  await page.getByRole('combobox', { name: 'Add connection' }).selectOption({ label: 'Door' });
+  await addConnection(page, 'Door');
   await chosenField(page, 'Horizontal offset').fill('2');
   await page.keyboard.press('Escape');
 

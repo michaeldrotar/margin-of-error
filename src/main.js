@@ -755,8 +755,11 @@ function selectConnectionItem(item) {
   if (layerView === 'solo' && !item.layers.has(activeLayer)) activeLayer = item.owner;
 }
 
+// The item highlighted in an open Add connection list.
+let suggestedKey = null;
 const cueSheet = createCueSheet({
   focusTrigger, editConnection, preview: startPreview,
+  highlightItem(key) { suggestedKey = key; invalidate(); },
   setRepeat(trigger, repeat) {
     change(() => { trigger.repeat = repeat; }, repeat ? 'Trigger repeats each time a cell is entered.' : 'Trigger fires once per attempt.');
   },
@@ -1997,6 +2000,7 @@ function frame(now) {
       drawPage(ctx, level, {
         mode, hidden: hiddenInView(), activeLayer, layerView, selected: selection, view: canvasView,
         trigger, triggerTool, drag, draggingTargets, hover, connectionOutline, marquee, brushPreview, inTheWay,
+        suggested: selectedObjects(level, new Set([suggestedKey])).filter(tile => isMovable(tile.type)),
         showPath: !drag || draggingTargets,
       });
       dirty = false;
