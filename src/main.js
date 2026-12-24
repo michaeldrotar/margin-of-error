@@ -29,9 +29,7 @@ const SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
 const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level');
 const endingButtons = [skipEnding, watchEnding, retryLevel];
 const params = new URLSearchParams(location.search);
-// The offline file has a single address, so its links name the page in the query.
-const offline = import.meta.env.MODE === 'offline';
-const standalone = offline ? params.get('play') === '1' : pageAt(location) === 'play';
+const standalone = pageAt(location) === 'play';
 const DRAFT = 'margin-of-error:page:v1';
 const NOTEBOOK = 'margin-of-error:notebook:v1';
 const keys = new Set(), brushDirections = new Map();
@@ -1317,8 +1315,6 @@ const replayDialog = $('replay-dialog'), replayInput = $('replay-code'), replayS
 const replayExport = $('export-replay'), replayCopyCode = $('copy-replay-code'), replayCopyLink = $('copy-replay-link');
 const replayShareButtons = [replayExport, replayCopyCode, replayCopyLink];
 const LONG_LINK = 2000;
-// A link to an offline copy would only work on this device, so it points to the website instead.
-const replayPage = offline ? document.querySelector('link[rel=canonical]').href : location.href;
 const replayOpenFile = $('open-replay-file'), replayWatch = $('watch-replay-code'), replayFile = $('replay-file');
 let replayDialogRevision = 0, replayBytes = null;
 
@@ -1346,7 +1342,7 @@ async function showReplayDialog({ share = false, text = '' } = {}) {
     const bytes = await encodeReplay(source.level, source.runs);
     if (!currentReplayDialog(revision)) return;
     replayBytes = bytes;
-    replayInput.value = replayLink(bytes, replayPage);
+    replayInput.value = replayLink(bytes, location.href);
     const size = $('replay-code-size');
     size.textContent = `${replayInput.value.length.toLocaleString()} character link · ${bytes.length.toLocaleString()} bytes as a file` +
       (replayInput.value.length > LONG_LINK ? '. Some chat apps cut off links this long, so the file is safer to send.' : '');
@@ -1391,7 +1387,7 @@ async function copyReplay(kind, text) {
   if (currentReplayDialog(revision)) replayShareStatus.textContent = copied ? `Replay ${kind} copied.` : `Replay ${kind} selected. Copy it to share.`;
 }
 replayCopyCode.addEventListener('click', () => copyReplay('code', replayCode(replayBytes)));
-replayCopyLink.addEventListener('click', () => copyReplay('link', replayLink(replayBytes, replayPage)));
+replayCopyLink.addEventListener('click', () => copyReplay('link', replayLink(replayBytes, location.href)));
 replayExport.addEventListener('click', () => {
   if (replayBytes && recap) downloadFile(replayBytes, recap.level.name, REPLAY_EXTENSION);
 });

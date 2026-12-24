@@ -1,6 +1,5 @@
 node_modules/
 dist/
-dist-offline/
 .npm-cache/
 .pw-browsers/
 .test-tmp/

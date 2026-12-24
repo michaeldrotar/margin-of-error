@@ -7,14 +7,12 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1",
     "build": "vite build",
-    "build:offline": "vite build --mode offline",
     "test": "node --test test/*.test.js",
     "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
-    "vite": "^8.4.2",
-    "vite-plugin-singlefile": "^2.3.4"
+    "vite": "^8.4.2"
   },
   "dependencies": {
     "@fontsource/caveat": "^5.3.1"
