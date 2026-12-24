@@ -1,6 +1,4 @@
-import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
-import { viteSingleFile } from 'vite-plugin-singlefile';
 import { PAGES, pageAddress } from './src/routes.js';
 
 // Search engines and link previews need absolute URLs. Vercel supplies the production domain at build time.
@@ -49,38 +47,7 @@ const oldLinksPlugin = {
   }] : html,
 };
 
-export default defineConfig(({ mode }) => ({
-  // Root URLs let nested addresses load the same files. The offline file has nothing else to load.
-  base: mode === 'offline' ? './' : '/',
+export default defineConfig({
   plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin, oldLinksPlugin],
   build: { rollupOptions: { input: ['index.html', 'home.html'] } },
-  ...(mode === 'offline' && {
-    build: { outDir: 'dist-offline', copyPublicDir: false, modulePreload: false },
-    plugins: [
-      siteUrlPlugin,
-      viteSingleFile({ outputFileName: 'margin-of-error.html' }),
-      {
-        // Vite never inlines icon links, so embed the icon to keep the offline game in one file.
-        name: 'offline-icon',
-        transformIndexHtml: {
-          order: 'pre',
-          handler(html) {
-            const icon = readFileSync(new URL('./assets/icon.svg', import.meta.url), 'utf8');
-            return html.replace('href="/assets/icon.svg"', () => `href="data:image/svg+xml,${encodeURIComponent(icon)}"`);
-          },
-        },
-      },
-      {
-        name: 'offline-links',
-        transformIndexHtml: (html) => html.replace('href="/play"', 'href="?play=1"').replace('href="/editor"', 'href="?"'),
-      },
-      {
-        name: 'offline-font-license',
-        transformIndexHtml(html) {
-          const license = readFileSync(new URL('./public/licenses/caveat.txt', import.meta.url), 'utf8');
-          return html.replace('</head>', () => `<!--\n${license}\n-->\n</head>`);
-        },
-      },
-    ],
-  }),
-}));
+});

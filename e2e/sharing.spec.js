@@ -1,24 +1,11 @@
 import { test, expect } from '@playwright/test';
-import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { build } from 'vite';
+import { readFile } from 'node:fs/promises';
 import { encodeLevel } from '../src/format.js';
 import { TYPES, emptyLevel, paintObject } from '../src/level.js';
 
-async function buildOffline(testInfo) {
-  const outDir = testInfo.outputPath('offline');
-  const filename = 'margin-of-error.html';
-  await build({ mode: 'offline', logLevel: 'silent', build: { outDir } });
-  expect(await readdir(outDir)).toEqual([filename]);
-  return pathToFileURL(join(outDir, filename)).href;
-}
-
-test('share a playable map between two offline copies of the HTML', async ({ browser, context, page }, testInfo) => {
-  const url = await buildOffline(testInfo);
-  await context.setOffline(true);
+test('share a playable map between two people', async ({ browser, page }) => {
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
-  await page.goto(url);
+  await page.goto('/editor');
   const title = page.getByRole('textbox', { name: 'Page title' });
   await title.fill('A friend’s map');
   await title.press('Tab');
@@ -31,10 +18,10 @@ test('share a playable map between two offline copies of the HTML', async ({ bro
   ));
   expect(code).toMatch(/^MOE:[A-Za-z0-9_-]+$/);
 
-  const recipientContext = await browser.newContext({ offline: true });
+  const recipientContext = await browser.newContext();
   try {
     const recipient = await recipientContext.newPage();
-    await recipient.goto(url);
+    await recipient.goto('/editor');
     const draftTitle = recipient.getByRole('textbox', { name: 'Page title' });
     await expect(draftTitle).toHaveValue('Mind the margin');
     await recipient.getByRole('button', { name: 'Copy / paste map' }).click();
@@ -62,8 +49,7 @@ test('share a playable map between two offline copies of the HTML', async ({ bro
   }
 });
 
-test('open the same completed replay from a link, a pasted code and a file offline', async ({ browser, context, page }, testInfo) => {
-  const url = await buildOffline(testInfo);
+test('open the same completed replay from a link, a pasted code and a file', async ({ browser, page }) => {
   const level = emptyLevel(16, 10, 'A shared run'), { id } = level.layers[0];
   for (let x = 0; x < level.width; x++) paintObject(level, id, TYPES.BLOCK, x, 8);
   paintObject(level, id, TYPES.SPAWN, 3, 7);
@@ -71,12 +57,11 @@ test('open the same completed replay from a link, a pasted code and a file offli
   paintObject(level, id, TYPES.SPIKE_UP, 1, 7);
   paintObject(level, id, TYPES.COIN, 4, 7);
   paintObject(level, id, TYPES.COIN, 8, 7);
-  await context.setOffline(true);
   await page.addInitScript(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
   const now = new Date('2026-01-01T12:00:00Z');
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now.getTime() + 1000);
-  await page.goto(url);
+  await page.goto('/editor');
   await page.locator('#file').setInputFiles({ name: 'shared.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   await expect(page.getByRole('textbox', { name: 'Page title' })).toHaveValue(level.name);
   await page.getByRole('button', { name: 'Play test' }).click();
@@ -108,23 +93,23 @@ test('open the same completed replay from a link, a pasted code and a file offli
   await share.getByRole('button', { name: 'Copy link' }).click();
   await expect(share.getByRole('status')).toHaveText('Replay link selected. Copy it to share.');
   const link = await selected();
-  expect(link).toMatch(/^https:\/\/playmarginoferror\.com\/play#replay=[A-Za-z0-9_-]+$/);
+  expect(link).toMatch(/\/play#replay=[A-Za-z0-9_-]+$/);
   const downloaded = page.waitForEvent('download');
   await share.getByRole('button', { name: 'Export replay' }).click();
   const file = await downloaded;
   expect(file.suggestedFilename()).toBe('A-shared-run.moe-replay');
   const bytes = await readFile(await file.path());
 
-  const recipientContext = await browser.newContext({ offline: true });
+  const recipientContext = await browser.newContext();
   try {
     const recipient = await recipientContext.newPage();
-    await recipient.goto(url + new URL(link).hash);
+    await recipient.goto(link);
     const playfield = recipient.getByLabel('Level playfield');
     await expect(playfield).toHaveAccessibleDescription(level.name);
     await recipient.getByRole('button', { name: 'Close replay' }).click();
-    await expect(recipient).toHaveURL(url);
+    await expect(recipient).toHaveURL('/play');
     const open = recipient.getByRole('dialog', { name: 'Open replay' });
-    await recipient.goto(`${url}#replay=broken!`);
+    await recipient.goto('/editor#replay=broken!');
     await expect(open.getByRole('status')).toHaveText('Replay code is invalid.');
     const input = open.getByRole('textbox', { name: 'Replay code' });
     await input.fill(` ${code.slice(0, 100)}\n${code.slice(100)} `);

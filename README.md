@@ -20,13 +20,9 @@ npm run dev -- --port 4173
 
 The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, and copy the replay code into [src/demo.js](src/demo.js). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
 
-The offline HTML file has a single address and switches between the game and the editor by itself.
+## Share a map
 
-## Play and share offline
-
-Run `npm run build:offline` and open [margin-of-error.html](dist-offline/margin-of-error.html) directly in a browser. You can send someone that one HTML file so they can play and edit maps offline.
-
-In the editor, open **Copy / paste map** and choose **Copy this map**. Send the copied text to someone with the HTML file. They open **Copy / paste map**, paste it, select **Open map**, and choose **Play test**. **Open map** and **Open file** add the map as a new page and keep the current page as it was. Pasting a map code directly into the editor also opens the dialog.
+In the editor, open **Copy / paste map** and choose **Copy this map**. Send the copied text to someone. In their editor, they open **Copy / paste map**, paste it, select **Open map**, and choose **Play test**. **Open map** and **Open file** add the map as a new page and keep the current page as it was. Pasting a map code directly into the editor also opens the dialog.
 
 The editor and code dialog show a live progress bar for the 1,900-character chat budget. The dialog also shows the paste limit for longer codes.
 
@@ -61,7 +57,7 @@ The ink blob shuffles along the ground and squashes and stretches as it jumps an
 
 ### Share a replay
 
-Finish a level and choose **Share replay**. Choose **Copy link** for a link that opens the replay on the website, copy its code, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. A recipient can open the link, or choose **Open replay** in the editor or standalone game, then paste the link or code and select **Watch replay** or choose **Open file**. **Close replay** returns to their own page or game. Links, codes and files all open in the offline HTML.
+Finish a level and choose **Share replay**. Choose **Copy link** for a link that opens the replay on the website, copy its code, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. A recipient can open the link, or choose **Open replay** in the editor or standalone game, then paste the link or code and select **Watch replay** or choose **Open file**. **Close replay** returns to their own page or game.
 
 The link holds the whole replay after the `#`, so nothing is uploaded. Many long attempts or a large level make a longer link. The dialog warns when some chat apps may cut it off.
 
