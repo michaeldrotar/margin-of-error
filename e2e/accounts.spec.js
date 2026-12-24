@@ -46,34 +46,40 @@ async function openStroll(page, name) {
   await page.locator('#file').setInputFiles({ name: 'stroll.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
   await expect(title(page)).toHaveValue(name);
 }
-async function beat(page) {
-  await page.getByRole('button', { name: 'Play test' }).click();
+async function beat(page, button = page.getByRole('button', { name: 'Play test' })) {
+  await button.click();
   await page.keyboard.down('ArrowRight');
   await expect(page.locator('#ending-actions')).toBeVisible();
   await page.keyboard.up('ArrowRight');
   await page.getByRole('button', { name: 'Edit' }).click();
 }
 
-test('a guest beats a page, signs in, publishes it and replaces it with a new version', async ({ browser, page }) => {
+test('a guest follows the steps to publish a page and replaces it with a new version', async ({ browser, page }) => {
   const id = crypto.randomUUID().slice(0, 8), email = `maker-${id}+clerk_test@example.com`, name = `Stroll ${id}`;
   const publish = page.getByRole('button', { name: /^Publish/ }).first(), beaten = page.locator('#beaten');
   await page.goto('/editor');
   await openStroll(page, name);
   await expect(beaten).toHaveText('Not beaten');
-  await expect(publish).toBeDisabled();
-  await beat(page);
-  await expect(beaten).toHaveText('Beaten');
-  await signIn(page, email, publish);
-  await dialog(page, 'Bring your pages?').getByRole('button', { name: 'Add page' }).click();
-  await expect(title(page)).toHaveValue(name);
-  await expect(beaten).toHaveText('Beaten');
-
+  const details = page.locator('#publish-dialog'), done = details.locator('li.done');
   await publish.click();
-  const details = page.locator('#publish-dialog');
+  await expect(done).toHaveCount(0);
+  // Signing in comes back to the same page, now saved in the account.
+  await signIn(page, email, details.getByRole('button', { name: 'Sign in' }));
+  await expect(done).toHaveText(['Signed in', 'Saved to your account']);
+  await expect(title(page)).toHaveValue(name);
+  await expect(details.getByRole('button', { name: 'Publish' })).toBeDisabled();
+  await beat(page, details.getByRole('button', { name: 'Play test' }));
+  await expect(done).toHaveCount(3);
+  await expect(beaten).toHaveText('Beaten');
   await details.getByRole('textbox', { name: 'Your player name' }).fill(`Maker ${id}`);
   await details.getByRole('button', { name: 'Publish' }).click();
   await expect(details.getByRole('status')).toHaveText(/^Published/);
   await details.getByRole('button', { name: 'Close' }).click();
+  await expect(publish).toHaveText('Published');
+  // An edit counts as a change before it is saved.
+  await rename(page, `Draft ${name}`);
+  await expect(publish).toHaveText('Publish changes');
+  await page.getByRole('button', { name: 'Undo' }).click();
   await expect(publish).toHaveText('Published');
 
   // A friend without an account finds it in the gallery.
@@ -106,6 +112,8 @@ test('a guest beats a page, signs in, publishes it and replaces it with a new ve
   await page.getByLabel(/^Level canvas/).click({ position: { x: 300, y: 200 } });
   await expect(beaten).toHaveText('Not beaten');
   await publish.click();
+  await details.getByRole('button', { name: 'Save' }).click();
+  await expect(done).toHaveText(['Signed in', 'Saved to your account']);
   await expect(details.getByRole('button', { name: 'Publish changes' })).toBeDisabled();
   await details.getByRole('button', { name: 'Close' }).click();
   await page.getByRole('button', { name: 'Undo' }).click();

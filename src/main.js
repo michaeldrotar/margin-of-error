@@ -1524,6 +1524,7 @@ function openAccountNotebook(user) {
   sync = createSync({ api: cloud, notebook: accountNotebook, onStatus: showSaving });
 }
 
+let signInProblem;
 async function startAccount() {
   $('account-actions').hidden = false;
   try {
@@ -1535,19 +1536,19 @@ async function startAccount() {
         const first = !player, syncing = sync;
         player = details; refresh();
         await syncing?.receive(details.maps);
-        if (first && syncing === sync) offerGuestPages();
+        if (first && syncing === sync) welcome();
       },
     });
-  } catch { /* The sign-in button says that it didn’t load. */ }
+  } catch { signInProblem = 'Sign-in could not load. Reload the page to try again.'; refreshSharing(); }
 }
 $('save').addEventListener('click', () => sync?.flush());
 // Leaving saves right away. The account button is where a player signs out.
 document.addEventListener('visibilitychange', () => { if (document.hidden) sync?.flush(); });
 window.addEventListener('blur', () => sync?.flush());
-$('account').addEventListener('click', () => sync?.flush(), true);
+$('account').addEventListener('click', () => { sync?.flush(); sessionStorage.removeItem(PUBLISHING); }, true);
 
 // Pages that were made before signing in stay on this device until the player adds them to the account.
-const guestDialog = $('guest-pages-dialog'), OFFERED = 'margin-of-error:offered';
+const guestDialog = $('guest-pages-dialog'), OFFERED = 'margin-of-error:offered', PUBLISHING = 'margin-of-error:publishing';
 let devicePages = [];
 function readDevicePages() {
   const untouched = [sampleLevel(), blankPage()].map(stringifyLevel);
@@ -1582,7 +1583,11 @@ function refreshDevicePages() {
   }));
 }
 
-function offerGuestPages() {
+// A player who signed in to publish a page goes on with that page. Anyone else can bring all of theirs.
+function welcome() {
+  const text = sessionStorage.getItem(PUBLISHING), publishing = text && readNotebook(NOTEBOOK).pages.find(page => textOf(page) === text);
+  sessionStorage.removeItem(PUBLISHING);
+  if (publishing) { moveToAccount([publishing]); showPublish(); return; }
   if (!devicePages.length || localStorage.getItem(`${OFFERED}:${account}`) === localStorage.getItem(NOTEBOOK) || document.querySelector('dialog[open]')) return;
   const many = devicePages.length > 1, names = new Intl.ListFormat('en').format(devicePages.map(({ level }) => `“${level.name}”`));
   $('guest-pages-help').textContent = `You made ${names} on this device before signing in. Add ${many ? 'them' : 'it'} to your account to open ${many ? 'them' : 'it'} anywhere. Otherwise ${many ? 'they stay' : 'it stays'} on this device, and you can still add ${many ? 'each one' : 'it'} later from Pages.`;
@@ -1596,33 +1601,79 @@ guestDialog.addEventListener('close', () => {
 });
 
 const publishDialog = $('publish-dialog'), publishStatus = $('publish-status'), makerInput = $('maker-name');
+// What a page needs before it can be published, in order. Only the next step has a button.
+function publishSteps() {
+  const page = activePage(), saving = $('save').dataset.status, missing = playabilityIssues(level);
+  const saved = !!account && page.cloud.revision > 0 && page.cloud.text === textOf(page);
+  return [
+    { done: !!account, name: account ? 'Signed in' : 'Sign in', button: 'Sign in', ready: !!cloud, help: signInProblem, action: signInToPublish },
+    { done: saved, name: saved ? 'Saved to your account' : 'Save it to your account',
+      button: saving === 'saving' ? 'Saving…' : 'Save', ready: saving !== 'saving' && !!sync,
+      help: page.cloud?.refused === textOf(page) ? page.cloud.refusal : saving === 'failed' && 'Your account can’t be reached. Trying again…', action: () => sync.flush() },
+    { done: isBeaten(page), name: isBeaten(page) ? 'Beaten' : 'Beat it, to prove it can be done', button: 'Play test', ready: !missing.length, help: missing.join(' '), action: playToPublish },
+  ];
+}
+function refreshSteps(steps) {
+  const next = steps.find(({ done }) => !done), list = $('publish-steps'), focused = list.contains(document.activeElement);
+  list.replaceChildren(...steps.map(step => {
+    const row = document.createElement('li');
+    row.className = step.done ? 'done' : '';
+    const name = document.createElement('span');
+    name.textContent = step.name;
+    row.append(name);
+    if (step === next) {
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'mode play-cta'; button.textContent = step.button; button.disabled = !step.ready;
+      button.addEventListener('click', step.action);
+      row.append(button);
+      if (step.help) { const help = document.createElement('small'); help.textContent = step.help; row.append(help); }
+    }
+    return row;
+  }));
+  if (focused) list.querySelector('button:enabled')?.focus();
+}
+function signInToPublish() {
+  // The page is found again after signing in, which can leave this site and come back.
+  sessionStorage.setItem(PUBLISHING, textOf(activePage()));
+  publishDialog.close();
+  signIn();
+}
+let playingToPublish = false;
+function playToPublish() {
+  publishDialog.close();
+  playingToPublish = true;
+  enterPlay();
+}
+
 function refreshSharing() {
   if (standalone || !cloudReady) return;
-  const beaten = isBeaten(activePage()), sharing = published(activePage()), button = $('publish');
+  const page = activePage(), beaten = isBeaten(page), sharing = published(page), current = !!sharing && !sharing.changed && page.cloud.text === textOf(page);
   $('beaten').textContent = beaten ? 'Beaten' : 'Not beaten';
   $('beaten').title = beaten ? 'You beat this version of the page.' : 'Beat this page in Play test to publish it. Changing the title or note doesn’t undo a win.';
   $('beaten').classList.toggle('done', beaten);
-  button.textContent = !sharing ? 'Publish' : sharing.changed && beaten ? 'Publish changes' : 'Published';
-  button.disabled = !cloud || !beaten && !sharing;
+  $('publish').textContent = !sharing ? 'Publish' : current ? 'Published' : 'Publish changes';
 
+  const steps = publishSteps(), ready = steps.every(({ done }) => done);
   $('publish-heading').textContent = sharing ? `“${level.name}” is published` : `Publish “${level.name}”`;
   $('publish-help').textContent = !sharing ? 'Everyone can find it on the Maps page and play it.'
-    : !sharing.changed ? 'Everyone can find it on the Maps page. Changes you make stay private until you publish them.'
-    : `People are playing the version you published before your changes. ${beaten ? 'Publish again to replace it.' : 'Beat the new version in Play test to replace it.'}`;
+    : current ? 'Everyone can find it on the Maps page. Changes you make stay private until you publish them.'
+    : 'People are playing the version you published before your changes.';
   $('published-link').hidden = $('unpublish').hidden = !sharing;
   if (sharing) $('map-link').value = mapLink(sharing.page);
+  $('publish-steps').hidden = current;
+  if (publishDialog.open && !current) refreshSteps(steps);
   $('publish-page').textContent = sharing ? 'Publish changes' : 'Publish';
-  $('maker').hidden = $('publish-page').hidden = !!sharing && !sharing.changed;
-  $('publish-page').disabled = !beaten || publishing;
+  $('maker').hidden = current || !ready;
+  $('publish-page').hidden = current;
+  $('publish-page').disabled = !ready || publishing;
   $('unpublish').disabled = publishing;
 }
 function showPublish() {
-  if (!account) { signIn(); return; }
   if (mode !== 'edit' || fileBusy || gesture) return;
   makerInput.value = player?.name ?? '';
   publishStatus.textContent = '';
-  refreshSharing();
   publishDialog.showModal();
+  refreshSharing();
 }
 let publishing = false;
 async function changeSharing(action, done) {
@@ -1727,6 +1778,8 @@ function exitPlay() {
   if (mode !== 'play') return;
   mode = 'edit'; game = null; attempt = null; attempts = []; recap = null; tear = null; discarded.hidden = true;
   keys.clear(); selection.clear(); message = 'Back to the page. Your authored objects are unchanged.'; refresh(); $('edit-mode').blur(); sync?.edited();
+  if (playingToPublish && isBeaten(activePage())) showPublish();
+  playingToPublish = false;
 }
 function endAttempt(outcome) {
   const run = finishAttempt(attempt, game, outcome, attempts.length, Math.floor(Math.random() * (MAX_SPLAT + 1)));

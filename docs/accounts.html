@@ -9,7 +9,7 @@
 <li><strong>Only on this device:</strong> pages the player leaves behind are listed here in <strong>Pages</strong>, and can be added to the account one at a time.</li>
 <li><strong>Draft:</strong> every page starts private. Changes are kept on the device right away and saved to the account within a minute. Choosing <strong>Save</strong>, leaving the window or closing it saves sooner.</li>
 <li><strong>Beat it:</strong> the editor shows whether the page is beaten next to <strong>Publish</strong>. A change that could affect that means beating it again, and undoing back to a beaten version counts. Titles, notes, names, layers and groups don’t matter.</li>
-<li><strong>Publish:</strong> list a beaten page in the gallery at <code>/maps</code>, with a short <code>/maps/&lt;id&gt;</code> link. The published version stays up while its maker edits, until they beat and publish the new one.</li>
+<li><strong>Publish:</strong> follow a checklist to sign in, save the page and beat it, with a button for the next step. Then list the page in the gallery at <code>/maps</code>, with a short <code>/maps/&lt;id&gt;</code> link. The published version stays up while its maker edits, until they beat and publish the new one.</li>
 <li><strong>Unpublish:</strong> take the page out of the gallery. It stays beaten.</li></ul>
 <h2 id="services">2. Services and limits</h2><table><tr><th>Service</th><th>Does</th><th>Free each month</th></tr>
 <tr><td><a href="https://clerk.com/pricing">Clerk</a></td><td>Sign-in</td><td>50,000 returning users</td></tr>
@@ -28,8 +28,8 @@
 <li><strong>Firebase:</strong> the closest runner-up. Its access rules use a language of their own, so they can’t share the game’s code for checking levels.</li>
 <li><strong>Neon or Cloudflare D1:</strong> we would have to build the live updates or the server around them.</li></ul>
 <h2 id="testing">5. Testing</h2><p><strong>Automated:</strong> <code>npm test</code> covers the server’s rules and syncing. <code>npm run test:e2e</code> signs in with test accounts when accounts are set up locally, as the <a href="../README.md">README</a> describes. The test creates its own players and maps.</p><p><strong>By hand:</strong></p><ol>
-<li>As a guest, rename the sample page in the editor. <strong>Publish</strong> is off and the page is not beaten.</li>
-<li>Beat it in <strong>Play test</strong>. Choose <strong>Publish</strong>, sign in, and choose <strong>Add page</strong>. It is still beaten.</li>
+<li>As a guest, rename the sample page in the editor. Choose <strong>Publish</strong>. No step is done yet.</li>
+<li>Choose <strong>Sign in</strong> in the checklist. The same page comes back, saved to the account. Choose <strong>Play test</strong> and beat it, and the checklist is done.</li>
 <li>Open the editor on a phone with the same account. Edit on one, choose <strong>Save</strong>, and watch the other.</li>
 <li>Undo back to the version you beat, publish it, and find it at <code>/maps</code> in a private window.</li>
 <li>Rename the page. It stays beaten. Then move a block. The private window still shows the published version, and the new one has to be beaten before it can replace it.</li>
