@@ -99,14 +99,20 @@ export function finishAttempt(attempt, { player, level, deathCause }, outcome, i
     ...(attempt.inputs.length ? { inputs: attempt.inputs } : {}) };
 }
 
-export function rerunAttempt(level, inputs, index, splat) {
-  const game = startGame(level), attempt = beginAttempt(game);
+// Hands back the recorded keys one tick at a time.
+export function* pressedKeys(inputs) {
   for (const [pressed, ticks] of inputs) {
     const input = { left: pressed % 3 === 0, right: pressed % 3 === 2, jump: pressed >= 3 };
-    for (let tick = 0; tick < ticks && game.status === 'playing'; tick++) {
-      stepGame(game, input);
-      recordAttempt(attempt, game, input);
-    }
+    for (let tick = 0; tick < ticks; tick++) yield input;
+  }
+}
+
+export function rerunAttempt(level, inputs, index, splat) {
+  const game = startGame(level), attempt = beginAttempt(game);
+  for (const input of pressedKeys(inputs)) {
+    if (game.status !== 'playing') break;
+    stepGame(game, input);
+    recordAttempt(attempt, game, input);
   }
   return finishAttempt(attempt, game, game.status === 'playing' ? 'aborted' : game.status, index, splat);
 }

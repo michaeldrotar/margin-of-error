@@ -1,0 +1,4 @@
+/* The last attempt's page, torn off the pad and thrown away. */
+.discarded-page{position:absolute;inset:0;display:block;width:100%;height:100%;pointer-events:none;transform-origin:68% 80%;clip-path:polygon(0 0,100% 0,100% 97%,96% 99%,92% 97%,87% 99.5%,82% 97.5%,77% 99.5%,71% 98%,66% 100%,60% 98%,55% 99.5%,49% 97.5%,44% 99.5%,37% 98%,31% 100%,24% 97.5%,18% 99%,11% 97%,5% 99.5%,0 98%);animation:tear-sheet .28s cubic-bezier(.4,.1,.7,.5) both}
+@keyframes tear-sheet{0%{transform:translate(0,0) rotate(0)}30%{transform:translate(2%,-8%) rotate(1.7deg)}100%{transform:translate(22%,-112%) rotate(13deg)}}
+@media(prefers-reduced-motion:reduce){.discarded-page{animation:none}}
