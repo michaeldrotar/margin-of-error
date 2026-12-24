@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
 import { TYPES, emptyLevel, sampleLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, layerShift, moveSelectionLayers, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
-import { encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, stringifyLevel, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
+import { encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, stringifyLevel, gameplayText, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
 import { box, copyItems, itemsInBox, itemsOnLayers, mergePaintedGroups, pasteItems, regroup } from '../src/selection.js';
 
 test('versioned compressed levels round-trip notes, group IDs and destinations', async () => {
@@ -257,4 +257,18 @@ test('connection speeds round-trip through packed codes and survive destination 
   assert.deepEqual(edited.targets.find(next => next.id === target.id), { ...target, y: target.y - 1 });
   movement.targets[0].speed = 101;
   assert.throws(() => validateLevel(level), /Invalid connection speed/);
+});
+
+test('only changes that could affect beating a level change its gameplay', () => {
+  const changed = edit => { const level = sampleLevel(); edit(level); return gameplayText(level) !== gameplayText(sampleLevel()); };
+  const cosmetic = [
+    level => { level.name = 'Renamed'; }, level => { level.note = 'New hint'; }, level => { level.layers[0].name = 'Renamed'; },
+    level => { addLayer(level, 'Empty'); },
+  ];
+  const real = [
+    level => { level.width++; }, level => { paintObject(level, level.layers[0].id, TYPES.BLOCK, 0, 0); },
+    level => { triggers(level)[0].repeat = !triggers(level)[0].repeat; }, level => { triggers(level)[0].speed = 1; },
+  ];
+  assert.deepEqual(cosmetic.map(changed), [false, false, false, false]);
+  assert.deepEqual(real.map(changed), [true, true, true, true]);
 });

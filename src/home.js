@@ -5,10 +5,12 @@ import { DEMO } from './demo.js';
 import { drawBrushIcon } from './draw.js';
 import { TYPES } from './level.js';
 import { decodeReplayCode } from './replay-format.js';
+import { cloudReady } from './cloud.js';
 import { closeUp, lesson, lightTable, playthrough } from './scenes.js';
 
 const $ = id => document.getElementById(id);
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+$('maps-link').hidden = !cloudReady;
 const motion = $('motion'), rewind = $('rewind'), torn = $('torn');
 
 // The canvas text needs the font as well, but a slow font should not hold up the pictures.

@@ -1,0 +1,149 @@
+import { clerkSetup, setupClerkTestingToken } from '@clerk/testing/playwright';
+import { test, expect } from '@playwright/test';
+import { loadEnv } from 'vite';
+import { encodeLevel } from '../src/format.js';
+import { TYPES, emptyLevel, paintObject } from '../src/level.js';
+
+// Signs in for real, so it needs a local database (`npx convex dev`) and Clerk's development key. Clerk accepts this code for test addresses.
+const { VITE_CONVEX_URL, VITE_CLERK_PUBLISHABLE_KEY: publishableKey, CLERK_SECRET_KEY: secretKey } = loadEnv('development', process.cwd(), ['VITE_', 'CLERK_']);
+test.skip(!VITE_CONVEX_URL?.includes('127.0.0.1') || !publishableKey?.startsWith('pk_test_') || !secretKey, 'Accounts are not set up for local testing.');
+test.beforeAll(() => clerkSetup({ publishableKey, secretKey, dotenv: false }));
+// Clerk's development copy holds 100 accounts, so each test deletes the ones it makes.
+const emails = new Set();
+test.afterEach(async () => {
+  const users = 'https://api.clerk.com/v1/users', headers = { authorization: `Bearer ${secretKey}` };
+  for (const email of emails) {
+    const found = await fetch(`${users}?email_address=${encodeURIComponent(email)}`, { headers });
+    for (const { id } of await found.json()) await fetch(`${users}/${id}`, { method: 'DELETE', headers });
+  }
+  emails.clear();
+});
+test.setTimeout(60_000);
+test.use({ actionTimeout: 8_000 });
+const CODE = '424242';
+
+const title = page => page.getByRole('textbox', { name: 'Page title' });
+const dialog = (page, name) => page.getByRole('dialog', { name });
+
+async function signIn(page, email, button = page.getByRole('button', { name: 'Sign in' })) {
+  emails.add(email);
+  await setupClerkTestingToken({ page });
+  await button.click();
+  await page.locator('.cl-modalContent input[name=identifier]').fill(email);
+  const sent = page.waitForResponse(/\/prepare_(first_factor|verification)/);
+  await page.locator('.cl-modalContent .cl-formButtonPrimary').click();
+  await sent;
+  await page.locator('.cl-modalContent input[autocomplete=one-time-code]').first().pressSequentially(CODE);
+  await expect(page.getByRole('button', { name: 'Sign in' })).toBeHidden({ timeout: 20_000 });
+}
+async function rename(page, name) { await title(page).fill(name); await title(page).press('Tab'); }
+// Adds a page with a short walk to the door.
+async function openStroll(page, name) {
+  const level = emptyLevel(16, 10, name), [{ id: layer }] = level.layers;
+  for (let x = 0; x < level.width; x++) paintObject(level, layer, TYPES.BLOCK, x, 8);
+  paintObject(level, layer, TYPES.SPAWN, 3, 7);
+  paintObject(level, layer, TYPES.EXIT, 6, 7);
+  await page.locator('#file').setInputFiles({ name: 'stroll.moe', mimeType: 'application/octet-stream', buffer: Buffer.from(await encodeLevel(level)) });
+  await expect(title(page)).toHaveValue(name);
+}
+async function beat(page) {
+  await page.getByRole('button', { name: 'Play test' }).click();
+  await page.keyboard.down('ArrowRight');
+  await expect(page.locator('#ending-actions')).toBeVisible();
+  await page.keyboard.up('ArrowRight');
+  await page.getByRole('button', { name: 'Edit' }).click();
+}
+
+test('a guest beats a page, signs in, publishes it and replaces it with a new version', async ({ browser, page }) => {
+  const id = crypto.randomUUID().slice(0, 8), email = `maker-${id}+clerk_test@example.com`, name = `Stroll ${id}`;
+  const publish = page.getByRole('button', { name: /^Publish/ }).first(), beaten = page.locator('#beaten');
+  await page.goto('/editor');
+  await openStroll(page, name);
+  await expect(beaten).toHaveText('Not beaten');
+  await expect(publish).toBeDisabled();
+  await beat(page);
+  await expect(beaten).toHaveText('Beaten');
+  await signIn(page, email, publish);
+  await dialog(page, 'Bring your pages?').getByRole('button', { name: 'Add page' }).click();
+  await expect(title(page)).toHaveValue(name);
+  await expect(beaten).toHaveText('Beaten');
+
+  await publish.click();
+  const details = page.locator('#publish-dialog');
+  await details.getByRole('textbox', { name: 'Your player name' }).fill(`Maker ${id}`);
+  await details.getByRole('button', { name: 'Publish' }).click();
+  await expect(details.getByRole('status')).toHaveText(/^Published/);
+  await details.getByRole('button', { name: 'Close' }).click();
+  await expect(publish).toHaveText('Published');
+
+  // A friend without an account finds it in the gallery.
+  const friends = await browser.newContext(), friend = await friends.newPage(), playfield = friend.getByLabel('Level playfield');
+  await friend.goto('/maps');
+  await friend.getByRole('link', { name: `${name} by Maker ${id}` }).click();
+  await expect(playfield).toHaveAccessibleDescription(name);
+  await expect(friend.getByText(`By Maker ${id}`)).toBeVisible();
+
+  // Another device gets the page and that it was beaten.
+  const devices = await browser.newContext(), phone = await devices.newPage();
+  await phone.goto('/editor');
+  await signIn(phone, email);
+  await expect(title(phone)).toHaveValue(name, { timeout: 15_000 });
+  await expect(phone.locator('#beaten')).toHaveText('Beaten');
+
+  // A new title arrives once it is saved, and the page stays beaten.
+  const save = phone.locator('#save');
+  await expect(save).toHaveText('Saved');
+  await rename(phone, `Better ${name}`);
+  await expect(save).toHaveText('Save');
+  await save.click();
+  await expect(save).toHaveText('Saved');
+  await expect(title(page)).toHaveValue(`Better ${name}`);
+  await expect(beaten).toHaveText('Beaten');
+  await expect(publish).toHaveText('Publish changes');
+
+  // A change to the map has to be beaten before it replaces the published version. Undoing it goes back to the beaten one.
+  await page.getByRole('button', { name: /^Block/ }).first().click();
+  await page.getByLabel(/^Level canvas/).click({ position: { x: 300, y: 200 } });
+  await expect(beaten).toHaveText('Not beaten');
+  await publish.click();
+  await expect(details.getByRole('button', { name: 'Publish changes' })).toBeDisabled();
+  await details.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(beaten).toHaveText('Beaten');
+  await page.getByRole('button', { name: 'Redo' }).click();
+  await expect(beaten).toHaveText('Not beaten');
+  await friend.reload();
+  await expect(playfield).toHaveAccessibleDescription(name);
+  await beat(page);
+  await expect(publish).toHaveText('Publish changes');
+  await publish.click();
+  await details.getByRole('button', { name: 'Publish changes' }).click();
+  await expect(details.getByRole('status')).toHaveText(/^Published/);
+  await friend.reload();
+  await expect(playfield).toHaveAccessibleDescription(`Better ${name}`);
+
+  // Unpublishing stops the link and keeps the win.
+  await details.getByRole('button', { name: 'Unpublish' }).click();
+  await expect(details.getByRole('status')).toHaveText(/^Unpublished/);
+  await details.getByRole('button', { name: 'Close' }).click();
+  await expect(beaten).toHaveText('Beaten');
+  await expect(publish).toHaveText('Publish');
+  await friend.reload();
+  await expect(friend.getByRole('alert')).toHaveText(/That map isn’t here/);
+
+  // A reload opens the account's pages, even with an edit that was only just made.
+  await rename(page, `Mine ${id}`);
+  await page.reload();
+  await expect(title(page)).toHaveValue(`Mine ${id}`);
+  await friends.close(); await devices.close();
+});
+
+test('signing out leaves the guest pages', async ({ page }) => {
+  const id = crypto.randomUUID().slice(0, 8);
+  await page.goto('/editor');
+  await signIn(page, `leaver-${id}+clerk_test@example.com`);
+  await expect(title(page)).toHaveValue('Untitled page');
+  await rename(page, `Mine ${id}`);
+  await page.evaluate(() => window.Clerk.signOut());
+  await expect(title(page)).toHaveValue('Mind the margin');
+});

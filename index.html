@@ -18,9 +18,10 @@
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="inkmark" aria-hidden="true"><i></i><i></i></span><h1>Margin of Error<span>.</span></h1></div>
+    <div class="brand"><span class="inkmark" aria-hidden="true"><i></i><i></i></span><h1>Margin of Error<span>.</span></h1><span id="map-maker" class="map-maker" hidden></span></div>
     <div class="file-actions"><a id="game-link" class="switch" href="/play">Play game</a><button id="import">Open file</button><button id="export">Export .moe</button><button id="map-codes" aria-haspopup="dialog">Copy / paste map</button><input id="file" type="file" accept=".moe,.json,application/octet-stream,application/json" hidden></div>
-    <div class="replay-actions"><button id="open-replay" aria-haspopup="dialog">Open replay</button><button id="share-replay" aria-haspopup="dialog" hidden>Share replay</button><button id="close-replay" hidden>Close replay</button><a id="editor-link" class="switch" href="/editor" hidden>Level editor</a></div>
+    <div class="replay-actions"><button id="open-replay" aria-haspopup="dialog">Open replay</button><button id="share-replay" aria-haspopup="dialog" hidden>Share replay</button><button id="close-replay" hidden>Close replay</button><a id="maps-link" class="switch" href="/maps" hidden>Maps</a><a id="editor-link" class="switch" href="/editor" hidden>Level editor</a></div>
+    <div id="account-actions" class="account-actions" hidden><button id="save" class="save" data-status="saved" disabled hidden>Saved</button><span id="beaten" class="beaten"></span><button id="publish" class="mode play-cta" aria-haspopup="dialog" aria-describedby="beaten" disabled>Publish</button><button id="sign-in" class="switch" disabled>Sign in</button><div id="account-button" hidden></div></div>
   </header>
   <main class="workbench">
     <aside id="tools" class="panel tools" aria-label="Editor tools">
@@ -101,6 +102,29 @@
     <form method="dialog">
       <button value="keep" autofocus>Keep page</button>
       <button value="delete" class="delete-page-confirm">Delete page</button>
+    </form>
+  </dialog>
+  <dialog id="guest-pages-dialog" class="panel map-code-dialog" aria-labelledby="guest-pages-heading" aria-describedby="guest-pages-help">
+    <h2 id="guest-pages-heading">Bring your pages?</h2>
+    <p id="guest-pages-help" class="small"></p>
+    <form method="dialog">
+      <button value="keep">Not now</button>
+      <button id="add-guest-pages" value="add" class="mode play-cta" autofocus></button>
+    </form>
+  </dialog>
+  <dialog id="publish-dialog" class="panel map-code-dialog publish-dialog" aria-labelledby="publish-heading" aria-describedby="publish-help">
+    <h2 id="publish-heading"></h2>
+    <p id="publish-help" class="small"></p>
+    <div id="published-link" class="published-link" hidden><input id="map-link" aria-label="Map link" readonly><button type="button" id="copy-map-link">Copy link</button></div>
+    <div id="maker">
+      <label class="field">Your player name<input id="maker-name" maxlength="24" autocomplete="off" aria-describedby="maker-hint"></label>
+      <p id="maker-hint" class="small">Shown with every map you publish.</p>
+    </div>
+    <p id="publish-status" class="small" role="status"></p>
+    <form method="dialog">
+      <button type="submit">Close</button>
+      <button type="button" id="unpublish" hidden>Unpublish</button>
+      <button type="button" id="publish-page" class="mode play-cta"></button>
     </form>
   </dialog>
   <dialog id="replay-dialog" class="panel map-code-dialog" aria-labelledby="replay-dialog-title" aria-describedby="replay-dialog-help">
