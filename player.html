@@ -20,11 +20,17 @@
   <main class="maps">
     <div id="account" class="account"></div>
     <nav><a href="/">Margin of Error<span>.</span></a><a class="make" href="/maps">All maps</a></nav>
-    <h1 id="player"></h1>
+    <h1 id="player" class="name"></h1>
     <p id="missing" class="missing" role="alert" hidden>That player isn’t here. The link may be cut short. <a href="/maps">See everyone’s maps</a></p>
     <ul id="maps"></ul>
     <p id="status" role="status">Loading…</p>
     <button id="more" class="make" type="button" hidden>Show more</button>
+    <section id="their-lists" aria-labelledby="lists-heading" hidden>
+      <h2 id="lists-heading">Lists</h2>
+      <ul id="lists"></ul>
+      <p id="lists-status" role="status"></p>
+      <button id="more-lists" class="make" type="button" hidden>Show more lists</button>
+    </section>
     <p class="privacy-link"><a href="/privacy">Privacy</a></p>
   </main>
   <script type="module" src="/src/maps.js"></script>

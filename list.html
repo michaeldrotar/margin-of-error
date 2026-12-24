@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f0db">
+  <title>List — Margin of Error</title>
+  <meta name="description" content="Levels picked to play one after another in Margin of Error, a hand-drawn trick platformer on notebook paper.">
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+  <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/caveat/files/caveat-latin-700-normal.woff2" crossorigin>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Margin of Error">
+  <meta property="og:title" content="A list of maps — Margin of Error">
+  <meta property="og:description" content="Play them one after another.">
+  <meta property="og:image" content="%SITE_URL%/og-image.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Tinted ink ghosts, splats and handwritten notes such as Ouch! from four attempts at a level on notebook paper, under the name Margin of Error.">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <main class="maps">
+    <div id="account" class="account"></div>
+    <nav><a href="/">Margin of Error<span>.</span></a><a class="make" href="/lists">All lists</a></nav>
+    <h1 id="name" class="name"></h1>
+    <p id="missing" class="missing" role="alert" hidden>That list isn’t here. It may be private or deleted, or the link may be cut short. <a href="/lists">See everyone’s lists</a></p>
+    <p id="missing-map" class="missing" role="alert" hidden>That map isn’t in the list right now. Pick another one.</p>
+    <div id="about" hidden>
+      <p id="note"></p>
+      <p id="credit">Picked by <a id="maker"></a></p>
+      <div class="actions"><a id="play" class="play" hidden>Play</a></div>
+    </div>
+    <ul id="maps"></ul>
+    <p id="status" role="status">Loading…</p>
+    <button id="more" class="make" type="button" hidden>Show more</button>
+    <p class="privacy-link"><a href="/privacy">Privacy</a></p>
+  </main>
+  <script type="module" src="/src/list.js"></script>
+</body></html>

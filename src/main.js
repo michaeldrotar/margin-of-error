@@ -18,8 +18,10 @@ import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetT
 import { drawEnding, planEnding, progress } from './ending.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
 import { encodeReplay, REPLAY_EXTENSION, replayLink } from './replay-format.js';
-import { inEditor, mapAt, pageAt, starterAt } from './routes.js';
-import { cloudReady, loadMap, mapLink, playerLink, showLink, viewLink } from './cloud.js';
+import { inEditor, listAround, mapAt, pageAt, starterAt } from './routes.js';
+import { cloudReady, errorText, listLink, loadMap, mapLink, playerLink, showLink, viewLink } from './cloud.js';
+import { listJourney, starterJourney } from './journey.js';
+import { loadStep } from './list-data.js';
 import { uploadReplay } from './online-replays.js';
 import { isOldCode } from './old-codes.js';
 import { canOpen, openFile, openText } from './open.js';
@@ -27,7 +29,6 @@ import { lastPlayer, linkOwnPage, showAccount, signIn } from './session.js';
 import { createSync, placeholder, unsaved } from './sync.js';
 import { openPad } from './pad.js';
 import { sampleLevel, starterLevel } from './starters.js';
-import { finishLevel } from './progress.js';
 import { gamepad, watchPad } from './gamepad.js';
 import { drew, endTry, failed, playTested, startLevel, startLevelAgain, step, track, used, usedController, whenLeaving } from './analytics.js';
 
@@ -38,13 +39,12 @@ pageNote.maxLength = MAX_PAGE_NOTE;
 const discarded = $('discarded-page'), reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'), canHover = matchMedia('(hover: hover)');
 const SPLASH_TIME = .17, TEAR_TIME = .28;
 const SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
-const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level'), openMap = $('open-map');
-const endingButtons = [skipEnding, watchEnding, retryLevel, openMap];
+const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level');
 const params = new URLSearchParams(location.search);
 const standalone = !inEditor(location), replayPage = pageAt(location) === 'replay';
 if (standalone) document.body.classList.add('playing', 'standalone');
 // The starter level that this address plays.
-let starter = starterAt(location);
+const starter = starterAt(location);
 const DRAFT = 'margin-of-error:page:v1';
 const NOTEBOOK = 'margin-of-error:notebook:v1';
 // The last player to sign in on this device. Their pages show right away, while sign-in is still loading.
@@ -63,6 +63,9 @@ function openOwnPage(id) {
 // Older links hold the page's own ID, so they open it without asking the server.
 const linkedMap = mapAt(location) && !openOwnPage(mapAt(location)) ? await openSharedMap() : null;
 const sharedMap = linkedMap && !openOwnPage(linkedMap.page) ? linkedMap : null;
+// What a level that is part of the starter map or a list leads on to.
+let journey = starter ? starterJourney(starter) : sharedMap?.step ? listJourney(sharedMap.page, sharedMap.step) : null;
+const onward = journey && $(journey.button), endingButtons = [skipEnding, watchEnding, retryLevel, ...(onward ? [onward] : [])];
 // Someone else's map in the editor can be looked at and played, but not changed or saved.
 const viewing = !!sharedMap && !standalone;
 const keys = new Set(), brushDirections = new Map();
@@ -87,11 +90,13 @@ function loadDraft() {
 }
 
 async function openSharedMap() {
+  const address = mapAt(location), list = standalone && listAround(location);
   try {
-    const map = await loadMap(mapAt(location));
-    if (map) return map;
-  } catch { /* The gallery says that the map didn't open. */ }
-  location.replace('/maps?missing=1');
+    // Without its list, the map still plays by itself.
+    const [map, step] = await Promise.all([loadMap(address), list ? loadStep(list, address).catch(() => null) : null]);
+    if (map) return { ...map, step };
+  } catch { /* The gallery or the list says that the map didn't open. */ }
+  location.replace(`${list ? listLink(list) : '/maps'}?missing=1`);
   return new Promise(() => {});
 }
 
@@ -1469,7 +1474,6 @@ window.addEventListener('hashchange', openLinkedReplay);
 // Accounts. A signed-in player's pages live in their own notebook, which stays the same as their account.
 const published = page => player?.maps.find(({ page: id, live }) => live && id === page.cloud?.id);
 function activePage() { return pages[pageIndex]; }
-const errorText = error => typeof error.data === 'string' ? error.data : 'That didn’t work. Check your connection and try again.';
 
 const accountNotebook = {
   pages, removed,
@@ -1807,10 +1811,9 @@ function enterPlay() {
   const goal = game.coinCount ? 'Collect every coin to unlock the door.' : 'Reach the door.';
   message = `${goal} ← → / A D · Space / ↑ / W jump · R retry.`; refresh(); $('play-mode').blur();
 }
-function leaveForMap() { location.href = '/play'; }
 function exitPlay() {
   if (replayReturn) { if (!replayPage) closeSharedReplay(); return; }
-  if (starter) leaveForMap();
+  if (journey) location.href = journey.out;
   if (standalone) return;
   if (mode !== 'play') return;
   mode = 'edit'; game = null; attempt = null; attempts = []; recap = null; tear = null; discarded.hidden = true;
@@ -1865,7 +1868,7 @@ function refreshRecap() {
   if (time >= replayEnd && skipEnding.matches(':focus-visible')) recap.focusReplay = true;
   watchEnding.hidden = !finished;
   retryLevel.hidden = !finished || !!replayReturn;
-  openMap.hidden = !finished || !!replayReturn || !starter;
+  if (onward) onward.hidden = !finished || !!replayReturn || !journey;
   skipEnding.hidden = playbackTime < 0 || time >= replayEnd;
   if (finished && recap.focusReplay) {
     recap.focusReplay = false;
@@ -1875,7 +1878,7 @@ function refreshRecap() {
 }
 function placeEndingButtons() {
   if (!recap) return;
-  recap.layout = endingLayout(recap.level, canvas.clientWidth, { toMap: !!starter && !replayReturn });
+  recap.layout = endingLayout(recap.level, canvas.clientWidth, { onward: replayReturn ? null : journey?.button });
   const { width, height, actions } = recap.layout;
   for (const button of endingButtons.filter(button => actions[button.id])) {
     const { x, y, w, h } = actions[button.id];
@@ -1891,7 +1894,7 @@ function updateEndingFocus() {
   const visible = endingButtons.filter(button => !button.hidden);
   const target = visible.find(button => button.matches(':focus-visible'))
     ?? (canHover.matches ? visible.find(button => button.matches(':hover')) : undefined)
-    ?? (openMap.hidden ? undefined : openMap);
+    ?? (onward?.hidden ? undefined : onward);
   const focused = target?.id;
   if (focused === recap.focused) return;
   recap.focused = focused;
@@ -1900,7 +1903,7 @@ function updateEndingFocus() {
 }
 function startRecap() {
   endAttempt('won');
-  if (starter) finishLevel(starter);
+  journey?.finish();
   message = 'Page complete! All runs are on the light table.';
   if (!standalone) { step('page_beaten'); activePage().beaten.add(gameplayText(level)); storeNotebook(); }
   showRecap(level, attempts);
@@ -1921,7 +1924,7 @@ function openSharedReplay({ level: page, runs, page: id, link }) {
 function playReplayMap() {
   pages[0] = pageDraft(recap.level, replayReturn.page && { id: replayReturn.page });
   ({ level, activeLayer, undo, redo } = pages[0]);
-  replayReturn = null; starter = undefined; mode = 'edit'; $('map-maker').hidden = true;
+  replayReturn = null; journey = null; mode = 'edit'; $('map-maker').hidden = true;
   enterPlay(); startLevel();
 }
 function closeSharedReplay() {
@@ -1938,7 +1941,7 @@ function drawRecap() {
     const writing = total - bound;
     actions.push([watchEnding.id, progress(time, bound, bound + .68 * writing)]);
     if (!replayReturn) actions.push([retryLevel.id, progress(time, bound + .32 * writing, total)]);
-    if (layout.actions[openMap.id]) actions.push([openMap.id, progress(time, bound + .32 * writing, total)]);
+    if (layout.actions[onward?.id]) actions.push([onward.id, progress(time, bound + .32 * writing, total)]);
   } else if (time >= intro && time < replayEnd) {
     actions.push([skipEnding.id, progress(time, intro, Math.min(replayEnd, intro + SKIP_WRITE_TIME))]);
   }
@@ -1955,13 +1958,13 @@ function showFinalSheet() {
   if (!recap || skipEnding.hidden) return;
   recap.time = recap.replayEnd; refreshRecap(); invalidate();
 }
-// Skips to the end of the ending, then on to the map.
+// Skips to the end of the ending, then on to what comes after the level.
 function goOn() {
-  if (openMap.hidden) showFinalSheet(); else leaveForMap();
+  if (!onward || onward.hidden) showFinalSheet(); else location.href = journey.onward;
 }
 skipEnding.addEventListener('click', showFinalSheet);
 retryLevel.addEventListener('click', retry);
-openMap.addEventListener('click', leaveForMap);
+onward?.addEventListener('click', goOn);
 for (const button of endingButtons) {
   for (const event of ['pointerenter', 'pointerleave', 'focus', 'blur']) {
     button.addEventListener(event, () => queueMicrotask(updateEndingFocus));
@@ -2059,7 +2062,7 @@ function playWithPad() {
   if (mode !== 'play' || dialogOpen()) return;
   if (pressed.has('go') && recap) goOn();
   if (pressed.has('retry')) retry();
-  if (pressed.has('map') && starter) leaveForMap();
+  if (pressed.has('map') && journey) location.href = journey.out;
 }
 let last = performance.now(), accumulator = 0;
 function discardPage() {
@@ -2165,6 +2168,11 @@ if (sharedMap) {
   $('editor-link').textContent = 'View in editor';
   $('editor-link').href = viewLink(sharedMap.address);
   showLink((viewing ? viewLink : mapLink)(sharedMap.address));
+  if (sharedMap.step) {
+    $('levels-link').textContent = sharedMap.step.name;
+    $('levels-link').href = journey.out;
+    $('levels-link').hidden = false;
+  }
 }
 if (viewing) {
   document.body.classList.add('viewing');
@@ -2189,7 +2197,7 @@ if (standalone) {
   history.replaceState(null, '', location.pathname);
 } else refresh();
 openLinkedReplay();
-$('maps-link').hidden = !cloudReady;
+$('maps-link').hidden = !cloudReady || !!sharedMap?.step;
 showAccount($('account'));
 if (viewing) openIfOwn().catch(() => { /* The map stays open to look at. */ });
 else if (!standalone) {

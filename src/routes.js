@@ -10,6 +10,7 @@ export const PAGES = {
   ...Object.fromEntries(ZONES.flatMap(({ levels }) => levels.map(({ id }) => [`/play/${id}`, 'level']))),
   '/editor': 'editor',
   '/maps': 'maps',
+  '/lists': 'lists',
   '/privacy': 'privacy',
 };
 // The level that an address such as `/play/baby-steps` opens.
@@ -31,6 +32,10 @@ export function playerAt({ pathname }) {
   catch { return name; /* A broken link still opens the page, which says that nobody has that name. */ }
 }
 
+// What names a list in its address, such as `/lists/7WHD2XQ-spooky-maps`. A map that is played as part of one has it in the query.
+export const listAt = ({ pathname }) => pathname.match(/^\/lists\/([^/]+)$/)?.[1];
+export const listAround = ({ search }) => new URLSearchParams(search).get('list');
+
 // Links such as `/?play=1` and `/?example=1` name their page in the query, and `#replay=…` holds a replay. This gives the page's own address.
 export function pageAddress(href) {
   const url = new URL(href), { searchParams, hash } = url;
@@ -45,4 +50,4 @@ export function pageAddress(href) {
 
 // `/replays#<data>` carries a whole replay, and `/replays/<id>` names one that is kept online.
 const isReplay = ({ pathname }) => /^\/replays(\/[^/]+)?$/.test(pathname);
-export const pageAt = url => PAGES[url.pathname] ?? (mapAt(url) ? 'map' : playerAt(url) ? 'player' : isReplay(url) ? 'replay' : PAGES['/']);
+export const pageAt = url => PAGES[url.pathname] ?? (mapAt(url) ? 'map' : playerAt(url) ? 'player' : listAt(url) ? 'list' : isReplay(url) ? 'replay' : PAGES['/']);
