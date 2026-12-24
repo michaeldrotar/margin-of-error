@@ -141,6 +141,14 @@ Use A/D or left/right to move, Space/W/up to jump, and R to retry. Escape return
 
 The ink blob shuffles along the ground and squashes and stretches as it jumps and lands, and tiles wake up while a trigger moves them. With reduced motion turned on, everything holds a still pose. A death leaves a brief ink spill, shaped differently each time, on the discarded sheet, then the next attempt starts on clean paper. Finishing the page stamps it and replays the attempts as translucent ghosts with moving traps and handwritten reactions. All ghosts appear at the start. The winning ghost moves first and finishes last, with the other ghosts starting up to 10 milliseconds apart. The replay skips still moments within each run. Multiple attempts are stapled together. Select **Replay** to watch the ending, **Try again** to restart the level, or **Skip** during the replay to see the finished page. Attempts stay in the current play session.
 
+### Sound
+
+Music plays quietly behind the game, and jumps, spring bounces, coins, tripped triggers, deaths, the page tear and the finishing stamp each make a sound. At the top of the screen, the note button mutes the music and the speaker button mutes the sound effects. The slider beside each one sets its volume. The browser remembers all of it. Browsers stay silent until the first key press, click or tap. The editor is silent until you choose **Play test**.
+
+While the attempts replay together, you hear each trigger the first time an attempt trips it, the deaths that get a handwritten note and the coins that leave the page. They play at half volume. Deaths and coins that would crowd each other are left out. The homepage demo is silent.
+
+[src/soundtrack.js](src/soundtrack.js) makes the sounds and the music in code, and [src/sound.js](src/sound.js) decides when they play.
+
 ### Share a replay
 
 Finish a level and choose **Share replay**. Choose **Copy link** for a link that plays the replay as soon as it opens, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. **Play this map** lets the recipient try the level themselves. They can also [open the link or the file](#open-a-map-or-a-replay) in the editor or the game. **Close replay** returns to their own page or game.

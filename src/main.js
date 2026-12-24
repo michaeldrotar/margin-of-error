@@ -13,6 +13,7 @@ import { layerItems, namedItems, newestFirst, box, itemsInBox, groupingAction, r
 import { copyLevel } from './copy.js';
 import { startGame, stepGame, STEP } from './engine.js';
 import { createCueSheet } from './cues.js';
+import { openSound, replayCues } from './sound.js';
 import { beforeStep, openStage, waking, watchStep } from './stage.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { drawEnding, planEnding, progress } from './ending.js';
@@ -83,6 +84,8 @@ let preview = null;
 let sidePanel = 'layers';
 let message = viewing ? 'Select anything to see how it works, or play-test the page.' : 'Draw a group, select it, or play-test the page.', fileBusy = false;
 let inTheWay = [];
+const sound = openSound();
+document.querySelector('.topbar').append(sound.controls);
 
 function loadDraft() {
   try { const saved = localStorage.getItem(DRAFT); if (saved) return parseLevel(saved); }
@@ -903,6 +906,7 @@ function refresh() {
   }
   const trigger = currentTrigger();
   document.body.classList.toggle('playing', playing);
+  sound.during(playing);
   canvas.setAttribute('aria-label', playing ? 'Level playfield' : 'Level canvas. Draw or select grid cells.');
   $('title').value = level.name;
   pageNote.value = level.note ?? '';
@@ -1908,10 +1912,11 @@ function startRecap() {
   message = 'Page complete! All runs are on the light table.';
   if (!standalone) { step('page_beaten'); activePage().beaten.add(gameplayText(level)); storeNotebook(); }
   showRecap(level, attempts);
+  sound.play('stamp', { delay: recap.stampLands });
 }
 function showRecap(page, runs) {
   const quiet = reducedMotion.matches, plan = planEnding(runs, { quiet, stamped: !quiet && !replayReturn });
-  recap = { ...plan, level: page, time: quiet && !replayReturn ? plan.total : 0, circle: 0, holdStartFrame: !!replayReturn };
+  recap = { ...plan, cues: replayCues(plan), level: page, time: quiet && !replayReturn ? plan.total : 0, circle: 0, holdStartFrame: !!replayReturn };
   refresh(); placeEndingButtons();
 }
 function openSharedReplay({ level: page, runs, page: id, link }) {
@@ -2070,6 +2075,7 @@ function discardPage() {
   discarded.width = canvas.width; discarded.height = canvas.height;
   discarded.getContext('2d').drawImage(canvas, 0, 0); discarded.hidden = false;
   tear = { phase: 'paper', time: 0 };
+  sound.play('tear');
 }
 function drawPlaytest({ deathStain } = {}) {
   const still = reducedMotion.matches;
@@ -2097,6 +2103,7 @@ function frame(now) {
         const next = recap.holdStartFrame ? previous : Math.min(recap.total, previous + elapsed);
         recap.holdStartFrame = false;
         recap.time = previous < recap.intro && next >= recap.intro ? recap.intro : next;
+        sound.replay(recap.cues, previous, recap.time);
         if (recap.beats.some(boundary => previous < boundary && recap.time >= boundary)) refreshRecap();
         if (circling) recap.circle = Math.min(1, recap.circle + elapsed / CIRCLE_TIME);
         drawRecap();
@@ -2109,6 +2116,7 @@ function frame(now) {
       while (accumulator >= STEP && game.status === 'playing') {
         const before = beforeStep(game);
         stepGame(game, current);
+        sound.step(game);
         if (stage) watchStep(stage, game, before);
         recordAttempt(attempt, game, current);
         accumulator -= STEP;
