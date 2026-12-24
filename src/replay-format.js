@@ -193,8 +193,7 @@ export const isReplayText = text => text.trimStart().startsWith(REPLAY_PREFIX) |
 
 // The fragment stays in the browser, so a long replay never reaches the server's URL limit.
 export function replayLink(bytes, page) {
-  const url = new URL(page);
-  url.search = '?play=1';
+  const url = new URL('/play', page);
   url.hash = REPLAY_HASH + encodeCode('', bytes);
   return url.href;
 }

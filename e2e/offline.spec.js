@@ -108,7 +108,7 @@ test('open the same completed replay from a link, a pasted code and a file offli
   await share.getByRole('button', { name: 'Copy link' }).click();
   await expect(share.getByRole('status')).toHaveText('Replay link selected. Copy it to share.');
   const link = await selected();
-  expect(link).toMatch(/^https:\/\/playmarginoferror\.com\/\?play=1#replay=[A-Za-z0-9_-]+$/);
+  expect(link).toMatch(/^https:\/\/playmarginoferror\.com\/play#replay=[A-Za-z0-9_-]+$/);
   const downloaded = page.waitForEvent('download');
   await share.getByRole('button', { name: 'Export replay' }).click();
   const file = await downloaded;
