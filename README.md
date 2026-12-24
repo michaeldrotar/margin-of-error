@@ -9,7 +9,7 @@ npm install
 npm run dev -- --port 4173
 ```
 
-Open [the standalone game](http://127.0.0.1:4173/?play=1) to play the bundled page with two concealed traps. Open [the level editor](http://127.0.0.1:4173/) to make or play-test your own page.
+Open [the standalone game](http://127.0.0.1:4173/?play=1) to play the bundled page with two concealed traps. Open [the level editor](http://127.0.0.1:4173/) to make or play-test your own page. Add [`?example=1`](http://127.0.0.1:4173/?example=1) to the editor's address to open the bundled page alongside your own pages.
 
 ## Play and share offline
 

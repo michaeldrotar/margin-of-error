@@ -40,7 +40,7 @@ let canvasView = { x: 0, y: 0, width: level.width, height: level.height };
 let attempt = null, attempts = [], tear = null, recap = null, replayReturn = null;
 let preview = null;
 let sidePanel = 'layers';
-let message = 'Draw a group, select it, or play-test the example.', fileBusy = false;
+let message = 'Draw a group, select it, or play-test the page.', fileBusy = false;
 let inTheWay = [];
 
 function loadDraft() {
@@ -139,10 +139,6 @@ function recordChange(before, text) {
 function change(action, resultMessage) {
   const before = cloneLevel(level); action(); return recordChange(before, resultMessage);
 }
-function replaceLevel(next, text) {
-  const before = cloneLevel(level); level = next; resetSelection(); validLayer();
-  if (!recordChange(before, text)) { treeRevision++; message = text; refresh(); }
-}
 function restoreHistory(source, target) {
   if (!source.length || mode === 'play') return;
   const previousTriggerId = triggerId, selected = [...selection], previousTool = tool;
@@ -187,6 +183,12 @@ const blankPage = () => emptyLevel(32, 18, 'Untitled page', ['Layer 1']);
 function addPage() {
   if (mode !== 'edit' || fileBusy || gesture) return;
   appendPage(blankPage(), 'Blank page. Draw a floor, place the ink blob and a door.');
+}
+
+// Opens the built-in page next to the others, or the untouched copy that is already there.
+function openExample() {
+  const example = sampleLevel(), text = stringifyLevel(example), index = pages.findIndex(page => stringifyLevel(page.level) === text);
+  if (index < 0) appendPage(example); else showPage(index);
 }
 
 function deletePage() {
@@ -819,7 +821,7 @@ function refresh() {
   for (const [type, button] of paletteButtons) {
     button.classList.toggle('active', mode === 'edit' && tool === 'paint' && selectedBrush === type);
   }
-  for (const id of ['new', 'example', 'import', 'export', 'map-codes']) $(id).disabled = fileBusy;
+  for (const id of ['import', 'export', 'map-codes']) $(id).disabled = fileBusy;
   if (!playing) {
     refreshLayers(trigger);
     cueSheet.render(level, editorItems(), triggerId, selection);
@@ -1143,7 +1145,6 @@ canvas.addEventListener('pointerup', event => endGesture(event)); canvas.addEven
 canvas.addEventListener('lostpointercapture', event => { if (gesture) endGesture(event, true); });
 canvas.addEventListener('pointerleave', () => { if (!gesture) { hover = null; invalidate(); } });
 
-$('new').addEventListener('click', addPage);
 $('add-page').addEventListener('click', addPage);
 const deleteDialog = $('delete-page-dialog');
 function confirmDeletePage() {
@@ -1154,9 +1155,6 @@ function confirmDeletePage() {
   deleteDialog.showModal();
 }
 deleteDialog.addEventListener('close', () => { if (deleteDialog.returnValue === 'delete') deletePage(); });
-$('example').addEventListener('click', () => {
-  replaceLevel(sampleLevel(), 'Example page loaded. Select a trigger to inspect it, or play-test.');
-});
 const renamePage = name => change(() => { level.name = name; }, 'Page renamed.');
 $('title').addEventListener('change', () => { const name = $('title').value.trim(); if (name) renamePage(name); else refresh(); });
 pageNote.addEventListener('change', () => {
@@ -1774,5 +1772,9 @@ if (standalone) {
   document.body.classList.add('standalone');
   $('editor-link').hidden = false;
   enterPlay();
+} else if (params.get('example') === '1') {
+  openExample();
+  // A reload then returns to this page as it was left.
+  history.replaceState(null, '', location.pathname);
 } else { updateCodeSize(); refresh(); }
 document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);
