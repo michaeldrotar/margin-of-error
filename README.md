@@ -15,10 +15,11 @@ npm run dev -- --port 4173
 | [`/play`](http://127.0.0.1:4173/play) | The game, with the bundled page that uses every kind of tile and hides a few traps. |
 | [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. |
 | [`/maps`](http://127.0.0.1:4173/maps) | The gallery of published maps. `/maps/<id>` plays one. |
+| `/players/<name>` | A player’s name and published maps. Capital letters don’t matter in the address. |
 | [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with the bundled page alongside your own pages. |
 
-[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [maps.html](maps.html) is the gallery, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
+[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [maps.html](maps.html) is the gallery, [player.html](player.html) is a player’s page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
 
 The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, and copy the link into [src/demo.js](src/demo.js). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
 
@@ -29,6 +30,8 @@ Everything works without an account, and a guest's pages stay on their device. E
 Pages are private until you choose **Publish**, which lists the page in the gallery at `/maps` and gives it a short `/maps/<id>` link. **Publish** shows what a page still needs, with a button for the next step: sign in, save it to your account, then beat it in **Play test**. The editor shows whether the page is beaten next to **Publish**. A change that could affect that means beating it again, and undoing back to a version you beat makes it beaten again. Titles, notes, names, layers and groups don't count.
 
 Changing a published page leaves the published version up until you beat and publish the new one. **Unpublish** takes the page out of the gallery and stops its link.
+
+Each player who has chosen a name has a page at `/players/<name>` with their published maps, newest first. A maker’s name links to it in the gallery and above a map, and **Your player page** in the account menu opens your own. Everyone’s page shows only their name and published maps. A name can’t be `.`, `..` or `index`, or end in `.html`, because those don’t work in an address.
 
 ### Run accounts locally
 
