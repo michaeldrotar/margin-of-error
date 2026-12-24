@@ -20,7 +20,7 @@ const CAMPAIGN = ['utm_source', 'utm_medium', 'utm_campaign'];
 export function cleanPath(pathname) {
   if (Object.hasOwn(PAGES, pathname)) return pathname;
   const [, section, rest] = pathname.split('/');
-  return ['maps', 'editor', 'players', 'replays'].includes(section) ? `/${section}${rest ? '/:id' : ''}` : '/other';
+  return ['maps', 'lists', 'editor', 'players', 'replays'].includes(section) ? `/${section}${rest ? '/:id' : ''}` : '/other';
 }
 const pageKind = url => inEditor(url) && mapAt(url) ? 'view' : pageAt(url);
 

@@ -62,6 +62,11 @@ body.viewing .tools .hint{margin-top:10px}body.viewing .cue-presets [aria-presse
 .map-code-dialog .link-row{flex-wrap:nowrap;margin-top:12px}
 .map-code-dialog details{margin-top:12px;font-size:12px}.map-code-dialog details :is(form,textarea){margin-top:2px}.map-code-dialog summary{width:fit-content;padding:6px 0;color:var(--blue);font-weight:600;cursor:pointer}
 .share-file{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}.share-file p{margin:0}.share-file button{flex:none}
+/* The header stays on one row on a phone, whichever links a map has. */
+#levels-link{display:block;align-content:center;max-width:16em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:800px){
+  #levels-link{max-width:92px}
+}
 .page-list button.published::after{content:"Published";float:right;margin-left:8px;font-size:11px;color:var(--blue)}
 #play-stats{flex-wrap:wrap;justify-content:flex-end}
 #coin-progress{color:#79551b;font-weight:700;font-variant-numeric:tabular-nums}

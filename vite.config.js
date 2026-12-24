@@ -22,20 +22,20 @@ const crawlerFilesPlugin = {
 };
 
 // Gives each address its own HTML file, so search engines and link previews see that address.
-// `home.html` is the homepage, `play.html` is the starter map, `maps.html` is the gallery, `player.html` is a player's page, `privacy.html` says what is counted, and `index.html` is the game and the editor.
+// `home.html` is the homepage, `play.html` is the starter map, `maps.html` is the gallery, `player.html` is a player's page, `lists.html` and `list.html` are everyone's lists and one of them, `privacy.html` says what is counted, and `index.html` is the game and the editor.
 const pageFilesPlugin = {
   name: 'page-files',
   enforce: 'post',
   configureServer({ middlewares }) {
     middlewares.use((request, _, next) => {
       const url = new URL(request.url, siteUrl), page = pageAt(url);
-      if (url.pathname === '/' || page === 'maps' || page === 'player' || page === 'privacy') request.url = `/${page}.html${url.search}`;
+      if (url.pathname === '/' || ['maps', 'player', 'lists', 'list', 'privacy'].includes(page)) request.url = `/${page}.html${url.search}`;
       next();
     });
   },
-  // Every published map opens the same file, and so do every player and every replay. vercel.json does this on the site.
+  // Every published map opens the same file, and so do every player, list and replay. vercel.json does this on the site.
   configurePreviewServer({ middlewares }) {
-    const files = { map: '/map.html', player: '/player.html', replay: '/replays.html' };
+    const files = { map: '/map.html', player: '/player.html', list: '/list.html', replay: '/replays.html' };
     middlewares.use((request, _, next) => { request.url = files[pageAt(new URL(request.url, siteUrl))] ?? request.url; next(); });
   },
   generateBundle(_, bundle) {
@@ -43,8 +43,8 @@ const pageFilesPlugin = {
     for (const name of ['index', 'home']) { files[name] = bundle[`${name}.html`].source; delete bundle[`${name}.html`]; }
     const emit = (name, source) => this.emitFile({ type: 'asset', fileName: `${name}.html`, source });
     for (const [path, page] of Object.entries(PAGES)) {
-      // The files for the starter map, the gallery and the privacy page already have the right names.
-      if (!['play', 'maps', 'privacy'].includes(page)) emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
+      // The files for the starter map, the gallery, the lists and the privacy page already have the right names.
+      if (!['play', 'maps', 'lists', 'privacy'].includes(page)) emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
     }
     // A map or replay that was shared as a link is only for the people who have it.
     for (const name of ['map', 'replays']) emit(name, files.index.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'));
@@ -65,5 +65,5 @@ const oldLinksPlugin = {
 
 export default defineConfig({
   plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin, oldLinksPlugin],
-  build: { rollupOptions: { input: ['index.html', 'home.html', 'play.html', 'maps.html', 'player.html', 'privacy.html'] } },
+  build: { rollupOptions: { input: ['index.html', 'home.html', 'play.html', 'maps.html', 'player.html', 'lists.html', 'list.html', 'privacy.html'] } },
 });

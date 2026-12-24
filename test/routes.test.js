@@ -15,6 +15,8 @@ test('every link opens its page at that page\'s address', () => {
     ['/maps/7WHD2XQ-stairs', '/maps/7WHD2XQ-stairs', 'map'],
     ['/players/7WHD2XQ-ada', '/players/7WHD2XQ-ada', 'player'],
     ['/players/Ada%20L', '/players/Ada%20L', 'player'],
+    ['/lists', '/lists', 'lists'],
+    ['/lists/7WHD2XQ-spooky-maps', '/lists/7WHD2XQ-spooky-maps', 'list'],
     ['/editor/abcdefgh12', '/editor/abcdefgh12', 'map'],
     ['/?play=1', '/play', 'play'],
     ['/replays#H4sI-_', '/replays#H4sI-_', 'replay'],

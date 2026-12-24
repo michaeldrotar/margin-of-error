@@ -529,10 +529,12 @@ const ENDING_WORDS = {
   'skip-replay': layoutHandwriting('Skip'),
   'retry-level': layoutHandwriting('Try again'),
   'open-map': layoutHandwriting('To the map'),
+  'next-map': layoutHandwriting('Next map'),
+  'open-list': layoutHandwriting('To the list'),
 };
 
-// `toMap` leaves room for a way back to the starter map.
-export function endingLayout(level, displayWidth, { toMap = false } = {}) {
+// `onward` leaves room for what comes after the level, such as `next-map`.
+export function endingLayout(level, displayWidth, { onward } = {}) {
   const width = level.width * CELL, height = level.height * CELL;
   const unit = Math.min(width / 820, height / 154);
   const touchHeight = Math.min(height * .42, 44 * width / Math.max(1, displayWidth));
@@ -543,7 +545,7 @@ export function endingLayout(level, displayWidth, { toMap = false } = {}) {
   return {
     width, height, unit, stamp,
     staple: { x: 17 * unit, y: 17 * unit, w: 66 * unit, h: 32 * unit },
-    actions: { 'watch-replay': primary, 'skip-replay': primary, 'retry-level': secondary, ...(toMap && { 'open-map': third }) },
+    actions: { 'watch-replay': primary, 'skip-replay': primary, 'retry-level': secondary, ...(onward && { [onward]: third }) },
   };
 }
 
