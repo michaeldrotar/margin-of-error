@@ -20,6 +20,7 @@ import { decodeReplay, decodeReplayCode, encodeReplay, isReplayText, MAX_REPLAY_
 import { mapAt, pageAt } from './routes.js';
 import { cloudReady, loadMap, mapLink } from './cloud.js';
 import { createSync, placeholder, unsaved } from './sync.js';
+import { openPad } from './pad.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
@@ -1896,17 +1897,19 @@ window.addEventListener('keydown', event => {
   }
 });
 window.addEventListener('keyup', event => keys.delete(event.code)); window.addEventListener('blur', () => keys.clear());
-// The touch buttons follow the input in use: a touch shows them, and a game key or controller hides them.
+// The touch controls follow the input in use: a touch shows them, and a game key or controller hides them.
 const touchInput = on => document.body.classList.toggle('touch-input', on);
 touchInput(matchMedia('(pointer:coarse)').matches);
 window.addEventListener('pointerdown', event => { if (event.pointerType === 'touch') touchInput(true); }, true);
 window.addEventListener('keydown', event => { if (bindings[event.code] && !typing(event.target)) touchInput(false); });
 // A thumb held on the play screen is playing, so the browser's long-press menu stays shut.
 document.querySelector('.page-area').addEventListener('contextmenu', event => { if (document.body.matches('.playing.touch-input')) event.preventDefault(); });
+openPad($('steer'), side => { for (const way of ['left', 'right']) keys[way === side ? 'add' : 'delete'](way); });
 for (const button of document.querySelectorAll('[data-input]')) {
   const input = button.dataset.input;
-  button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); keys.add(input); });
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, () => keys.delete(input));
+  const press = down => { button.classList.toggle('pressed', down); keys[down ? 'add' : 'delete'](input); };
+  button.addEventListener('pointerdown', event => { event.preventDefault(); button.setPointerCapture(event.pointerId); press(true); });
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) button.addEventListener(name, () => press(false));
 }
 function input() {
   let pad; try { pad = navigator.getGamepads?.()[0]; } catch { /* Some WebViews deny gamepad access. */ }
