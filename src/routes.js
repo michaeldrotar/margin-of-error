@@ -1,3 +1,8 @@
+import firstPages from './zones/first-pages.json' with { type: 'json' };
+
+// The starter levels' map, one zone after another. Each zone places its levels and paths on a page of scenery.
+export const ZONES = [firstPages];
+
 // What each address opens. The build writes a file and a sitemap entry for every one.
 export const PAGES = {
   '/': 'home',
