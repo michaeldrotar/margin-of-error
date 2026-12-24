@@ -10,29 +10,33 @@ export const cloudReady = !!(databaseUrl && signInKey);
 const read = cloudReady ? new ConvexHttpClient(databaseUrl) : null;
 const openMap = ({ data, ...map }) => ({ ...map, level: unpackLevel(new Uint8Array(data)) });
 
-export async function loadMap(page) {
-  const map = await read.query(api.maps.shared, { page });
+// `address` is the last part of the map's address, and `player` below is the last part of a player's.
+export async function loadMap(address) {
+  const map = await read.query(api.maps.shared, { page: address });
   return map && openMap(map);
 }
 
-// Lists everyone's published maps, or only those of the player called `name`. Gives null when there is no such player.
-export async function loadGallery(cursor = null, name) {
+// Lists everyone's published maps, or only those of one player. Gives null when there is no such player.
+export async function loadGallery(cursor = null, player) {
   const paginationOpts = { numItems: 12, cursor };
-  const result = await (name ? read.query(api.maps.player, { name, paginationOpts }) : read.query(api.maps.gallery, { paginationOpts }));
+  const result = await (player ? read.query(api.maps.player, { name: player, paginationOpts }) : read.query(api.maps.gallery, { paginationOpts }));
   if (!result) return null;
   const maps = result.page.flatMap(map => {
     try { return [openMap(map)]; }
     catch { return []; /* A map from a newer version of the game doesn't hide the others. */ }
   });
-  return { name: result.name, maps, next: result.isDone ? null : result.continueCursor };
+  return { name: result.name, address: result.address, maps, next: result.isDone ? null : result.continueCursor };
 }
 
 // `token` is the signed-in player's pass from Clerk.
-export async function loadMyName(token) {
+export async function loadMyAddress(token) {
   const client = new ConvexHttpClient(databaseUrl);
   client.setAuth(token);
-  return client.query(api.maps.myName, {});
+  return client.query(api.maps.myAddress, {});
 }
 
-export const mapLink = page => new URL(`/maps/${page}`, location.href).href;
-export const playerLink = name => new URL(`/players/${encodeURIComponent(name)}`, location.href).href;
+export const mapLink = address => new URL(`/maps/${address}`, location.href).href;
+export const viewLink = address => new URL(`/editor/${address}`, location.href).href;
+export const playerLink = address => new URL(`/players/${address}`, location.href).href;
+// Puts the current link in the address bar when the page was opened by an older one.
+export const showLink = link => history.replaceState(null, '', link + location.search + location.hash);

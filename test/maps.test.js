@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { convexTest } from 'convex-test';
 import { api, internal } from '../convex/_generated/api.js';
 import schema from '../convex/schema.js';
+import { keyIn } from '../src/addresses.js';
 import { packLevel, unpackLevel } from '../src/format.js';
 import { sampleLevel } from '../src/starters.js';
 
@@ -103,7 +104,6 @@ test('two players cannot share a name', async () => {
   await ada.mutation(api.maps.publish, { page: PAGE, revision: 1, maker: 'Inky' });
   await refuses(ben.mutation(api.maps.publish, { page: OTHER, revision: 1, maker: 'INKY' }), /already uses/);
   await refuses(ben.mutation(api.maps.publish, { page: OTHER, revision: 1, maker: '  ' }), /Choose a player name/);
-  for (const maker of ['..', 'Index', 'ben.html']) await refuses(ben.mutation(api.maps.publish, { page: OTHER, revision: 1, maker }), /can’t have its own page/);
 });
 
 test('a player’s page lists only what they have published, newest first', async context => {
@@ -117,15 +117,16 @@ test('a player’s page lists only what they have published, newest first', asyn
   };
   const visit = (name, options = firstPage) => guest.query(api.maps.player, { name, ...options });
   await add(ada, 'adaadaada1', 'Draft');
-  assert.equal(await ada.query(api.maps.myName), null);
+  assert.equal(await ada.query(api.maps.myAddress), null);
   await add(ada, 'adaadaada2', 'Older', 'Ada / Löve');
   await add(ben, 'benbenben1', 'By Ben', 'Ben');
   await add(ada, 'adaadaada3', 'Newer', 'Ada / Löve');
 
-  const { name, page: maps } = await visit(' ada /  LÖVE ');
+  const { name, address, page: maps } = await visit(await ada.query(api.maps.myAddress));
   assert.equal(name, 'Ada / Löve');
+  assert.match(address, /^\w{7}-ada-love$/);
   assert.deepEqual(maps.map(({ title }) => title), ['Newer', 'Older']);
-  assert.deepEqual(Object.keys(maps[0]).sort(), ['data', 'maker', 'page', 'title'], 'nothing private comes along');
+  assert.deepEqual(Object.keys(maps[0]).sort(), ['address', 'data', 'maker', 'makerAddress', 'page', 'title'], 'nothing private comes along');
   const first = await visit(name, { paginationOpts: { numItems: 1, cursor: null } });
   const second = await visit(name, { paginationOpts: { numItems: 1, cursor: first.continueCursor } });
   assert.deepEqual([...first.page, ...second.page].map(({ title }) => title), ['Newer', 'Older']);
@@ -133,8 +134,29 @@ test('a player’s page lists only what they have published, newest first', asyn
   await ben.mutation(api.maps.unpublish, { page: 'benbenben1' });
   assert.deepEqual((await visit('Ben')).page, []);
   assert.equal(await visit('Nobody'), null);
-  assert.equal(await ada.query(api.maps.myName), 'Ada / Löve');
-  assert.equal(await guest.query(api.maps.myName), null);
+  assert.equal(await guest.query(api.maps.myAddress), null);
+});
+
+test('addresses follow a rename, and every older one keeps opening', async () => {
+  const { guest, ada } = setUp();
+  let revision = 0;
+  const publish = async (title, maker) => {
+    ({ revision } = await ada.mutation(api.maps.save, { page: PAGE, data: pageData(title), base: revision, beaten: true }));
+    await ada.mutation(api.maps.publish, { page: PAGE, revision, maker });
+    return guest.query(api.maps.shared, { page: PAGE });
+  };
+  const before = await publish('Stairs', 'Ada');
+  await ada.mutation(api.maps.unpublish, { page: PAGE });
+  const after = await publish('Café 🐙', 'Zoë');
+  const mapKey = keyIn(before.address), playerKey = keyIn(before.makerAddress);
+  assert.deepEqual([before.address, before.makerAddress], [`${mapKey}-stairs`, `${playerKey}-ada`]);
+  assert.deepEqual([after.address, after.makerAddress], [`${mapKey}-cafe`, `${playerKey}-zoe`]);
+  assert.equal((await ada.query(api.maps.mine)).maps[0].address, after.address);
+
+  for (const page of [PAGE, before.address, mapKey.toLowerCase(), `${mapKey}-wrong`]) assert.equal((await guest.query(api.maps.shared, { page }))?.address, after.address, page);
+  for (const name of [' ZOË ', before.makerAddress, `${playerKey}-wrong`]) assert.equal((await guest.query(api.maps.player, { name, ...firstPage }))?.address, after.makerAddress, name);
+  await guest.mutation(internal.maps.takeDown, { page: before.address });
+  assert.equal(await guest.query(api.maps.shared, { page: after.address }), null);
 });
 
 test('deleting a page removes its link and everything kept for it', async () => {

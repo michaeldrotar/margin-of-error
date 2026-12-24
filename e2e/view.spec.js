@@ -3,7 +3,7 @@ import { build, preview } from 'vite';
 import { packLevel, parseLevel, stringifyLevel, toWire } from '../src/format.js';
 import { TYPES, addLayer, emptyLevel, paintObject, paintTrigger } from '../src/level.js';
 
-const ID = 'abcdefgh12', GUEST = 'margin-of-error:notebook:v1', PLAYER = 'user_ada';
+const ID = 'abcdefgh12', ADDRESS = '7WHD2XQ-stroll', GUEST = 'margin-of-error:notebook:v1', PLAYER = 'user_ada';
 
 // A walk to the door past a trigger that moves a block.
 function publishedLevel() {
@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
   await page.route('http://127.0.0.1:9/**', route => {
     const { path, args: [{ page: id }] } = route.request().postDataJSON();
     const data = { $bytes: Buffer.from(packLevel(level)).toString('base64') };
-    const value = path === 'maps:shared' ? id === ID ? { page: ID, title: level.name, maker: 'Ada', data } : null : { page: [], continueCursor: '', isDone: true };
+    const value = path === 'maps:shared' ? [ID, ADDRESS].includes(id) ? { page: ID, address: ADDRESS, title: level.name, maker: 'Ada', makerAddress: 'M9TQ2CH-ada', data } : null : { page: [], continueCursor: '', isDone: true };
     return route.fulfill({ json: { status: 'success', value, logLines: [] }, headers: { 'access-control-allow-origin': '*' } });
   });
 });
@@ -56,7 +56,7 @@ test('a shared map can be looked at and beaten, and leaving it saves nothing', a
   await page.goto(`${site}/maps/${ID}`);
   const before = await storage(page);
   await page.getByRole('link', { name: 'View in editor' }).click();
-  await expect(page).toHaveURL(`${site}/editor/${ID}`);
+  await expect(page).toHaveURL(`${site}/editor/${ADDRESS}`);
   await expect(page.getByRole('region', { name: 'Shared map' })).toContainText('“Stroll” by Ada');
 
   await page.getByRole('button', { name: /^Select Trigger 1/ }).dblclick();
@@ -142,10 +142,12 @@ test('a signed-in player adds a copy to their account’s pages, and opens their
     notebook.cloud[0].id = id;
     localStorage[key] = JSON.stringify(notebook);
   }, [key, ID]);
-  await page.goto(`${site}/editor/${ID}`);
-  await expect(page).toHaveURL(`${site}/editor`);
-  await expect(title(page)).toHaveValue('Stroll');
-  await expect(title(page)).toBeEditable();
+  for (const link of [ID, ADDRESS]) {
+    await page.goto(`${site}/editor/${link}`);
+    await expect(page).toHaveURL(`${site}/editor`);
+    await expect(title(page)).toHaveValue('Stroll');
+    await expect(title(page)).toBeEditable();
+  }
 });
 
 test('a pasted map link opens in the editor or the game, wherever it was pasted', async ({ page }) => {

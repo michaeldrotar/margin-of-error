@@ -1,6 +1,6 @@
 // Who is signed in, on every page. Clerk loads in the background, so pages show up without waiting for it.
 import { failed, setSignedIn, track } from './analytics.js';
-import { cloudReady, loadMyName, playerLink, signInKey } from './cloud.js';
+import { cloudReady, loadMyAddress, playerLink, signInKey } from './cloud.js';
 
 const ACCOUNT = 'margin-of-error:account';
 // The player who was signed in here last, for what shows before Clerk has loaded.
@@ -52,9 +52,9 @@ export async function signIn(from) {
 let accountButton;
 // Puts the signed-in player's own page in the account menu. They have one once they publish a map and choose a name.
 export async function linkOwnPage() {
-  const clerk = await openSession(), token = await clerk.session?.getToken(), name = token && await loadMyName(token);
-  const page = { label: 'Your player page', onClick: () => location.assign(playerLink(name)), mountIcon: icon => { icon.textContent = '✎'; icon.ariaHidden = 'true'; }, unmountIcon() {} };
-  clerk.mountUserButton(accountButton, { customMenuItems: name ? [page] : [] });
+  const clerk = await openSession(), token = await clerk.session?.getToken(), address = token && await loadMyAddress(token);
+  const page = { label: 'Your player page', onClick: () => location.assign(playerLink(address)), mountIcon: icon => { icon.textContent = '✎'; icon.ariaHidden = 'true'; }, unmountIcon() {} };
+  clerk.mountUserButton(accountButton, { customMenuItems: address ? [page] : [] });
 }
 
 // Fills `place` with a sign-in button, or the account button of whoever is signed in.

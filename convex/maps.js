@@ -1,7 +1,9 @@
 import { ConvexError, v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { internalMutation, mutation, query } from './_generated/server.js';
+import { addressFor } from '../src/addresses.js';
 import { unpackLevel } from '../src/format.js';
+import { findByAddress, newKey } from './addresses.js';
 
 const MAX_DATA = 512 * 1024;
 const MAX_MAPS = 200;
@@ -29,11 +31,16 @@ async function currentPlayer(ctx) {
 
 export async function requirePlayer(ctx) {
   const player = await currentPlayer(ctx) ?? fail('Sign in first.');
-  return player._id ? player : ctx.db.get('players', await ctx.db.insert('players', player));
+  return player._id ? player : ctx.db.get('players', await ctx.db.insert('players', { ...player, addressKey: await newKey(ctx, 'players') }));
 }
 
 const tidyName = name => name.trim().replace(/\s+/g, ' ');
-const findPlayer = (ctx, name) => ctx.db.query('players').withIndex('by_key', q => q.eq('key', tidyName(name).toLowerCase())).first();
+// Whoever goes by a name, or was linked to by it before players had keys. Nobody else can take either one.
+async function findPlayer(ctx, name) {
+  const key = tidyName(name).toLowerCase(), players = () => ctx.db.query('players');
+  return await players().withIndex('by_key', q => q.eq('key', key)).first() ?? players().withIndex('by_linkedName', q => q.eq('linkedName', key)).first();
+}
+const playerAddress = ({ addressKey, name }) => addressFor(addressKey, name);
 
 export const findMap = (ctx, page) => ctx.db.query('maps').withIndex('by_page', q => q.eq('page', page)).unique();
 
@@ -42,6 +49,10 @@ async function ownMap(ctx, page) {
   return map && map.owner === player._id ? map : null;
 }
 const requireOwnMap = async (ctx, page) => await ownMap(ctx, page) ?? fail('That page isn’t in your account.');
+
+// Finds a map by the last part of its address. Older links hold the page's own ID.
+const findLinkedMap = async (ctx, address) => await findByAddress(ctx, 'maps', address) ?? findMap(ctx, address);
+const mapAddress = ({ addressKey, live }) => addressFor(addressKey, live.title);
 
 export const bodyOf = async (ctx, id) => (await ctx.db.get('bodies', id)).data;
 
@@ -54,7 +65,10 @@ export const mine = query({
     const maps = player._id ? await ctx.db.query('maps').withIndex('by_owner', q => q.eq('owner', player._id)).take(MAX_MAPS) : [];
     return {
       name: player.name ?? '',
-      maps: maps.map(({ page, revision, beaten, print, live }) => ({ page, revision, beaten, live: !!live, changed: !!live && live.print !== print })),
+      maps: maps.map(map => {
+        const { page, revision, beaten, print, live } = map;
+        return { page, revision, beaten, live: !!live, changed: !!live && live.print !== print, ...(live && { address: mapAddress(map) }) };
+      }),
     };
   },
 });
@@ -108,14 +122,10 @@ export const remove = mutation({
   },
 });
 
-// Web servers and browsers read these as something other than a name in `/players/<name>`.
-const NOT_AN_ADDRESS = /^(\.|\.\.|index|.*\.html)$/i;
-
 async function nameMaker(ctx, player, value) {
   const name = tidyName(value);
   if (!name || name.length > MAX_NAME) fail(`Choose a player name of 1–${MAX_NAME} characters.`);
   if (name === player.name) return;
-  if (NOT_AN_ADDRESS.test(name)) fail('That name can’t have its own page. Choose another player name.');
   const holder = await findPlayer(ctx, name);
   if (holder && holder._id !== player._id) fail('Someone already uses that player name.');
   await ctx.db.patch('players', player._id, { name, key: name.toLowerCase() });
@@ -132,7 +142,10 @@ export const publish = mutation({
     if (map.live?.print === map.print) return;
     const data = await bodyOf(ctx, map.draft), body = await ctx.db.insert('bodies', { data });
     if (map.live) await ctx.db.delete('bodies', map.live.body);
-    await ctx.db.patch('maps', map._id, { live: { title: readLevel(data).name, body, print: map.print }, publishedAt: map.publishedAt ?? Date.now() });
+    await ctx.db.patch('maps', map._id, {
+      live: { title: readLevel(data).name, body, print: map.print }, publishedAt: map.publishedAt ?? Date.now(),
+      addressKey: map.addressKey ?? await newKey(ctx, 'maps'),
+    });
   },
 });
 
@@ -148,20 +161,22 @@ export const unpublish = mutation({
 });
 
 // For the site's owner: npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"…"}'
+// `page` is the last part of the map's address.
 export const takeDown = internalMutation({
   args: { page: v.string() },
-  handler: async (ctx, { page }) => takeOffline(ctx, await findMap(ctx, page) ?? fail('No such map.')),
+  handler: async (ctx, { page }) => takeOffline(ctx, await findLinkedMap(ctx, page) ?? fail('No such map.')),
 });
 
-async function publicMap(ctx, { page, owner, live }) {
-  const { name } = await ctx.db.get('players', owner);
-  return { page, title: live.title, maker: name, data: await bodyOf(ctx, live.body) };
+async function publicMap(ctx, map) {
+  const { page, owner, live } = map, player = await ctx.db.get('players', owner);
+  return { page, address: mapAddress(map), title: live.title, maker: player.name, makerAddress: playerAddress(player), data: await bodyOf(ctx, live.body) };
 }
 
+// `page` is the last part of the map's address.
 export const shared = query({
   args: { page: v.string() },
   handler: async (ctx, { page }) => {
-    const map = await findMap(ctx, page);
+    const map = await findLinkedMap(ctx, page);
     return map?.live ? publicMap(ctx, map) : null;
   },
 });
@@ -178,19 +193,22 @@ export const gallery = query({
   handler: (ctx, { paginationOpts }) => listMaps(ctx, ctx.db.query('maps').withIndex('by_publishedAt', q => q.gt('publishedAt', 0)), paginationOpts),
 });
 
-// What anyone can see of a player: their name and published maps.
+// What anyone can see of a player: their name and published maps. `name` is the last part of their address, which is only their name in older links.
 export const player = query({
   args: { name: v.string(), paginationOpts: paginationOptsValidator },
   handler: async (ctx, { name, paginationOpts }) => {
-    const found = await findPlayer(ctx, name);
-    if (!found) return null;
+    const found = await findByAddress(ctx, 'players', name) ?? await findPlayer(ctx, name);
+    if (!found?.name) return null;
     const maps = ctx.db.query('maps').withIndex('by_owner_and_publishedAt', q => q.eq('owner', found._id).gt('publishedAt', 0));
-    return { name: found.name, ...await listMaps(ctx, maps, paginationOpts) };
+    return { name: found.name, address: playerAddress(found), ...await listMaps(ctx, maps, paginationOpts) };
   },
 });
 
-// The signed-in player's own name, or null until they choose one.
-export const myName = query({
+// The address of the signed-in player's own page, or null until they choose a name.
+export const myAddress = query({
   args: {},
-  handler: async ctx => (await currentPlayer(ctx))?.name ?? null,
+  handler: async ctx => {
+    const player = await currentPlayer(ctx);
+    return player?.name ? playerAddress(player) : null;
+  },
 });
