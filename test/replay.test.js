@@ -145,7 +145,7 @@ test('shared replays preserve moving traps, coins, stains and handwritten reacti
   };
   const fall = capture([], 0, floor);
   const spikes = capture([9.45], 1, spike);
-  const win = capture([9.45, 20.15], 2, floor);
+  const win = capture([9.45, 18.9, 24.6], 2, floor);
   const originalRuns = [fall.run, spikes.run, win.run];
   const bytes = await encodeReplay(level, originalRuns), code = replayCode(bytes);
   const shared = await decodeReplayCode(` ${code.slice(0, 40)}\n${code.slice(40)} `);

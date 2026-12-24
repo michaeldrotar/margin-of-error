@@ -54,9 +54,13 @@ test.describe('a phone held sideways', () => {
     await touch.press(jump);
     await page.clock.runFor(530);
     await touch.release(jump);
-    await page.clock.runFor(1040);
+    await page.clock.runFor(770);
     await touch.press(jump);
-    await page.clock.runFor(1400);
+    await page.clock.runFor(400);
+    await touch.release(jump);
+    await page.clock.runFor(440);
+    await touch.press(jump);
+    await page.clock.runFor(900);
     await touch.release(jump);
     await touch.release(right);
     const replay = page.getByRole('region', { name: 'Attempt replay' });
