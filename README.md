@@ -24,7 +24,7 @@ npm run dev -- --port 4173
 
 [src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [player.html](player.html) is a player’s page, [privacy.html](privacy.html) is the privacy page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
 
-The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, and copy the link into [src/demo.js](src/demo.js). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
+The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, then **Export replay**, and save the file as [src/demo.moe-replay](src/demo.moe-replay). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
 
 ## Accounts and publishing
 
@@ -75,7 +75,7 @@ Finishing a level opens the way to the next one. Red ticks mark finished levels,
 
 - Each file in [src/levels](src/levels) is an ordinary map that **Open file** in the editor opens as it is. The file name is the level's ID, which its address and saved progress use. [src/starters.js](src/starters.js) lists the files.
 - Each file in [src/zones](src/zones) is one zone of the map. `page` is the scenery, which is also an ordinary map, and `levels` gives the IDs in order from left to right with the cell each door stands in. The blob crosses the page by the game's own rules, with the spikes, springs and gaps that are on it. `jumps` lists where the blob jumps on the way right and on the way left, in cells from the left edge. `npm test` checks that it can get between all the doors. `ZONES` in [src/routes.js](src/routes.js) lists the zones in order.
-- [test/starter-runs.json](test/starter-runs.json) holds a winning run of key presses for every level, and `npm test` plays each one through the engine. To record one, finish the level, choose **Share replay** and copy the link. `decodeReplayCode` in [src/replay-format.js](src/replay-format.js) turns it into `runs`, and the last run's `inputs` are the key presses.
+- [test/starter-runs.json](test/starter-runs.json) holds a winning run of key presses for every level, and `npm test` plays each one through the engine. To record one, finish the level, choose **Share replay**, then **Export replay**. `decodeReplay` in [src/replay-format.js](src/replay-format.js) turns the file into `runs`, and the last run's `inputs` are the key presses.
 
 ## Share a map
 

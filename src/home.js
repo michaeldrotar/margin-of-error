@@ -1,10 +1,10 @@
 import '@fontsource/caveat/latin-700.css';
 import './tear.css';
 import './home.css';
-import { DEMO } from './demo.js';
+import demoFile from './demo.moe-replay?url';
 import { drawBrushIcon } from './draw.js';
 import { TYPES } from './level.js';
-import { decodeReplayCode } from './replay-format.js';
+import { decodeReplay } from './replay-format.js';
 import { cloudReady } from './cloud.js';
 import { showAccount } from './session.js';
 import { closeUp, lesson, lightTable, playthrough } from './scenes.js';
@@ -17,7 +17,7 @@ const motion = $('motion'), rewind = $('rewind'), torn = $('torn');
 
 // The canvas text needs the font as well, but a slow font should not hold up the pictures.
 const font = document.fonts.load('700 40px Caveat').catch(() => {});
-const demo = await decodeReplayCode(DEMO);
+const demo = await decodeReplay(await (await fetch(demoFile)).arrayBuffer());
 
 function tearPage() {
   if (reducedMotion.matches) return;
