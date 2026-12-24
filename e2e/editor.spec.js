@@ -26,6 +26,8 @@ const pixels = (page, points) => page.locator('#page').evaluate(async (canvas, p
   ).data));
 }, points);
 const palette = (page, name) => page.locator('#palette').getByRole('button', { name, exact: true });
+const cue = (page, name) => page.getByRole('region', { name, exact: true });
+const chosenField = (page, name) => page.locator('.cue-row.chosen').getByRole('spinbutton', { name });
 const layer = (page, name) => page.locator('.layer-select').filter({ hasText: name });
 // The layer list folds once a row starts dragging, so aim at the target only after it folds, as a person would.
 async function dragOnto(page, row, target) {
@@ -82,10 +84,10 @@ test('author grouped terrain and destinations, then round-trip a compressed file
   await layer(page, 'Layer 2').click(); await palette(page, 'Trigger').click(); await draw(page, 5, 13, 6, 13);
   await page.keyboard.press('t');
   await draw(page, 9, 10, 11, 10);
-  await expect(page.locator('.connection-card')).toHaveCount(1);
+  await expect(page.locator('.cue-row')).toHaveCount(1);
   await page.keyboard.down('Shift'); await draw(page, 13, 10); await page.keyboard.up('Shift');
   await draw(page, 11, 10, 12, 11);
-  await expect(page.locator('.connection-card')).toHaveCount(2);
+  await expect(page.locator('.cue-row')).toHaveCount(2);
   await page.getByRole('checkbox', { name: 'Repeatable' }).check();
   const downloaded = page.waitForEvent('download'); await page.getByRole('button', { name: 'Export .moe' }).click();
   const download = await downloaded, bytes = await readFile(await download.path());
@@ -316,7 +318,7 @@ test('layers list their newest items first', async ({ page }) => {
   await expect(page.locator('.layer-item-name')).toHaveText(['Spike 1', 'Trigger 1', 'Block Group 1']);
 });
 
-test('triggers list their newest connections first in the inspector and in Layers', async ({ page }) => {
+test('triggers list their newest connections first', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
   await palette(page, 'Block').click();
@@ -327,13 +329,12 @@ test('triggers list their newest connections first in the inspector and in Layer
   await add.selectOption({ label: 'Block 1' });
   await draw(page, 12, 14, 12, 16);
   await add.selectOption({ label: 'Block 2' });
-  const newestFirst = [/^Block 2/, /^Block 3/, /^Block 1/];
-  await expect(page.locator('.connection-select')).toHaveText(newestFirst);
+  const newestFirst = ['Block 2', 'Block 3', 'Block 1'];
+  await expect(page.locator('.cue-item')).toHaveText(newestFirst);
   // Moving an existing destination keeps its place in the list.
   await draw(page, 4, 14, 4, 16);
-  await expect(page.getByRole('spinbutton', { name: 'Vertical offset' })).toHaveValue('2');
-  await expect(page.locator('.connection-select')).toHaveText(newestFirst);
-  await expect(page.locator('.trigger-link')).toHaveText(newestFirst);
+  await expect(chosenField(page, 'Vertical offset')).toHaveValue('2');
+  await expect(page.locator('.cue-item')).toHaveText(newestFirst);
 });
 
 test('erase removes the cells under the cursor and Delete removes the selected group', async ({ page }) => {
@@ -434,8 +435,7 @@ test('a brush stroke joins matching groups, replaces different tiles, and can be
   await draw(page, 3, 9, 4, 9);
   await expect(page.getByRole('button', { name: 'Select Trigger Group 1, 2 cells' })).toHaveAttribute('aria-pressed', 'true');
   await expect(singleTriggers).toHaveCount(2);
-  await page.getByRole('button', { name: 'Select Trigger 2, 1 cell' }).click();
-  await expect(repeatable).toBeChecked();
+  await expect(cue(page, 'Trigger 2').getByRole('checkbox', { name: 'Repeatable' })).toBeChecked();
 });
 
 test('trigger connections move groups off the page and save individual connection settings', async ({ page }) => {
@@ -452,21 +452,21 @@ test('trigger connections move groups off the page and save individual connectio
   await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
 
   await draw(page, 4, 14, 4, 19);
-  const vertical = page.getByRole('spinbutton', { name: 'Vertical offset' });
+  const vertical = chosenField(page, 'Vertical offset');
   await expect(vertical).toHaveValue('5');
   await page.keyboard.press('ArrowDown');
   await expect(vertical).toHaveValue('6');
   await draw(page, 4, 14, 4, 19);
   await expect(vertical).toHaveValue('5');
   await page.keyboard.press('ArrowDown');
-  const speed = page.getByRole('spinbutton', { name: 'Speed (cells/s)' });
+  const speed = chosenField(page, 'Speed (cells/s)');
   await speed.fill('27'); await speed.press('Enter');
   await page.getByRole('combobox', { name: 'Add connection' }).selectOption({ label: 'Door' });
   await expect(speed).toHaveValue('12');
   await page.getByRole('button', { name: 'Remove connection to Door' }).click();
   await expect(page.getByRole('button', { name: 'Remove connection to Door' })).toHaveCount(0);
   await page.getByRole('combobox', { name: 'Add connection' }).selectOption({ label: 'Door' });
-  await page.getByRole('spinbutton', { name: 'Horizontal offset' }).fill('2');
+  await chosenField(page, 'Horizontal offset').fill('2');
   await page.keyboard.press('Escape');
 
   await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
@@ -482,6 +482,54 @@ test('trigger connections move groups off the page and save individual connectio
   expect(objects(saved).find(o => o.type === TYPES.EXIT).x).toBe(11);
 });
 
+test('the cue sheet sets speeds by preset, number or bar without disturbing the page', async ({ page }) => {
+  await page.goto('/');
+  const [fall, pop] = [cue(page, 'Trigger 1'), cue(page, 'Trigger 2')];
+  const speed = fall.getByRole('spinbutton', { name: 'Speed (cells/s)' });
+  const drawing = async () => JSON.stringify(await pixels(page, [[10.5, 14.5], [10.5, 16.5], [10.5, 18.5], [10.5, 19.5]]));
+  await fall.getByRole('button', { name: 'Edit connection to Block Group 2' }).click();
+  await page.mouse.move(0, 0);
+  const before = await drawing();
+  await fall.getByRole('button', { name: 'Creep, 3 cells per second' }).click();
+  await expect(speed).toHaveValue('3');
+  // The bar is full length at 3 cells/s, so halving it doubles the speed.
+  const bar = await fall.locator('.bar').boundingBox();
+  await page.mouse.move(bar.x + bar.width, bar.y + 5); await page.mouse.down();
+  await page.mouse.move(bar.x + bar.width / 2, bar.y + 5, { steps: 4 }); await page.mouse.up();
+  await expect(speed).toHaveValue('6');
+  expect(await drawing()).toBe(before);
+  await speed.fill('101'); await speed.press('Enter');
+  await expect(speed).toHaveValue('6');
+  await expect(page.locator('#message')).toHaveText('Enter a speed from 1 to 100 cells/s.');
+  // Clicking another control commits the typed number and still counts as a click.
+  await speed.fill('73');
+  await pop.getByRole('button', { name: 'Normal, 12 cells per second (default)' }).click();
+  await expect(speed).toHaveValue('73');
+  await expect(pop.getByRole('spinbutton', { name: 'Speed (cells/s)' })).toHaveValue('12');
+});
+
+test('previewing a trigger plays its movement until a click returns to editing', async ({ page }) => {
+  await page.goto('/');
+  const fall = cue(page, 'Trigger 1'), preview = fall.getByRole('button', { name: 'Preview Trigger 1' });
+  const connection = fall.getByRole('button', { name: 'Edit connection to Block Group 2' });
+  await fall.getByRole('spinbutton', { name: 'Speed (cells/s)' }).fill('1');
+  await connection.click();
+  await page.mouse.move(0, 0);
+  // At rest the selected blocks are drawn at their destination, and the floor above it is still solid.
+  const colors = () => pixels(page, [[10.5, 14.3], [10.5, 21.5]]);
+  const editing = await colors();
+  await preview.click();
+  await expect.poll(async () => (await colors())[0][0]).toBeGreaterThan(editing[0][0] + 60);
+  await connection.click();
+  await page.mouse.move(0, 0);
+  expect(await colors()).toEqual(editing);
+
+  await preview.click();
+  await expect.poll(async () => (await colors())[0][0]).toBeGreaterThan(editing[0][0] + 60);
+  await draw(page, 10, 19, 10, 20);
+  await expect(fall.getByRole('spinbutton', { name: 'Vertical offset' })).toHaveValue('6');
+});
+
 test('switch triggers on the canvas and pull newly painted tiles in from the margin', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
@@ -493,10 +541,11 @@ test('switch triggers on the canvas and pull newly painted tiles in from the mar
   await page.keyboard.press('t');
   await draw(page, 4, 12);
   await draw(page, -2, 8, 8, 8);
-  await page.getByRole('checkbox', { name: 'Repeatable' }).check();
+  const repeatable = name => cue(page, name).getByRole('checkbox', { name: 'Repeatable' });
+  await repeatable('Trigger 1').check();
 
   await draw(page, 6, 12);
-  await expect(page.getByRole('checkbox', { name: 'Repeatable' })).not.toBeChecked();
+  await expect(repeatable('Trigger 2')).not.toBeChecked();
   await palette(page, 'Spike').click();
   await draw(page, 12, 19);
   await page.keyboard.press('t');
@@ -512,9 +561,8 @@ test('switch triggers on the canvas and pull newly painted tiles in from the mar
     [{ id: spike.id, x: 12, y: 13 }],
   ]);
   await page.reload();
-  await page.getByRole('button', { name: 'Select Trigger 1, 1 cell' }).click();
-  await expect(page.getByRole('checkbox', { name: 'Repeatable' })).toBeChecked();
-  await expect(page.getByRole('button', { name: 'Remove connection to Block Group 1' })).toBeVisible();
+  await expect(repeatable('Trigger 1')).toBeChecked();
+  await expect(cue(page, 'Trigger 1').getByRole('button', { name: 'Remove connection to Block Group 1' })).toBeVisible();
 });
 
 test('the Trigger tool distinguishes destination edits from normal moves and clears on an empty click or Escape', async ({ page }) => {
@@ -568,7 +616,7 @@ test('the Trigger tool distinguishes destination edits from normal moves and cle
   await expect(triggerTool).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await expect(selectTool).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('checkbox', { name: 'Repeatable' })).toBeHidden();
+  await expect(page.locator('.cue.active')).toHaveCount(0);
 
   const downloaded = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export .moe' }).click();
@@ -578,7 +626,7 @@ test('the Trigger tool distinguishes destination edits from normal moves and cle
   expect(triggers(saved)[0].targets).toEqual(blocks.map(({ id }, index) => ({ id, x: 14 + index, y: 8 })));
 });
 
-test('box-selecting a single trigger shows its settings inline', async ({ page }) => {
+test('box-selecting a single trigger marks it on the cue sheet', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'New page' }).click();
   await palette(page, 'Trigger').click(); await draw(page, 5, 8, 9, 8);
@@ -587,7 +635,7 @@ test('box-selecting a single trigger shows its settings inline', async ({ page }
   await page.mouse.click(empty.x, empty.y);
   await page.mouse.down({ clickCount: 2 }); await page.mouse.move(end.x, end.y, { steps: 5 }); await page.mouse.up({ clickCount: 2 });
   await expect(page.getByRole('button', { name: 'Select Trigger Group 1, 5 cells' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('checkbox', { name: 'Repeatable' })).toBeVisible();
+  await expect(cue(page, 'Trigger Group 1').getByRole('button', { name: 'Trigger Group 1', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(page.getByRole('tab', { name: 'Layers' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Select (V)' })).toHaveAttribute('aria-pressed', 'true');
 });
@@ -800,14 +848,14 @@ test('dragging a layer folds the item lists so it can drop between busy layers',
 });
 
 test('adding a layer reveals it and dragging to the bottom scrolls past the last layer', async ({ page }) => {
-  const stacked = emptyLevel(32, 18, 'Stacked', Array.from({ length: 10 }, (_, i) => `Sheet ${i + 1}`));
+  const stacked = emptyLevel(32, 18, 'Stacked', Array.from({ length: 14 }, (_, i) => `Sheet ${i + 1}`));
   await page.addInitScript(draft => localStorage.setItem('margin-of-error:page:v1', draft), stringifyLevel(stacked));
   await page.goto('/');
   const list = page.locator('#layer-list');
   await list.evaluate(el => { el.scrollTop = el.scrollHeight; });
-  await expect(layer(page, 'Sheet 10')).not.toBeInViewport();
+  await expect(layer(page, 'Sheet 14')).not.toBeInViewport();
   await page.getByRole('button', { name: 'Add layer' }).click();
-  const added = layer(page, 'Layer 11');
+  const added = layer(page, 'Layer 15');
   await expect(added).toBeInViewport({ ratio: 1 });
 
   const top = await added.boundingBox(), pane = await list.boundingBox();
@@ -817,7 +865,7 @@ test('adding a layer reveals it and dragging to the bottom scrolls past the last
   const bottom = list.locator('.layer-sheet').last();
   await expect(bottom).toHaveAttribute('data-drop', 'below');
   await page.mouse.up();
-  await expect(list.locator('.layer-select .name').last()).toHaveText('Layer 11');
+  await expect(list.locator('.layer-select .name').last()).toHaveText('Layer 15');
 });
 
 test('opening a map adds a page and keeps the current page', async ({ page }) => {

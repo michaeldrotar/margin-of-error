@@ -20,7 +20,9 @@ export const BUZZSAW_RADIUS = .49;
 export const COIN_RADIUS = .3;
 export const DEFAULT_SPEED = 12;
 export const MIN_SPEED = 1;
-export const MAX_SPEED = 40;
+export const MAX_SPEED = 100;
+// Each preset is about double the one before it, so the steps feel even.
+export const SPEED_PRESETS = Object.freeze([[3, 'Creep'], [6, 'Walk'], [DEFAULT_SPEED, 'Normal'], [25, 'Fast'], [50, 'Snap'], [MAX_SPEED, 'Blink']]);
 const ROTATABLE = [TYPES.SPIKE_UP, TYPES.SPRING, TYPES.SMALL_SPIKE_UP, TYPES.SPIKE_LINE_UP];
 export const brushType = type => ROTATABLE.find(base => type >= base && type < base + 4) ?? type;
 export const canRotateTile = type => ROTATABLE.includes(brushType(type));
