@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Margin of Error — Accounts and publishing</title><style>body{font:16px/1.6 system-ui,sans-serif;color:#302b30;background:#f7f1e4;margin:auto;max-width:850px;padding:32px}h1,h2{line-height:1.2}h1{font-size:2.5rem}a{color:#355d82}li{margin:.35em 0}nav{border-block:1px solid #b9ae9d;padding:12px 0}code{background:#e9e1d2;padding:2px 5px;border-radius:3px}th,td{padding:7px;text-align:left;border-bottom:1px solid #cec3b5}table{border-collapse:collapse}input{accent-color:#438657}small{color:#6b6864}.goals{background:#fffaf0;padding:14px 22px;border:1px solid #cbbfa9;border-radius:6px}</style></head><body>
+<h1>Accounts and publishing</h1><p>Friends can sign in, keep their pages on any device, and publish them for everyone to play. Guests keep playing and drawing without an account.</p>
+<div class="goals"><h2>Goals</h2><ul style="list-style:none;padding:0"><li><input type="checkbox" checked disabled> Save pages to an account, with rules on the server for who can see and publish them.</li><li><input type="checkbox" checked disabled> Sign in with Google or an email code, and keep everything working for guests.</li><li><input type="checkbox" checked disabled> Sync pages live between devices without losing edits.</li><li><input type="checkbox" checked disabled> Publish a page to the gallery once its maker has beaten it.</li><li><input type="checkbox" checked disabled> Test it with two signed-in devices and a guest.</li><li><input type="checkbox" checked disabled> Set up the live database, sign-in address and site settings.</li><li><input type="checkbox" checked disabled> Open it to friends at playmarginoferror.com.</li></ul></div>
+<nav><strong>Contents</strong> · <a href="#use">What people can do</a> · <a href="#services">Services and limits</a> · <a href="#how">How it works</a> · <a href="#alternatives">Alternatives</a> · <a href="#testing">Testing</a> · <a href="#live">Live services</a></nav>
+<h2 id="use">1. What people can do</h2><ul>
+<li><strong>Guest:</strong> play, draw and open shared links. Pages stay on the device.</li>
+<li><strong>Sign in:</strong> use Google or an email code. The editor offers to add copies of the guest’s pages to the account.</li>
+<li><strong>Draft:</strong> every page starts private. Changes are kept on the device right away and saved to the account within a minute. Choosing <strong>Save</strong>, leaving the window or closing it saves sooner.</li>
+<li><strong>Beat it:</strong> the editor shows whether the page is beaten next to <strong>Publish</strong>. A change that could affect that means beating it again, and undoing back to a beaten version counts. Titles, notes, names, layers and groups don’t matter.</li>
+<li><strong>Publish:</strong> list a beaten page in the gallery at <code>/maps</code>, with a short <code>/maps/&lt;id&gt;</code> link. The published version stays up while its maker edits, until they beat and publish the new one.</li>
+<li><strong>Unpublish:</strong> take the page out of the gallery. It stays beaten.</li></ul>
+<h2 id="services">2. Services and limits</h2><table><tr><th>Service</th><th>Does</th><th>Free each month</th></tr>
+<tr><td><a href="https://clerk.com/pricing">Clerk</a></td><td>Sign-in</td><td>50,000 returning users</td></tr>
+<tr><td><a href="https://www.convex.dev/pricing">Convex</a></td><td>Stores pages and enforces who can see them</td><td>1M calls, 1 GB of reads and writes, 0.5 GB stored</td></tr>
+<tr><td><a href="https://vercel.com/docs/plans/hobby">Vercel Hobby</a></td><td>Hosts the site, for non-commercial use</td><td>100 GB of transfer, 1M requests</td></tr></table>
+<p>To stay inside them, each editor saves at most about once a minute while someone draws, however many changes they make. A save uses roughly 10 KB for a typical account, so 1 GB covers about 100,000 saves. That is more than 1,600 hours of steady drawing a month between everyone, or 16 hours each for 100 people. An account holds up to 200 pages.</p>
+<h2 id="how">3. How it works</h2><ul>
+<li>Clerk gives the browser a short-lived signed pass. Convex checks it, and <a href="../convex/maps.js">convex/maps.js</a> decides what that player can see and change.</li>
+<li>Pages save on the device first, then <a href="../src/sync.js">src/sync.js</a> sends them to the account. If two devices edit the same page, both versions are kept.</li>
+<li>The editor compares only what affects play to tell whether a page is still beaten, and tells the server. The server trusts it, so someone who tampers with the editor could publish a map they haven’t beaten. The site’s owner can take a map down.</li>
+<li>Accounts switch on only where the addresses of both services are set, which acts as the feature flag. Without them, the game is guest-only.</li></ul>
+<h2 id="alternatives">4. Alternatives</h2><ul>
+<li><strong>WorkOS for sign-in:</strong> more free users, but using our own sign-in address costs $99 a month.</li>
+<li><strong>Convex Auth:</strong> no separate sign-in service, but its documentation calls it beta.</li>
+<li><strong>Supabase:</strong> includes sign-in, but free projects pause after a week without use.</li>
+<li><strong>Firebase:</strong> the closest runner-up. Its access rules use a language of their own, so they can’t share the game’s code for checking levels.</li>
+<li><strong>Neon or Cloudflare D1:</strong> we would have to build the live updates or the server around them.</li></ul>
+<h2 id="testing">5. Testing</h2><p><strong>Automated:</strong> <code>npm test</code> covers the server’s rules and syncing. <code>npm run test:e2e</code> signs in with test accounts when accounts are set up locally, as the <a href="../README.md">README</a> describes. The test creates its own players and maps.</p><p><strong>By hand:</strong></p><ol>
+<li>As a guest, rename the sample page in the editor. <strong>Publish</strong> is off and the page is not beaten.</li>
+<li>Beat it in <strong>Play test</strong>. Choose <strong>Publish</strong>, sign in, and choose <strong>Add page</strong>. The copy is still beaten.</li>
+<li>Open the editor on a phone with the same account. Edit on one, choose <strong>Save</strong>, and watch the other.</li>
+<li>Undo back to the version you beat, publish it, and find it at <code>/maps</code> in a private window.</li>
+<li>Rename the page. It stays beaten. Then move a block. The private window still shows the published version, and the new one has to be beaten before it can replace it.</li>
+<li>Unpublish it. It leaves the gallery and stays beaten.</li>
+<li>Sign out. The guest’s own pages are back.</li></ol>
+<h2 id="live">6. Live services</h2><ul>
+<li><a href="https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559">Convex</a> holds the live database. It accepts sign-ins from <code>clerk.playmarginoferror.com</code>.</li>
+<li><a href="https://dashboard.clerk.com/apps/app_3NuR2ptxjwBrH4dUVbICN6luRey">Clerk</a> runs sign-in. Six DNS records on playmarginoferror.com point to it.</li>
+<li><a href="https://vercel.com/michael-drotars-projects/play-margin-of-error">Vercel</a> sets <code>VITE_CONVEX_URL</code> and <code>VITE_CLERK_PUBLISHABLE_KEY</code> for the production site only. Preview sites are for guests only.</li></ul>
+</body></html>

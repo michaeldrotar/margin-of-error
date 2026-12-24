@@ -14,11 +14,34 @@ npm run dev -- --port 4173
 | [`/`](http://127.0.0.1:4173/) | The homepage, which shows the game off and links to the other two. |
 | [`/play`](http://127.0.0.1:4173/play) | The game, with the bundled page that uses every kind of tile and hides a few traps. |
 | [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. |
+| [`/maps`](http://127.0.0.1:4173/maps) | The gallery of published maps. `/maps/<id>` plays one. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with the bundled page alongside your own pages. |
 
-[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `/?play=1#replay=…` links open the matching address.
+[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [maps.html](maps.html) is the gallery, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `/?play=1#replay=…` links open the matching address.
 
 The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, and copy the replay code into [src/demo.js](src/demo.js). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
+
+## Accounts and publishing
+
+Everything works without an account, and a guest's pages stay on their device. Signing in with Google or an email code offers to add copies of those pages to the account. Every change is kept on the device right away. It goes to the account within a minute, or sooner when you choose **Save**, leave the window or close it, and then shows up on every device that is signed in. If two devices change the same page before either one saves, both versions are kept as separate pages.
+
+Pages are private until you choose **Publish**, which lists the page in the gallery at `/maps` and gives it a short `/maps/<id>` link. To publish a page, first beat it in **Play test**. The editor shows whether the page is beaten next to **Publish**. A change that could affect that means beating it again, and undoing back to a version you beat makes it beaten again. Titles, notes, names, layers and groups don't count.
+
+Changing a published page leaves the published version up until you beat and publish the new one. **Unpublish** takes the page out of the gallery and stops its link.
+
+### Run accounts locally
+
+[Clerk](https://clerk.com) handles sign-in, and [Convex](https://convex.dev) stores pages and decides who can see them, in [convex/maps.js](convex/maps.js). Without both addresses in `.env.local`, the sign-in button and the gallery stay hidden.
+
+1. Run `npx convex dev` and keep it running. It adds the database's address to `.env.local`.
+2. Add `VITE_CLERK_PUBLISHABLE_KEY` with the development key from Clerk. Add `CLERK_SECRET_KEY` as well to run the account tests.
+3. Run `npx convex env set CLERK_JWT_ISSUER_DOMAIN https://<name>.clerk.accounts.dev` with Clerk's Frontend API URL.
+
+Clerk's session token needs the claim `"aud": "convex"`.
+
+### Deploy the database
+
+The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<id>"}'`.
 
 ## Share a map
 
