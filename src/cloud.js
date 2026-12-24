@@ -27,6 +27,8 @@ export async function loadGallery(cursor = null, player) {
   return { name: result.name, address: result.address, ...openPage(result) };
 }
 
+export const searchMaps = async text => openPage({ page: await read.query(api.maps.search, { text }), isDone: true }).items;
+
 // One screenful of a listing, and the cursor of the next one.
 export function openPage({ page, isDone, continueCursor }, open = openMap) {
   const items = page.flatMap(item => {

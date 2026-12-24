@@ -33,6 +33,8 @@ export async function loadLists(cursor, player) {
   return result && openPage(result, openCover);
 }
 
+export const loadYourLists = async (mine, cursor) => openPage(await mine.ask('yours', { paginationOpts: options(cursor) }), openCover);
+
 export async function loadList(address, cursor) {
   const result = await askAnyway('shared', { address, paginationOpts: options(cursor) });
   return result && { ...result, ...openPage(result) };

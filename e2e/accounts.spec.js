@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
+import { ConvexHttpClient } from 'convex/browser';
 import { loadEnv } from 'vite';
-import { encodeLevel } from '../src/format.js';
+import { api } from '../convex/_generated/api.js';
+import { encodeLevel, packLevel } from '../src/format.js';
 import { strollLevel } from './stroll.js';
 
 // Signs in for real, so it needs a local database (`npx convex dev`). Clerk's development copy accepts this code for test addresses.
@@ -208,4 +210,81 @@ test('guest pages stay on the device until they are added to the account', async
   await page.getByRole('tab', { name: 'Pages' }).click();
   await expect(page.locator('#page-list')).toContainText(`Second ${id}`);
   await expect(page.locator('#page-list')).not.toContainText(`First ${id}`);
+});
+
+test('a player puts a private list together, publishes it and deletes it', async ({ browser, page }) => {
+  const id = crypto.randomUUID().slice(0, 8), email = `lister-${id}+clerk_test@example.com`;
+  await page.goto('/maps');
+  await signIn(page, email);
+  // The maps are published straight to the database, because the first test covers doing that by hand.
+  const database = new ConvexHttpClient(VITE_CONVEX_URL), pages = ['A', 'B', 'C'].map(letter => `${letter}${id}0`);
+  database.setAuth(await page.evaluate(() => window.Clerk.session.getToken()));
+  for (const map of pages) {
+    await database.mutation(api.maps.save, { page: map, data: packLevel(strollLevel(`${map[0]} ${id}`)).buffer, base: 0, beaten: true });
+    await database.mutation(api.maps.publish, { page: map, revision: 1, maker: `Lister ${id}` });
+  }
+
+  // Signing in from the dialog comes back to it.
+  const devices = await browser.newContext(), phone = await devices.newPage(), adding = dialog(phone, 'Add to list');
+  await phone.goto('/maps');
+  await phone.getByRole('button', { name: `Add A ${id} to a list` }).click();
+  await signIn(phone, email, adding.getByRole('button', { name: 'Sign in' }));
+  await adding.getByRole('textbox', { name: 'New list' }).fill(`Quick ${id}`);
+  await adding.getByRole('button', { name: 'Make list' }).click();
+  await expect(adding.getByRole('checkbox', { name: `Quick ${id}` })).toBeChecked();
+
+  // A blank list is filled by searching.
+  await phone.goto('/lists');
+  await phone.getByRole('link', { name: 'Your lists' }).click();
+  await expect(phone.getByRole('listitem')).toContainText(`Quick ${id}1 map · Private`);
+  await phone.getByRole('button', { name: 'New list' }).click();
+  await phone.getByRole('textbox', { name: 'Name' }).fill(`Picks ${id}`);
+  await phone.getByRole('button', { name: 'Make list' }).click();
+  for (const letter of ['A', 'B', 'C']) {
+    await phone.getByRole('searchbox', { name: 'Add maps' }).fill(`${letter} ${id}`);
+    await phone.getByRole('button', { name: `Add ${letter} ${id}`, exact: true }).click();
+    await expect(phone.getByRole('button', { name: `Remove ${letter} ${id}` })).toBeVisible();
+  }
+  const maps = phone.locator('#maps strong'), inOrder = (letters, titles = maps) => expect(titles).toHaveText([...letters].map(letter => `${letter} ${id}`));
+  const saved = () => expect(phone.getByRole('status').filter({ hasText: 'Saved.' })).toBeVisible();
+  await inOrder('ABC');
+  await phone.getByRole('button', { name: `Move later: A ${id}` }).click();
+  await inOrder('BAC');
+  await expect(phone.getByRole('button', { name: `Move later: A ${id}` })).toBeFocused();
+  const card = letter => phone.locator('#maps li').filter({ hasText: `${letter} ${id}` });
+  await card('C').scrollIntoViewIfNeeded();
+  await card('C').locator('.grip').hover();
+  const target = await card('B').locator('.sheet').boundingBox();
+  await phone.mouse.down();
+  await phone.mouse.move(target.x + 20, target.y + 20, { steps: 5 });
+  await inOrder('CBA');
+  await phone.mouse.up();
+  await saved();
+  await phone.getByRole('button', { name: `Remove A ${id}` }).click();
+  await inOrder('CB');
+  await phone.getByRole('textbox', { name: 'Name' }).fill(`Best ${id}`);
+  await phone.getByRole('button', { name: 'Done' }).click();
+  await expect(phone.getByRole('heading', { name: `Best ${id}` })).toBeVisible();
+  await expect(phone).toHaveURL(new RegExp(`-best-${id}$`));
+  await phone.reload();
+  await inOrder('CB');
+
+  const guest = await (await browser.newContext()).newPage();
+  await guest.goto(phone.url());
+  await expect(guest.getByRole('alert')).toContainText('That list isn’t here');
+  await phone.getByRole('button', { name: 'Publish' }).click();
+  await dialog(phone, 'Publish this list?').getByRole('button', { name: 'Publish' }).click();
+  await expect(phone.getByText('Everyone can see this list.')).toBeVisible();
+  await guest.reload();
+  await inOrder('CB', guest.locator('#maps strong'));
+  await guest.context().close();
+
+  await phone.getByRole('button', { name: 'Edit list' }).click();
+  await phone.getByRole('button', { name: 'Delete list' }).click();
+  await dialog(phone, 'Delete this list?').getByRole('button', { name: 'Delete list' }).click();
+  await expect(phone.getByRole('heading', { name: 'Your lists' })).toBeVisible();
+  await expect(phone.getByRole('listitem')).toHaveCount(1);
+  await database.mutation(api.lists.remove, { address: (await database.query(api.lists.around, { page: pages[0] }))[0].address });
+  for (const map of pages) await database.mutation(api.maps.remove, { page: map });
+  await devices.close();
 });

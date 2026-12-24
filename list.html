@@ -26,12 +26,38 @@
     <div id="about" hidden>
       <p id="note"></p>
       <p id="credit">Picked by <a id="maker"></a></p>
-      <div class="actions"><a id="play" class="play" hidden>Play</a></div>
+      <div class="actions"><a id="play" class="play" hidden>Play</a><button id="edit" class="make" type="button" hidden>Edit list</button><button id="publish" class="make" type="button" hidden>Publish</button></div>
     </div>
+    <form id="details" class="details" hidden>
+      <label>Name<input id="new-name" maxlength="60" autocomplete="off" required></label>
+      <label>Note<input id="new-note" maxlength="200" autocomplete="off" placeholder="What ties these maps together?"></label>
+      <div class="actions"><button class="make">Done</button><button id="delete" class="make danger" type="button">Delete list</button></div>
+    </form>
+    <div id="own" class="own" hidden><p id="state"></p><p id="own-status" role="status"></p></div>
+    <section id="adding" class="details" hidden>
+      <label>Add maps<input id="search" type="search" autocomplete="off" placeholder="Search by title"></label>
+      <p id="found-status" role="status">Or choose “Add to list” on any map in <a href="/maps">the gallery</a>.</p>
+      <ul id="found"></ul>
+      <h2>In the list</h2>
+    </section>
     <ul id="maps"></ul>
     <p id="status" role="status">Loading…</p>
     <button id="more" class="make" type="button" hidden>Show more</button>
     <p class="privacy-link"><a href="/privacy">Privacy</a></p>
+    <dialog id="delete-dialog" aria-labelledby="delete-heading">
+      <h2 id="delete-heading">Delete this list?</h2>
+      <p>Its link stops working. The maps in it stay where they are.</p>
+      <form method="dialog" class="actions"><button class="make" value="keep" autofocus>Keep list</button><button class="make danger" value="delete">Delete list</button></form>
+    </dialog>
+    <dialog id="publish-dialog" aria-labelledby="publish-heading">
+      <h2 id="publish-heading">Publish this list?</h2>
+      <p>Everyone can then see it and play it. Changes you make later show right away.</p>
+      <form id="publish-form" class="details">
+        <label id="maker-field">Your player name<input id="maker-name" maxlength="24" autocomplete="off" placeholder="Shown on your lists"></label>
+        <p id="publish-status" role="status"></p>
+        <div class="actions"><button id="not-yet" class="make" type="button">Not yet</button><button class="make">Publish</button></div>
+      </form>
+    </dialog>
   </main>
   <script type="module" src="/src/list.js"></script>
 </body></html>
