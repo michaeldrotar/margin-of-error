@@ -357,7 +357,7 @@ test('Add connection filters by name and stays open to add more', async ({ page 
   for (let x = 4; x < 28; x += 2) await draw(page, x, 14);
   await palette(page, 'Trigger').click(); await draw(page, 2, 12);
   const add = page.getByRole('button', { name: 'Add connection' }), box = page.getByRole('combobox', { name: 'Add connection' });
-  const options = page.getByRole('option'), highlighted = page.getByRole('option', { selected: true }), connected = page.locator('.cue-item');
+  const list = page.getByRole('listbox'), options = list.getByRole('option'), highlighted = list.getByRole('option', { selected: true }), connected = page.locator('.cue-item');
   const places = () => page.locator('.topbar, #page, #cue-sheet, .cue-list, .cue header > *').evaluateAll(nodes => nodes.map(node => JSON.stringify(node.getBoundingClientRect())));
   const before = await places();
   await add.click();

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { gzipSync } from 'node:zlib';
-import { TYPES, emptyLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, layerShift, moveSelectionLayers, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
+import { SONGS, TYPES, emptyLevel, paintObject, paintTrigger, addLayer, objectKey, triggerKey, triggerItemKey, eraseCell, removeSelection, moveSelection, layerShift, moveSelectionLayers, moveDestinations, nextId, triggerConflicts, triggers } from '../src/level.js';
 import { sampleLevel } from '../src/starters.js';
 import { encodeLevel, decodeLevel, stringifyLevel, gameplayText, parseLevel, toWire, fromWire, validateLevel } from '../src/format.js';
 import { box, copyItems, itemsInBox, itemsOnLayers, mergePaintedGroups, pasteItems, regroup } from '../src/selection.js';
 
-test('versioned compressed levels round-trip notes, group IDs and destinations', async () => {
-  const level = sampleLevel(), bytes = await encodeLevel(level);
+test('versioned compressed levels round-trip notes, music, group IDs and destinations', async () => {
+  const level = { ...sampleLevel(), song: SONGS[1] }, bytes = await encodeLevel(level);
   assert.equal(new TextDecoder().decode(bytes.slice(0, 4)), 'MOE1');
   assert.ok(bytes.length < new TextEncoder().encode(stringifyLevel(level)).length);
   assert.deepEqual(await decodeLevel(bytes), level);
@@ -22,6 +22,7 @@ test('invalid or unsupported levels cannot silently load', async () => {
   assert.throws(() => fromWire({ ...wire, v: 99 }), /Unsupported level format/);
   assert.throws(() => fromWire({ ...wire, r: 99 }), /Unsupported simulation rules/);
   assert.throws(() => fromWire({ ...wire, t: 42 }), /page note/);
+  assert.throws(() => fromWire({ ...wire, a: 'polka' }), /page music/);
   await assert.rejects(() => decodeLevel(new TextEncoder().encode('MOE9bad')), /Unsupported level file envelope/);
   wire.l.find(l => l[3].length)[3][0][4][0][0] = 999999;
   assert.throws(() => fromWire(wire), /invalid or duplicate target/);
@@ -262,13 +263,13 @@ test('connection speeds round-trip through packed files and survive destination 
 test('only changes that could affect beating a level change its gameplay', () => {
   const changed = edit => { const level = sampleLevel(); edit(level); return gameplayText(level) !== gameplayText(sampleLevel()); };
   const cosmetic = [
-    level => { level.name = 'Renamed'; }, level => { level.note = 'New hint'; }, level => { level.layers[0].name = 'Renamed'; },
+    level => { level.name = 'Renamed'; }, level => { level.note = 'New hint'; }, level => { level.song = SONGS[1]; }, level => { level.layers[0].name = 'Renamed'; },
     level => { addLayer(level, 'Empty'); },
   ];
   const real = [
     level => { level.width++; }, level => { paintObject(level, level.layers[0].id, TYPES.BLOCK, 0, 0); },
     level => { triggers(level)[0].repeat = !triggers(level)[0].repeat; }, level => { triggers(level)[0].speed = 1; },
   ];
-  assert.deepEqual(cosmetic.map(changed), [false, false, false, false]);
+  assert.deepEqual(cosmetic.map(changed), [false, false, false, false, false]);
   assert.deepEqual(real.map(changed), [true, true, true, true]);
 });

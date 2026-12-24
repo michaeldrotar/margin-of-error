@@ -1,5 +1,6 @@
 // Decides when the game's sounds and music play, and how loudly.
 import { DEATH_CAUSE, STEP } from './engine.js';
+import { SONGS } from './level.js';
 import { timeOnReplay } from './replay.js';
 import { MUSIC, SOUNDS } from './soundtrack.js';
 
@@ -65,17 +66,25 @@ function savedSettings() {
 // The game's sound: `controls` holds a mute button and a volume slider for the music and for the effects, and the browser
 // remembers them.
 export function openSound() {
-  const settings = savedSettings(), played = new Map(), controls = document.createElement('div');
-  let playing = false, context, mixer, musicStarted = false;
+  const settings = savedSettings(), played = new Map(), loops = new Map(), controls = document.createElement('div');
+  let playing = false, song = SONGS[0], context, mixer, current;
   const volumeOf = kind => settings[kind].muted ? 0 : settings[kind].volume;
 
-  function startMusic() {
-    musicStarted = true;
-    MUSIC.render(MUSIC_RATE).then(buffer => {
-      const source = new AudioBufferSourceNode(context, { buffer, loop: true }), fade = new GainNode(context, { gain: 0 });
-      fade.gain.setValueAtTime(0, context.currentTime);
-      fade.gain.linearRampToValueAtTime(1, context.currentTime + 1.5);
-      source.connect(fade).connect(mixer.music); source.start();
+  // Keeps a song going from one attempt to the next, and fades to another when the page has its own.
+  function playSong() {
+    if (current?.song === song) return;
+    const mine = { song, fade: new GainNode(context, { gain: 0 }) }, last = current;
+    current = mine;
+    last?.fade.gain.cancelScheduledValues(context.currentTime);
+    last?.fade.gain.setTargetAtTime(0, context.currentTime, .1);
+    last?.source?.stop(context.currentTime + 1);
+    if (!loops.has(song)) loops.set(song, MUSIC[song].render(MUSIC_RATE));
+    loops.get(song).then(buffer => {
+      if (current !== mine) return;
+      mine.source = new AudioBufferSourceNode(context, { buffer, loop: true });
+      mine.fade.gain.setValueAtTime(0, context.currentTime);
+      mine.fade.gain.linearRampToValueAtTime(1, context.currentTime + 1.5);
+      mine.source.connect(mine.fade).connect(mixer.music); mine.source.start();
     });
   }
   // Sound runs while someone can hear a game, and otherwise pauses where it is.
@@ -86,7 +95,7 @@ export function openSound() {
       context = new AudioContext(); mixer = openMixer(context);
     }
     for (const kind in KINDS) mixer.volumes[kind].gain.setTargetAtTime(volumeOf(kind) / 100, context.currentTime, .01);
-    if (on && !musicStarted && volumeOf('music')) startMusic();
+    if (on && volumeOf('music')) playSong();
     (on ? context.resume() : context.suspend()).catch(() => {});
   }
   // Browsers only start audio during a key press, a click or the end of a tap.
@@ -133,7 +142,10 @@ export function openSound() {
 
   return {
     controls, play,
-    during(on) { if (on !== playing) { playing = on; follow(); } },
+    during(on, { song: next = SONGS[0] }) {
+      if (on === playing && next === song) return;
+      playing = on; song = next; follow();
+    },
     step: game => stepSounds(game).forEach(name => play(name)),
     replay(cues, from, to) {
       for (const { sound, time } of cues) if (time >= from && time < to) play(sound, { channel: 'replays' });

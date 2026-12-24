@@ -5,7 +5,7 @@ import {
   TYPES, TYPE_NAMES, MAX_DIMENSION, MAX_ITEM_NAME, MAX_LAYERS, MAX_PAGE_NOTE, emptyLevel, cloneLevel, nextId, addLayer,
   layerById, triggers, occupied, objectKey, triggerKey, triggerItemKey, cellKey, findObject,
   isMovable, brushType, canRotateTile, rotation, turnTile, paintObject, paintTrigger, extendTrigger, eraseCell, removeSelection, moveSelection, selectedObjects, layerShift, moveSelectionLayers,
-  findTrigger, destination, moveDestinations, connectSelection, validDestination, validPlacement, MIN_SPEED, MAX_SPEED, playabilityIssues, triggerConflicts,
+  findTrigger, destination, moveDestinations, connectSelection, validDestination, validPlacement, MIN_SPEED, MAX_SPEED, SONGS, playabilityIssues, triggerConflicts,
   targetSpeed, layerSummary,
 } from './level.js';
 import { validateLevel, stringifyLevel, gameplayText, parseLevel, toWire, fromWire, encodeLevel } from './format.js';
@@ -14,6 +14,7 @@ import { copyLevel } from './copy.js';
 import { startGame, stepGame, STEP } from './engine.js';
 import { createCueSheet } from './cues.js';
 import { openSound, replayCues } from './sound.js';
+import { MUSIC } from './soundtrack.js';
 import { beforeStep, openStage, waking, watchStep } from './stage.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { drawEnding, planEnding, progress } from './ending.js';
@@ -38,6 +39,8 @@ const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
 const pageNote = $('page-note');
 pageNote.maxLength = MAX_PAGE_NOTE;
+const pageSong = $('song');
+pageSong.append(...SONGS.map(id => new Option(MUSIC[id].name, id)));
 const discarded = $('discarded-page'), reducedMotion = matchMedia('(prefers-reduced-motion: reduce)'), canHover = matchMedia('(hover: hover)');
 const SPLASH_TIME = .17, TEAR_TIME = .28;
 const SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
@@ -906,10 +909,11 @@ function refresh() {
   }
   const trigger = currentTrigger();
   document.body.classList.toggle('playing', playing);
-  sound.during(playing);
+  sound.during(playing, page);
   canvas.setAttribute('aria-label', playing ? 'Level playfield' : 'Level canvas. Draw or select grid cells.');
   $('title').value = level.name;
   pageNote.value = level.note ?? '';
+  pageSong.value = level.song ?? SONGS[0];
   const heading = $('page-heading');
   heading.hidden = !playing;
   if (heading.hidden) canvas.removeAttribute('aria-describedby');
@@ -1312,6 +1316,10 @@ pageNote.addEventListener('change', () => {
     else delete level.note;
   }, 'Page note updated.');
 });
+pageSong.addEventListener('change', () => change(() => {
+  if (pageSong.value === SONGS[0]) delete level.song;
+  else level.song = pageSong.value;
+}, 'Page music updated. Play test to hear it.'));
 $('add-layer').addEventListener('click', () => {
   used('add layer');
   if (change(() => {
@@ -2193,7 +2201,7 @@ if (viewing) {
   $('view-banner').hidden = false;
   $('tools').querySelector('h2').textContent = 'Look around';
   $('edit-mode').textContent = 'Look';
-  $('title').readOnly = pageNote.readOnly = $('pages-tab').hidden = true;
+  $('title').readOnly = pageNote.readOnly = pageSong.disabled = $('pages-tab').hidden = true;
 }
 if (standalone) {
   if (starter) {

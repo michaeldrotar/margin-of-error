@@ -1,4 +1,4 @@
-import { VERSION, RULES, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NAME, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, TYPES, TYPE_NAMES, triggers, inside, validDestination, validPlacement, cellKey, isMovable, isUnique, objectKey, triggerItemKey } from './level.js';
+import { VERSION, RULES, MAX_DIMENSION, MAX_LAYERS, MAX_PAGE_NAME, MAX_PAGE_NOTE, MAX_ITEM_NAME, MIN_SPEED, MAX_SPEED, SONGS, TYPES, TYPE_NAMES, triggers, inside, validDestination, validPlacement, cellKey, isMovable, isUnique, objectKey, triggerItemKey } from './level.js';
 import { packWire, unpackWire, tileIndex, tilePosition, tileIndexLimit } from './packed.js';
 import { codeLimit, decodeCode, encodeCode, gunzipFile, gzipFile } from './portable.js';
 
@@ -26,6 +26,7 @@ export function validateLevel(level) {
   requireVersions(level.version, level.rules);
   require(string(level.name, MAX_PAGE_NAME), `Give the page a name (1–${MAX_PAGE_NAME} characters).`);
   if (Object.hasOwn(level, 'note')) require(string(level.note, MAX_PAGE_NOTE), `Use up to ${MAX_PAGE_NOTE} characters for the page note.`);
+  if (Object.hasOwn(level, 'song')) require(SONGS.includes(level.song), 'Unknown page music.');
   require(Number.isInteger(level.width) && Number.isInteger(level.height) && level.width >= 8 && level.height >= 6 && level.width <= MAX_DIMENSION && level.height <= MAX_DIMENSION, 'Invalid page dimensions.');
   require(Array.isArray(level.layers) && level.layers.length > 0 && level.layers.length <= MAX_LAYERS, 'Invalid number of layers.');
   const ids = new Set(), groups = new Set(), byId = new Map(), uniqueTypes = new Set();
@@ -79,7 +80,7 @@ export function toWire(level) {
   const index = c => c.y * level.width + c.x;
   const hasMarginTiles = level.layers.some(layer => layer.objects.some(o => !inside(level, o.x, o.y)));
   const targets = trigger => trigger.targets.map(o => o.speed === undefined ? [o.id, o.x, o.y] : [o.id, o.x, o.y, o.speed]);
-  return { v: level.version, r: level.rules, n: level.name, ...(level.note ? { t: level.note } : {}),
+  return { v: level.version, r: level.rules, n: level.name, ...(level.note ? { t: level.note } : {}), ...(level.song ? { a: level.song } : {}),
     ...(level.names ? { g: level.names } : {}), ...(hasMarginTiles ? { m: 1 } : {}), s: [level.width, level.height], l: level.layers.map(layer => [
     layer.id, layer.name,
     layer.objects.map(o => [o.id, o.type, tileIndex(level, o), o.group]),
@@ -133,12 +134,13 @@ export function fromWire(wire) {
   });
   const level = { version: wire.v, rules: wire.r, name: wire.n, width, height, layers };
   if (Object.hasOwn(wire, 't')) level.note = wire.t;
+  if (Object.hasOwn(wire, 'a')) level.song = wire.a;
   if (Object.hasOwn(wire, 'g')) level.names = wire.g;
   return validateLevel(level);
 }
 
 export const stringifyLevel = level => JSON.stringify(toWire(level));
-// Only what decides whether a level can be beaten. Names, notes, layers and groups are left out.
+// Only what decides whether a level can be beaten. Names, notes, music, layers and groups are left out.
 export function gameplayText(level) {
   const { s: size, l: layers } = toWire(level);
   const objects = layers.flatMap(([, , objects]) => objects.map(([id, type, cell]) => [id, type, cell])).sort(([a], [b]) => a - b);

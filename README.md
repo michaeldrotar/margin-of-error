@@ -122,7 +122,7 @@ Maps and replays that were shared as codes still open. Choose **Have an old code
    - **Preview** plays everything a trigger moves on the page. Click anywhere or press a key to stop it and keep editing.
 5. Return to editing or choose **Share** to publish the page or save it as a compressed `.moe` file. The notebook saves its pages locally on the device.
 
-Set a **Page title** and an optional **Page note** to write a hint or taunt across the top of the level.
+Set a **Page title** and an optional **Page note** to write a hint or taunt across the top of the level. **Page music** picks the song that plays with it.
 
 ### Select and organize
 
@@ -143,7 +143,9 @@ The ink blob shuffles along the ground and squashes and stretches as it jumps an
 
 ### Sound
 
-Music plays quietly behind the game, and jumps, spring bounces, coins, tripped triggers, deaths, the page tear and the finishing stamp each make a sound. At the top of the screen, the note button mutes the music and the speaker button mutes the sound effects. The slider beside each one sets its volume. The browser remembers all of it. Browsers stay silent until the first key press, click or tap. The editor is silent until you choose **Play test**.
+Each page picks one of three songs, which plays quietly behind the game and keeps going between attempts. A page that doesn't pick one plays Tiptoe, and the starter levels take turns with all three. Shared maps and replays keep their song.
+
+Jumps, spring bounces, coins, tripped triggers, deaths, the page tear and the finishing stamp each make a sound. At the top of the screen, the note button mutes the music and the speaker button mutes the sound effects. The slider beside each one sets its volume. The browser remembers all of it. Browsers stay silent until the first key press, click or tap. The editor is silent until you choose **Play test**.
 
 While the attempts replay together, you hear each trigger the first time an attempt trips it, the deaths that get a handwritten note and the coins that leave the page. They play at half volume. Deaths and coins that would crowd each other are left out. The homepage demo is silent.
 
