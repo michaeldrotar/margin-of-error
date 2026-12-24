@@ -1,17 +1,21 @@
-import { DEATH_CAUSE, STEP } from './engine.js';
-import { decodeLevelCode, encodeLevelCode } from './format.js';
+import { DEATH_CAUSE, PHYSICS, STEP } from './engine.js';
+import { decodeLevelCode, encodeLevelCode, packLevel, unpackLevel } from './format.js';
 import { TYPES, objects } from './level.js';
-import { MAX_SPLAT, OBJECT_FIELDS, PLAYER_FIELDS } from './replay.js';
+import { MAX_SPLAT, OBJECT_FIELDS, PLAYER_FIELDS, rerunAttempt } from './replay.js';
 import { codeLimit, decodeCode, encodeCode, gunzipFile, gzipFile } from './portable.js';
 
-const MAGIC = 'MOR1';
+const POSES_MAGIC = 'MOR1'; // Sampled positions, for runs without recorded key presses.
+const INPUTS_MAGIC = 'MOR2'; // Key presses, rerun by the engine when the replay is opened.
 export const REPLAY_PREFIX = 'MOE-REPLAY:';
 export const REPLAY_EXTENSION = '.moe-replay';
 export const MAX_REPLAY_FILE = 2 * 1024 * 1024;
 const MAX_REPLAY_DATA = 12 * 1024 * 1024;
 const MAX_ATTEMPTS = 1024;
+const MAX_TICKS = 60 * 60 / STEP;
+const KEY_STATES = 6;
 const TOO_LARGE = 'Replay exceeds the size limit.';
 const INVALID = 'Replay data is invalid.';
+const OTHER_PHYSICS = 'This replay needs a different version of the game.';
 const causes = new Set(Object.values(DEATH_CAUSE));
 const bounded = value => Number.isFinite(value) && Math.abs(value) <= 1024;
 const position = value => value && bounded(value.x) && bounded(value.y);
@@ -27,8 +31,83 @@ function checkRuns(runs) {
   check(runs.every((run, index) => run && (index === winner ? run.outcome === 'won' : ['dead', 'aborted'].includes(run.outcome))));
 }
 
+// Identifies how the runs ended, to notice an engine that plays the same key presses differently.
+function endingsHash(runs) {
+  const endings = JSON.stringify(runs.map(({ outcome, ending, frames }) => (
+    [outcome, ending?.cause, frames.at(1 - PLAYER_FIELDS), frames.at(2 - PLAYER_FIELDS)]
+  )));
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < endings.length; i++) hash = Math.imul(hash ^ endings.charCodeAt(i), 0x01000193) >>> 0;
+  return hash;
+}
+
+function writeInputs(level, runs) {
+  const map = packLevel(level), head = [], tail = [];
+  const write = (bytes, value) => {
+    for (; value > 127; value = Math.floor(value / 128)) bytes.push(value % 128 + 128);
+    bytes.push(value);
+  };
+  for (const value of [PHYSICS, endingsHash(runs), map.length]) write(head, value);
+  write(tail, runs.length);
+  for (const { inputs, stain } of runs) {
+    write(tail, stain?.seed ?? 0);
+    write(tail, inputs.length);
+    for (const [pressed, ticks] of inputs) write(tail, ticks * KEY_STATES + pressed);
+  }
+  const bytes = new Uint8Array(head.length + map.length + tail.length);
+  bytes.set(head); bytes.set(map, head.length); bytes.set(tail, head.length + map.length);
+  return bytes;
+}
+
+async function readInputs(bytes) {
+  let offset = 0;
+  const read = () => {
+    let value = 0, scale = 1, byte;
+    do {
+      check(offset < bytes.length && scale <= 128 ** 4);
+      byte = bytes[offset++];
+      value += byte % 128 * scale; scale *= 128;
+    } while (byte > 127);
+    return value;
+  };
+  if (read() !== PHYSICS) throw new Error(OTHER_PHYSICS);
+  const hash = read(), mapLength = read();
+  check(offset + mapLength <= bytes.length);
+  const level = unpackLevel(bytes.subarray(offset, offset += mapLength));
+  const count = read();
+  if (count > MAX_ATTEMPTS) throw new Error(TOO_LARGE);
+  const recordings = Array.from({ length: count }, () => {
+    const splat = read(), length = read();
+    check(splat <= MAX_SPLAT && length <= bytes.length - offset);
+    return { splat, inputs: Array.from({ length }, () => {
+      const value = read();
+      return [value % KEY_STATES, Math.floor(value / KEY_STATES)];
+    }) };
+  });
+  check(offset === bytes.length);
+  if (countTicks(recordings) > MAX_TICKS) throw new Error(TOO_LARGE);
+  const runs = [];
+  let paused = performance.now();
+  for (const [index, { inputs, splat }] of recordings.entries()) {
+    runs.push(rerunAttempt(level, inputs, index, splat));
+    // Keep the page responsive while a long replay opens.
+    if (performance.now() - paused > 50) {
+      await new Promise(resolve => setTimeout(resolve));
+      paused = performance.now();
+    }
+  }
+  if (endingsHash(runs) !== hash) throw new Error(OTHER_PHYSICS);
+  checkRuns(runs);
+  return { level, runs };
+}
+
+const countTicks = runs => runs.reduce((total, { inputs }) => total + inputs.reduce((sum, [, ticks]) => sum + ticks, 0), 0);
+
 export async function encodeReplay(level, runs) {
   checkRuns(runs);
+  if (runs.every(run => run.inputs) && countTicks(runs) <= MAX_TICKS) {
+    return gzipFile(INPUTS_MAGIC, writeInputs(level, runs), MAX_REPLAY_FILE, TOO_LARGE);
+  }
   const map = await encodeLevelCode(level);
   const recordings = runs.map(({ outcome, frames, tracks, ending, stain, reaction, coinPickups }) => ({
     outcome, frames: Array.from(frames), tracks: tracks.map(({ id, frames }) => [id, Array.from(frames)]),
@@ -38,7 +117,7 @@ export async function encodeReplay(level, runs) {
   }));
   const bytes = new TextEncoder().encode(JSON.stringify({ map, runs: recordings }));
   if (bytes.length > MAX_REPLAY_DATA) throw new Error(TOO_LARGE);
-  return gzipFile(MAGIC, bytes, MAX_REPLAY_FILE, TOO_LARGE);
+  return gzipFile(POSES_MAGIC, bytes, MAX_REPLAY_FILE, TOO_LARGE);
 }
 
 function readFrames(frames, stride, lastTick) {
@@ -92,10 +171,14 @@ function readRun(run, index, ids, coinIds) {
 export async function decodeReplay(input) {
   const bytes = new Uint8Array(input), decoder = new TextDecoder('utf-8', { fatal: true });
   if (bytes.length > MAX_REPLAY_FILE) throw new Error(TOO_LARGE);
-  if (new TextDecoder().decode(bytes.subarray(0, MAGIC.length)) !== MAGIC) throw new Error('Unsupported replay file format.');
-  let wire;
-  try { wire = JSON.parse(decoder.decode(await gunzipFile(bytes, MAGIC.length, MAX_REPLAY_DATA, TOO_LARGE))); }
-  catch (error) { if (error.message === TOO_LARGE) throw error; throw new Error(INVALID); }
+  const magic = new TextDecoder().decode(bytes.subarray(0, POSES_MAGIC.length));
+  if (magic !== POSES_MAGIC && magic !== INPUTS_MAGIC) throw new Error('Unsupported replay file format.');
+  let data, wire;
+  try {
+    data = await gunzipFile(bytes, magic.length, MAX_REPLAY_DATA, TOO_LARGE);
+    if (magic === POSES_MAGIC) wire = JSON.parse(decoder.decode(data));
+  } catch (error) { if (error.message === TOO_LARGE) throw error; throw new Error(INVALID); }
+  if (magic === INPUTS_MAGIC) return readInputs(data);
   check(wire && typeof wire.map === 'string');
   checkRuns(wire.runs);
   const level = await decodeLevelCode(wire.map);

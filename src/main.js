@@ -1736,7 +1736,7 @@ function frame(now) {
         const before = beforeStep(game);
         stepGame(game, current);
         if (stage) watchStep(stage, game, before);
-        recordAttempt(attempt, game);
+        recordAttempt(attempt, game, current);
         accumulator -= STEP;
       }
       if (game.coinsRemaining.size !== remainingBefore) {

@@ -1,4 +1,4 @@
-import { DEATH_CAUSE, PLAYER, STEP, overlaps } from './engine.js';
+import { DEATH_CAUSE, PLAYER, STEP, overlaps, startGame, stepGame } from './engine.js';
 import { layoutHandwriting } from './handwriting.js';
 import { jelly, sway } from './jelly.js';
 import { triggers } from './level.js';
@@ -34,17 +34,27 @@ export function beginAttempt({ player, level, objects }) {
     const object = objects.get(id);
     return { object, x: object.x, y: object.y, frames: [] };
   });
-  return { ticks: 0, frames: pose(0, player), tracks, coinPickups: [], reaction: null, fallSpeed: player.vy, x: player.x, y: player.y };
+  return { ticks: 0, frames: pose(0, player), tracks, coinPickups: [], reaction: null, player: { ...player }, inputs: [] };
 }
 
-export function recordAttempt(attempt, { player, status, events = [] }) {
-  const landedHard = player.grounded && attempt.fallSpeed >= HARD_LANDING_SPEED;
+// Each entry holds the pressed keys, coded 0–5, and how many ticks they were held.
+function recordInput(inputs, { left, right, jump }) {
+  const pressed = 1 + Number(!!right) - Number(!!left) + (jump ? 3 : 0);
+  if (inputs.at(-1)?.[0] === pressed) inputs.at(-1)[1]++;
+  else inputs.push([pressed, 1]);
+}
+
+export function recordAttempt(attempt, { player, status, events = [] }, input) {
+  const previous = attempt.player;
+  const landedHard = player.grounded && previous.vy >= HARD_LANDING_SPEED;
   const pickups = events.filter(event => event.type === 'coin');
-  attempt.fallSpeed = player.vy;
-  if (player.x === attempt.x && player.y === attempt.y && !landedHard && !pickups.length && status !== 'won' && status !== 'dead' &&
-      !attempt.tracks.some(track => track.x !== track.object.x || track.y !== track.object.y)) return;
-  attempt.x = player.x;
-  attempt.y = player.y;
+  attempt.player = { ...player };
+  const changed = player.x !== previous.x || player.y !== previous.y || landedHard || pickups.length || status === 'won' || status === 'dead' ||
+    attempt.tracks.some(track => track.x !== track.object.x || track.y !== track.object.y);
+  // A tick that leaves the game exactly as it was can be left out without affecting the rest of the run.
+  if (input && (changed || attempt.tracks.some(track => track.object.motion) ||
+      Object.keys(player).some(key => player[key] !== previous[key]))) recordInput(attempt.inputs, input);
+  if (!changed) return;
   if (++attempt.ticks % EVERY === 0) attempt.frames.push(...pose(attempt.ticks, player));
   for (const { id } of pickups) attempt.coinPickups.push([id, attempt.ticks]);
   const nearby = {
@@ -85,7 +95,20 @@ export function finishAttempt(attempt, { player, level, deathCause }, outcome, i
   }));
   const ending = stain || outcome === 'won' ? { time: duration, x, y, cause: deathCause } : null;
   return { frames: Float32Array.from(attempt.frames), tracks, reaction: attempt.reaction, duration, outcome, stain, ending,
-    ...(attempt.coinPickups.length ? { coinPickups: attempt.coinPickups } : {}) };
+    ...(attempt.coinPickups.length ? { coinPickups: attempt.coinPickups } : {}),
+    ...(attempt.inputs.length ? { inputs: attempt.inputs } : {}) };
+}
+
+export function rerunAttempt(level, inputs, index, splat) {
+  const game = startGame(level), attempt = beginAttempt(game);
+  for (const [pressed, ticks] of inputs) {
+    const input = { left: pressed % 3 === 0, right: pressed % 3 === 2, jump: pressed >= 3 };
+    for (let tick = 0; tick < ticks && game.status === 'playing'; tick++) {
+      stepGame(game, input);
+      recordAttempt(attempt, game, input);
+    }
+  }
+  return finishAttempt(attempt, game, game.status === 'playing' ? 'aborted' : game.status, index, splat);
 }
 
 function sample(frames, fields, tick) {

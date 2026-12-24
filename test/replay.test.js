@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { gunzipSync, gzipSync } from 'node:zlib';
 import { DEATH_CAUSE, PLAYER, STEP, startGame, stepGame } from '../src/engine.js';
 import { TYPES, paintObject, sampleLevel, triggers } from '../src/level.js';
-import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayDuration, replayFrame } from '../src/replay.js';
+import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayDuration, replayFrame, rerunAttempt } from '../src/replay.js';
 import { decodeReplay, decodeReplayCode, encodeReplay, replayCode } from '../src/replay-format.js';
+import { decodeCode } from '../src/portable.js';
 
+const RECORDED = 'MOE-REPLAY:TU9SMh-LCAAAAAAAABM9kUloFEEUhq3qTnVNUEREvTYl6MFnnFddNfbMRUTBBQTB7dAMGMmQtEkmYWYQiSiC24AoCu4R9SJqFNGDQjQRETG4JWr0IIhGRRA9aFxAowepmo6Hbur7X9Vb_kcO9wy8ZMPuFrFJ5BBEyf6LIidWxMUmv9JS8NsbS81xUYCoiJxY19jW6lc6bKCpo6PU4K9uaazMLvtxpcFfWepoj8uFBgGi3eYpi1wUSMAwD6JN5KIoALE0bmoqFP1yZ9xaKAuIIgwCQFCZbB4iDEKQaQgyGObzEJkPQSwpNXa2xJWCua0hDUqFoAHTJmo5TI-zNKxRjnNgWalxVva-Ds0xY49ZUNrQfEPZdEKhJUwoa5JIWSOdthQkhIa0Skha0gkFJksmDToAaarPt0JW_heygc2l_guIVtGZRElMkCBWl-Lm5kLJWJa3rpn2pYZIyYwR7GQawrw1LTDjYAiRCnQ-MVkiYJCEzUQoIVJK1sIa5pqECFKP70HVrpsHCsSyYqs_yy9sjiu1pSnIgDKbtY81KKVr3eZBdIqc3Or3rifV1NeTjrvdO8v5wnMvCammXk_zxtjvOjxFcG2vd_gZJdXUo_1k-kc26uBzgoMEwzmV0xQ3YBe2YLGbrp-846FDqqkbe-jEV-yph8tPUxwhuJt8IJ3F0UWkmjq_3XHfsfuc6zd9psiR3477g31gfB99fI2yMfbH4-9dfpHuLJFq6uZlx73LvnM-49sn4p7y_nh81YXZdMQddUbeU7fH-8z4F3L0DKm_y7o9XI4bhig-cIadwVemj13HKbtlij1mfF7fGlJNfT9o9J5B4l5iu1J85tt6d4x1e_wLOTZA2SF2lfOhOv6TDO0wze2-7dRfYm853-tgFy7udxr6_xr9Rzj9Ud01hgcodvVTvEx76cZBgtcJbpvTR7079ARdcPGn8WvClCfsoYeLX1C8QqbeI_iLeLco3qaTntB_mhujqdEDAAA';
 const page = { width: 32, height: 18 };
 function run(outcome, ticks, direction, index, y = 12, x = 4, deathCause = DEATH_CAUSE.FALL) {
   const player = { ...PLAYER, x, y, facing: direction, vx: 0, vy: 0 };
@@ -136,8 +139,9 @@ test('shared replays preserve moving traps, coins, stains and handwritten reacti
     let jump = 0, held = 0, motionTick, movedY;
     for (let tick = 1; tick <= 1500 && game.status === 'playing'; tick++) {
       if (jump < jumps.length && game.player.x + game.player.w / 2 >= jumps[jump]) { held = 100; jump++; }
-      stepGame(game, { right: true, jump: held-- > 0 });
-      recordAttempt(attempt, game);
+      const input = { right: true, jump: held-- > 0 };
+      stepGame(game, input);
+      recordAttempt(attempt, game, input);
       const y = game.objects.get(watched).y;
       if (motionTick === undefined && y !== initialY) { motionTick = attempt.ticks; movedY = y; }
     }
@@ -150,7 +154,9 @@ test('shared replays preserve moving traps, coins, stains and handwritten reacti
   const bytes = await encodeReplay(level, originalRuns), code = replayCode(bytes);
   const shared = await decodeReplayCode(` ${code.slice(0, 40)}\n${code.slice(40)} `);
   assert.deepEqual(shared, { level, runs: originalRuns });
-  const unshaped = originalRuns.map(run => ({ ...run, stain: run.stain && { ...run.stain, seed: undefined } }));
+  const posesOnly = originalRuns.map(({ inputs, ...run }) => run);
+  assert.deepEqual(await decodeReplay(await encodeReplay(level, posesOnly)), { level, runs: posesOnly });
+  const unshaped = posesOnly.map(run => ({ ...run, stain: run.stain && { ...run.stain, seed: undefined } }));
   assert.deepEqual((await decodeReplay(await encodeReplay(level, unshaped))).runs.map(run => run.stain?.seed), [20, 21, undefined]);
   const unknownVersion = bytes.slice(); unknownVersion[3] = 57;
   await assert.rejects(decodeReplay(unknownVersion), /Unsupported replay file format/);
@@ -178,4 +184,36 @@ test('shared replays preserve moving traps, coins, stains and handwritten reacti
   assert.equal(final.terrain.get(floor).get(1).y, drop.targets[0].y);
   assert.equal(final.terrain.get(spike).has(0), false);
   assert.equal(final.terrain.get(spike).get(1).y, raise.targets[0].y);
+});
+
+test('waiting adds nothing to a shared replay and does not change the run', () => {
+  const play = wait => {
+    const game = startGame(sampleLevel()), attempt = beginAttempt(game);
+    for (const [input, ticks] of [[{}, wait], [{ right: true }, 60], [{}, wait], [{ left: true, jump: true }, 40], [{}, wait]]) {
+      for (let tick = 0; tick < ticks; tick++) { stepGame(game, input); recordAttempt(attempt, game, input); }
+    }
+    return finishAttempt(attempt, game, 'aborted', 0);
+  };
+  const patient = play(2000);
+  assert.deepEqual(patient, play(500));
+  assert.deepEqual(rerunAttempt(sampleLevel(), patient.inputs, 0), patient);
+});
+
+// If this fails after an engine change, shared replays no longer play as recorded. Raise PHYSICS and record a new code.
+test('a recorded replay still plays out the same way', async () => {
+  const { level, runs } = await decodeReplayCode(RECORDED);
+  assert.equal(level.name, 'Mind the margin');
+  assert.equal(runs.length, 32);
+  const endings = {};
+  for (const { ending, outcome } of runs) endings[ending.cause ?? outcome] = (endings[ending.cause ?? outcome] ?? 0) + 1;
+  assert.deepEqual(endings, { fall: 14, spike: 8, buzzsaw: 8, edge: 1, won: 1 });
+});
+
+test('a replay from different physics is refused', async () => {
+  const bytes = decodeCode('', RECORDED.slice('MOE-REPLAY:'.length), Infinity, 'Replay');
+  // The first byte is the physics version and the next is part of the hash of the endings.
+  for (const offset of [0, 1]) {
+    const data = gunzipSync(bytes.subarray(4)); data[offset] ^= 2;
+    await assert.rejects(decodeReplay(Buffer.concat([bytes.subarray(0, 4), gzipSync(data)])), /different version of the game/);
+  }
 });

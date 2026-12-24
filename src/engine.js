@@ -2,6 +2,8 @@ import { TYPES, BUZZSAW_RADIUS, COIN_RADIUS, isSpike, isSpring, cellKey, playabi
 import { validateLevel } from './format.js';
 import { directionalFace, hasSurface, solidFace, solidRect, spikeTriangles } from './terrain.js';
 
+// Shared replays rerun recorded key presses. Raise this whenever the same presses could play out differently.
+export const PHYSICS = 1;
 export const STEP = 1 / 120;
 export const PLAYER = Object.freeze({ w: .72, h: .76 });
 export const DEATH_CAUSE = Object.freeze({ FALL: 'fall', EDGE: 'edge', CRUSH: 'crush', SPIKE: 'spike', BUZZSAW: 'buzzsaw' });
@@ -125,8 +127,9 @@ function advanceObjects(state) {
   const p = state.player, moved = [];
   for (const object of state.objects.values()) {
     if (!object.motion) continue;
+    // Browsers may round Math.hypot differently, which would change shared replays.
     const { x, y, speed } = object.motion, old = { ...tileRect(object), type: object.type };
-    const dx = x - object.x, dy = y - object.y, distance = Math.hypot(dx, dy), travel = speed * STEP;
+    const dx = x - object.x, dy = y - object.y, distance = Math.sqrt(dx * dx + dy * dy), travel = speed * STEP;
     if (distance <= travel) { object.x = x; object.y = y; delete object.motion; }
     else { object.x += dx * travel / distance; object.y += dy * travel / distance; }
     if (hasSurface(object.type)) moved.push({ object, old, dx: object.x - old.x, dy: object.y - old.y });

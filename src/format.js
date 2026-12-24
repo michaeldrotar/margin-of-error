@@ -144,12 +144,30 @@ export function parseLevel(text) {
   catch (error) { if (error instanceof SyntaxError) fail('The level JSON is invalid.'); throw error; }
 }
 
-export async function encodeLevel(level) {
+export function packLevel(level) {
   const encoder = new TextEncoder(), wire = toWire(level);
   require(encoder.encode(JSON.stringify(wire)).length <= MAX_JSON, 'Level data is too large.');
   const bytes = encoder.encode(JSON.stringify(packWire(wire)));
   require(bytes.length <= MAX_JSON, 'Compact level data is too large.');
-  return gzipFile(MAP_FORMAT, bytes, MAX_COMPRESSED, 'Level data exceeds the size limit.');
+  return bytes;
+}
+
+export function unpackLevel(data) {
+  const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
+  let wire;
+  try { wire = JSON.parse(text); }
+  catch { fail('The level JSON is invalid.'); }
+  validateHeader(wire);
+  if (wire.p === undefined) return fromWire(wire);
+  require(wire.p === 1 || wire.p === 2, 'Unsupported map packing.');
+  // Even a minimal expanded target uses eight bytes when separated by commas.
+  const expanded = unpackWire(wire, Math.floor(MAX_JSON / 8));
+  require(new TextEncoder().encode(JSON.stringify(expanded)).length <= MAX_JSON, 'Level data is too large.');
+  return fromWire(expanded);
+}
+
+export async function encodeLevel(level) {
+  return gzipFile(MAP_FORMAT, packLevel(level), MAX_COMPRESSED, 'Level data exceeds the size limit.');
 }
 
 export async function decodeLevel(input) {
@@ -157,18 +175,7 @@ export async function decodeLevel(input) {
   require(bytes.length <= MAX_COMPRESSED, 'Level file is too large.');
   const magic = new TextDecoder().decode(bytes.subarray(0, MAP_FORMAT.length));
   if (magic === MAP_FORMAT) {
-    const data = await gunzipFile(bytes, MAP_FORMAT.length, MAX_JSON, 'Level data exceeds the size limit.');
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(data);
-    let wire;
-    try { wire = JSON.parse(text); }
-    catch { fail('The level JSON is invalid.'); }
-    validateHeader(wire);
-    if (wire.p === undefined) return fromWire(wire);
-    require(wire.p === 1 || wire.p === 2, 'Unsupported map packing.');
-    // Even a minimal expanded target uses eight bytes when separated by commas.
-    const expanded = unpackWire(wire, Math.floor(MAX_JSON / 8));
-    require(new TextEncoder().encode(JSON.stringify(expanded)).length <= MAX_JSON, 'Level data is too large.');
-    return fromWire(expanded);
+    return unpackLevel(await gunzipFile(bytes, MAP_FORMAT.length, MAX_JSON, 'Level data exceeds the size limit.'));
   }
   if (bytes[0] === 77 && bytes[1] === 79 && bytes[2] === 69) fail('Unsupported level file envelope.');
   return parseLevel(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
