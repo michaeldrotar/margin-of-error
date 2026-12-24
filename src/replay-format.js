@@ -14,6 +14,7 @@ export const MAX_REPLAY_FILE = 2 * 1024 * 1024;
 const MAX_REPLAY_DATA = 12 * 1024 * 1024;
 const MAX_ATTEMPTS = 1024;
 const MAX_TICKS = 60 * 60 / STEP;
+const START_TICKS = 6;
 const KEY_STATES = 6;
 const TOO_LARGE = 'Replay exceeds the size limit.';
 const INVALID = 'Replay data is invalid.';
@@ -61,7 +62,8 @@ function writeInputs(level, runs) {
   return bytes;
 }
 
-async function readInputs(bytes) {
+// `maxWork` limits how many tiles the engine steps, one tick at a time. Starting an attempt costs about as much as a few ticks.
+async function readInputs(bytes, maxWork = Infinity) {
   let offset = 0;
   const read = () => {
     let value = 0, scale = 1, byte;
@@ -87,7 +89,8 @@ async function readInputs(bytes) {
     }) };
   });
   check(offset === bytes.length);
-  if (countTicks(recordings) > MAX_TICKS) throw new Error(TOO_LARGE);
+  const ticks = countTicks(recordings);
+  if (ticks > MAX_TICKS || objects(level).length * (ticks + START_TICKS * count) > maxWork) throw new Error(TOO_LARGE);
   const runs = [];
   let paused = performance.now();
   for (const [index, { inputs, splat }] of recordings.entries()) {
@@ -170,17 +173,28 @@ function readRun(run, index, ids, coinIds) {
   return { frames, tracks, outcome, duration, stain, reaction, ending, ...(coinPickups.length ? { coinPickups } : {}) };
 }
 
-export async function decodeReplay(input) {
-  const bytes = new Uint8Array(input), decoder = new TextDecoder('utf-8', { fatal: true });
+async function unzipReplay(input) {
+  const bytes = new Uint8Array(input);
   if (bytes.length > MAX_REPLAY_FILE) throw new Error(TOO_LARGE);
   const magic = new TextDecoder().decode(bytes.subarray(0, POSES_MAGIC.length));
   if (magic !== POSES_MAGIC && magic !== INPUTS_MAGIC) throw new Error('Unsupported replay file format.');
-  let data, wire;
-  try {
-    data = await gunzipFile(bytes, magic.length, MAX_REPLAY_DATA, TOO_LARGE);
-    if (magic === POSES_MAGIC) wire = JSON.parse(decoder.decode(data));
-  } catch (error) { if (error.message === TOO_LARGE) throw error; throw new Error(INVALID); }
+  try { return { magic, data: await gunzipFile(bytes, magic.length, MAX_REPLAY_DATA, TOO_LARGE) }; }
+  catch (error) { throw error.message === TOO_LARGE ? error : new Error(INVALID); }
+}
+
+// Opens a replay only if rerunning its key presses wins, for a server that can't take the player's word for it.
+export async function confirmReplay(input, maxWork) {
+  const { magic, data } = await unzipReplay(input);
+  if (magic !== INPUTS_MAGIC) throw new Error('This replay doesn’t hold the key presses that would prove the win.');
+  return readInputs(data, maxWork);
+}
+
+export async function decodeReplay(input) {
+  const { magic, data } = await unzipReplay(input);
   if (magic === INPUTS_MAGIC) return readInputs(data);
+  let wire;
+  try { wire = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(data)); }
+  catch { throw new Error(INVALID); }
   check(wire && typeof wire.map === 'string');
   checkRuns(wire.runs);
   const level = await decodeLevelCode(wire.map);
@@ -189,7 +203,7 @@ export async function decodeReplay(input) {
   return { level, runs: wire.runs.map((run, index) => readRun(run, index, ids, coinIds)) };
 }
 
-export const isReplayText = text => text.trimStart().startsWith(REPLAY_PREFIX) || REPLAY_LINK.test(text);
+export const isReplayText = text => text.trimStart().startsWith(REPLAY_PREFIX) || REPLAY_LINK.test(text) || text.includes('/replays/');
 
 // The fragment stays in the browser, so a long replay never reaches the server's URL limit.
 export function replayLink(bytes, page) {

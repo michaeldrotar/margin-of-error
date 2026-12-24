@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 import { build, preview } from 'vite';
-import { recordStroll } from './stroll.js';
+import { recordStroll, strollLevel } from './stroll.js';
 import { replayLink } from '../src/replay-format.js';
 
 // The built site is served here, since only a build has a file for each address.
@@ -58,7 +58,7 @@ test('links that name the game in the query open it', async ({ page }) => {
 });
 
 test('new and old replay links start the replay, and its map can be played', async ({ page }) => {
-  const { level, bytes } = await recordStroll('A shared run'), link = replayLink(bytes, site), data = new URL(link).hash.slice(1);
+  const level = strollLevel('A shared run'), link = replayLink(await recordStroll(level), site), data = new URL(link).hash.slice(1);
   for (const old of [`/?play=1#replay=${data}`, `/play#replay=${data}`]) {
     await page.goto('about:blank');
     await page.goto(site + old);
