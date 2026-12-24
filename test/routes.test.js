@@ -6,7 +6,7 @@ const site = 'https://example.com';
 
 test('every link opens its page at that page\'s address', () => {
   const links = [
-    ['/', '/', 'editor'],
+    ['/', '/', 'home'],
     ['/play', '/play', 'play'],
     ['/editor', '/editor', 'editor'],
     ['/?play=1', '/play', 'play'],

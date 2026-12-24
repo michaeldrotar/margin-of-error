@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f0db">
+  <title>Margin of Error — a hand-drawn trick platformer</title>
+  <meta name="description" content="A hand-drawn trick platformer on notebook paper. Dodge hidden traps as an ink blob, watch every failed attempt replay, then draw and share your own levels.">
+  <link rel="canonical" href="%SITE_URL%/">
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+  <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/caveat/files/caveat-latin-700-normal.woff2" crossorigin>
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Margin of Error">
+  <meta property="og:title" content="Margin of Error — a hand-drawn trick platformer">
+  <meta property="og:description" content="Dodge hidden traps as an ink blob, watch every failed attempt replay, then draw and share your own levels.">
+  <meta property="og:url" content="%SITE_URL%/">
+  <meta property="og:image" content="%SITE_URL%/og-image.png">
+  <meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Tinted ink ghosts, splats and handwritten notes such as Ouch! from four attempts at a level on notebook paper, under the name Margin of Error.">
+  <meta name="twitter:card" content="summary_large_image">
+</head>
+<body>
+  <main>
+    <section class="hero" aria-labelledby="name">
+      <div class="intro">
+        <h1 id="name">Margin of Error<span>.</span></h1>
+        <p>A platformer drawn on notebook paper. The paper is not on your side.</p>
+      </div>
+      <div class="actions">
+        <a class="play" href="/play"><canvas class="mascot" width="144" height="144" aria-hidden="true"></canvas>Play</a>
+        <a class="make" href="/editor">Make a level</a>
+      </div>
+      <figure class="show">
+        <div class="sheet"><canvas id="playthrough" role="img" aria-label="The ink blob tries to reach the door. The floor drops, a buzzsaw creeps up and hidden spikes pop out before it makes it, then every attempt replays at once."></canvas><canvas id="torn" class="discarded-page" aria-hidden="true" hidden></canvas></div>
+        <button id="motion" type="button">Pause</button>
+      </figure>
+    </section>
+    <section class="traps" aria-labelledby="traps">
+      <h2 id="traps">The page cheats</h2>
+      <p>Every trap hides until you set it off. Then you know where it is, and you go again.</p>
+      <ul>
+        <li><div class="sheet"><canvas id="floor" role="img" aria-label="Two blocks of floor drop away and the blob falls with them."></canvas></div><p>That was floor.</p></li>
+        <li><div class="sheet"><canvas id="saw" role="img" aria-label="The blob takes a coin and hops back down onto a buzzsaw that crept over."></canvas></div><p>That was further away.</p></li>
+        <li><div class="sheet"><canvas id="spikes" role="img" aria-label="Spikes pop out of plain floor as the blob lands."></canvas></div><p>That was not there.</p></li>
+      </ul>
+    </section>
+    <section class="ending" aria-labelledby="ending">
+      <h2 id="ending">Your mistakes come back</h2>
+      <p>Reach the door and every attempt replays at once, splats and all. Drag the blob to rewind.</p>
+      <div class="sheet"><canvas id="attempts" role="img" aria-label="Four attempts run together as tinted ghosts. Three end in ink splats and one reaches the door."></canvas></div>
+      <input id="rewind" type="range" min="0" max="1000" value="0" aria-label="Rewind the attempts">
+    </section>
+    <section class="editor" aria-labelledby="editor">
+      <div>
+        <h2 id="editor">Now set your own trap</h2>
+        <p>Draw some floor. Hide spikes in it. Tell a friend it’s easy.</p>
+        <a class="make" href="/editor">Make a level</a>
+      </div>
+      <div class="sheet"><canvas id="lesson" role="img" aria-label="A level being drawn in the editor: floor, blob, door, then spikes hidden in the floor and a trigger that raises them."></canvas></div>
+    </section>
+    <section class="last" aria-labelledby="last">
+      <h2 id="last">Walk to the door. That’s it.</h2>
+      <a class="play" href="/play"><canvas class="mascot" width="144" height="144" aria-hidden="true"></canvas>Play</a>
+      <p>Play in your browser with a keyboard, touch or a controller.</p>
+    </section>
+  </main>
+  <script type="module" src="/src/home.js"></script>
+</body></html>

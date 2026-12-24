@@ -1,0 +1,59 @@
+/* The homepage is one long sheet of ruled paper. Text sits on the rules, so every height is a multiple of --rule. */
+:root{--paper:#f7f0db;--ink:#1e1923;--soft:#4c5a6b;--blue:#345f87;--red:#ad5147;--rule:34px;--margin:clamp(18px,7.5vw,112px);--gutter:clamp(16px,3vw,44px);--hand:"Caveat","Bradley Hand","Segoe Print","Marker Felt","Comic Sans MS",cursive}
+*{box-sizing:border-box}
+html{background:var(--paper)}
+body{margin:0;color:var(--ink);font:700 27px/var(--rule) var(--hand);-webkit-text-size-adjust:100%;
+  background:
+    linear-gradient(90deg,transparent calc(var(--margin) - 1px),#d3908799 calc(var(--margin) - 1px) calc(var(--margin) + .6px),transparent calc(var(--margin) + .6px)),
+    radial-gradient(circle at calc(var(--margin) * .36) 50%,#d9ceb4 9px,transparent 10px) 0 0/100% calc(var(--rule) * 14),
+    repeating-linear-gradient(transparent 0 calc(var(--rule) - 1px),#8fa9be57 calc(var(--rule) - 1px) var(--rule)),
+    var(--paper)}
+main{max-width:calc(1120px + var(--margin) + 2 * var(--gutter));margin:0 auto 0 0;padding:0 max(var(--gutter),env(safe-area-inset-right)) calc(var(--rule) * 3) calc(var(--margin) + var(--gutter))}
+h1,h2,p,ul,figure{margin:0;padding:0}
+h1,h2{color:var(--ink);letter-spacing:-.025em;text-wrap:balance}
+h1{font-size:clamp(54px,9vw,112px);line-height:calc(var(--rule) * 3);white-space:nowrap}h1 span{color:var(--red)}
+h2{font-size:clamp(44px,5.4vw,64px);line-height:calc(var(--rule) * 2)}
+p{color:var(--soft);max-width:34em;text-wrap:pretty}
+section{padding-top:calc(var(--rule) * 4)}
+canvas{display:block;width:100%}
+.sheet{position:relative;overflow:hidden;background:var(--paper);border:1px solid #968875;border-radius:2px 1px 4px 2px;box-shadow:3px 4px 0 #c6baa3}
+
+.hero{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--rule);align-items:end;padding-top:var(--rule)}
+.hero .show{grid-column:1/-1}
+.actions{display:flex;align-items:center;gap:14px}
+.play,.make{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:calc(var(--rule) * 2);text-decoration:none;white-space:nowrap;-webkit-tap-highlight-color:transparent}
+.play{min-width:176px;padding:0 34px;background:#37343a;color:var(--paper);font-size:40px;border-radius:14px 9px 16px 8px/10px 15px 9px 14px;box-shadow:3px 4px 0 #c6baa3}
+.make{padding:0 22px;font-size:30px;color:var(--blue);background:var(--paper);border:2px solid var(--blue);border-radius:10px 15px 8px 14px/14px 9px 15px 10px}
+.play:hover{background:var(--ink)}.make:hover{background:#e6ecea}
+.play:active,.make:active{transform:translate(1px,2px)}
+:is(a,button,input):focus-visible{outline:3px solid var(--blue);outline-offset:4px}
+/* The blob stands on the button as if it were floor. */
+.mascot{position:absolute;right:12px;bottom:calc(100% - 9px);width:60px;height:60px;pointer-events:none}
+#motion{display:block;margin:0 0 0 auto;padding:0 6px;min-height:calc(var(--rule) * 1.5);border:0;background:none;color:var(--soft);font:inherit;font-size:24px;text-decoration:underline 1px;text-underline-offset:5px;cursor:pointer}
+#motion:hover{color:var(--ink)}
+
+.traps ul{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:calc(var(--rule) * .8);list-style:none;margin-top:var(--rule)}
+.traps li p{margin-top:calc(var(--rule) * .5);color:var(--ink);font-size:30px}
+.ending .sheet{margin-top:var(--rule)}
+.editor{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,8fr);gap:calc(var(--rule) * 1.5);align-items:center}
+.editor .make{margin-top:var(--rule)}
+.last .play{margin:calc(var(--rule) * 2) 0 var(--rule)}
+
+/* Rewinding pushes the blob along a pencil line. */
+#rewind{display:block;appearance:none;width:100%;height:calc(var(--rule) * 2);margin:0;background:linear-gradient(#514c51,#514c51) 0 calc(100% - 13px)/100% 3px no-repeat;cursor:grab;touch-action:pan-y}
+#rewind:active{cursor:grabbing}
+#rewind::-webkit-slider-thumb{appearance:none;width:44px;height:44px;margin-top:3px;border:0;background:url(../assets/icon.svg) center/contain no-repeat}
+#rewind::-moz-range-thumb{width:44px;height:44px;border:0;border-radius:0;background:url(../assets/icon.svg) center/contain no-repeat}
+
+[hidden]{display:none!important}
+
+@media(max-width:800px){
+  body{font-size:25px}
+  .hero,.editor{grid-template-columns:minmax(0,1fr)}
+  .hero{gap:calc(var(--rule) * .8)}
+  .hero .actions{margin-top:var(--rule)}
+  .traps ul{grid-template-columns:minmax(0,30em);gap:var(--rule)}
+  section{padding-top:calc(var(--rule) * 3)}
+  h2{font-size:clamp(28px,9.5vw,54px)}
+}
+@media(max-width:420px){h1{font-size:13.6vw}.play{min-width:0;flex:1}.make{padding:0 16px;font-size:28px}}

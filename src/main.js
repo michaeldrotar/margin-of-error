@@ -17,7 +17,7 @@ import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetT
 import { drawEnding, planEnding, progress } from './ending.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
 import { decodeReplay, decodeReplayCode, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayCode, replayLink } from './replay-format.js';
-import { pageAddress, pageAt } from './routes.js';
+import { pageAt } from './routes.js';
 
 const $ = id => document.getElementById(id);
 const canvas = $('page'), ctx = canvas.getContext('2d');
@@ -31,9 +31,7 @@ const endingButtons = [skipEnding, watchEnding, retryLevel];
 const params = new URLSearchParams(location.search);
 // The offline file has a single address, so its links name the page in the query.
 const offline = import.meta.env.MODE === 'offline';
-const address = offline ? location : pageAddress(location.href);
-const standalone = offline ? params.get('play') === '1' : pageAt(address) === 'play';
-if (address.href !== location.href) history.replaceState(null, '', address);
+const standalone = offline ? params.get('play') === '1' : pageAt(location) === 'play';
 const DRAFT = 'margin-of-error:page:v1';
 const NOTEBOOK = 'margin-of-error:notebook:v1';
 const keys = new Set(), brushDirections = new Map();

@@ -1,6 +1,6 @@
 // What each address opens. The build writes a file and a sitemap entry for every one.
 export const PAGES = {
-  '/': 'editor',
+  '/': 'home',
   '/play': 'play',
   '/editor': 'editor',
 };
