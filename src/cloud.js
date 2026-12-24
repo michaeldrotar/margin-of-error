@@ -27,5 +27,12 @@ export async function loadGallery(cursor = null, name) {
   return { name: result.name, maps, next: result.isDone ? null : result.continueCursor };
 }
 
+// `token` is the signed-in player's pass from Clerk.
+export async function loadMyName(token) {
+  const client = new ConvexHttpClient(databaseUrl);
+  client.setAuth(token);
+  return client.query(api.maps.myName, {});
+}
+
 export const mapLink = page => new URL(`/maps/${page}`, location.href).href;
 export const playerLink = name => new URL(`/players/${encodeURIComponent(name)}`, location.href).href;

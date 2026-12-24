@@ -20,7 +20,7 @@ import { decodeReplay, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTEN
 import { mapAt, pageAt } from './routes.js';
 import { cloudReady, loadMap, mapLink, playerLink } from './cloud.js';
 import { openReplayText, uploadReplay } from './online-replays.js';
-import { lastPlayer, showAccount, signIn } from './session.js';
+import { lastPlayer, linkOwnPage, showAccount, signIn } from './session.js';
 import { createSync, placeholder, unsaved } from './sync.js';
 import { openPad } from './pad.js';
 
@@ -1705,6 +1705,7 @@ $('publish-page').addEventListener('click', () => changeSharing(async () => {
   await sync.flush();
   if (textOf(page) !== page.cloud.text) throw { data: page.cloud.refusal };
   await cloud.publish({ page: page.cloud.id, revision: page.cloud.revision, maker: makerInput.value });
+  linkOwnPage().catch(() => {});
 }, 'Published. It’s on the Maps page now.'));
 $('unpublish').addEventListener('click', () => changeSharing(() => cloud.unpublish(activePage().cloud.id), 'Unpublished. It’s off the Maps page, and its link no longer works.'));
 $('copy-map-link').addEventListener('click', async () => {

@@ -82,11 +82,17 @@ test('a guest follows the steps to publish a page and replaces it with a new ver
   await friend.goto('/maps');
   await friend.getByRole('link', { name, exact: true }).click();
   await expect(playfield).toHaveAccessibleDescription(name);
-  // The maker's name leads to their page.
+  // The maker's name leads to their page, and the maker gets there from the account menu.
   await friend.getByRole('link', { name: `By Maker ${id}` }).click();
   await expect(friend.getByRole('heading', { name: `Maker ${id}` })).toBeVisible();
   await friend.getByRole('link', { name }).click();
   await expect(playfield).toHaveAccessibleDescription(name);
+  const own = await page.context().newPage();
+  await own.goto('/maps');
+  await own.getByRole('button', { name: /user (menu|button)/i }).click();
+  await own.getByText('Your player page').click();
+  await expect(own.getByRole('heading', { name: `Maker ${id}` })).toBeVisible();
+  await own.close();
 
   // Another device gets the page and that it was beaten.
   const devices = await browser.newContext(), phone = await devices.newPage();
