@@ -22,14 +22,14 @@ const crawlerFilesPlugin = {
 };
 
 // Gives each address its own HTML file, so search engines and link previews see that address.
-// `home.html` is the homepage, `play.html` is the starter map, `maps.html` is the gallery, `player.html` is a player's page, and `index.html` is the game and the editor.
+// `home.html` is the homepage, `play.html` is the starter map, `maps.html` is the gallery, `player.html` is a player's page, `privacy.html` says what is counted, and `index.html` is the game and the editor.
 const pageFilesPlugin = {
   name: 'page-files',
   enforce: 'post',
   configureServer({ middlewares }) {
     middlewares.use((request, _, next) => {
       const url = new URL(request.url, siteUrl), page = pageAt(url);
-      if (url.pathname === '/' || page === 'maps' || page === 'player') request.url = `/${page}.html${url.search}`;
+      if (url.pathname === '/' || page === 'maps' || page === 'player' || page === 'privacy') request.url = `/${page}.html${url.search}`;
       next();
     });
   },
@@ -43,8 +43,8 @@ const pageFilesPlugin = {
     for (const name of ['index', 'home']) { files[name] = bundle[`${name}.html`].source; delete bundle[`${name}.html`]; }
     const emit = (name, source) => this.emitFile({ type: 'asset', fileName: `${name}.html`, source });
     for (const [path, page] of Object.entries(PAGES)) {
-      // The files for the starter map and the gallery already have the right names.
-      if (page !== 'play' && page !== 'maps') emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
+      // The files for the starter map, the gallery and the privacy page already have the right names.
+      if (!['play', 'maps', 'privacy'].includes(page)) emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
     }
     // A map or replay that was shared as a link is only for the people who have it.
     for (const name of ['map', 'replays']) emit(name, files.index.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'));
@@ -65,5 +65,5 @@ const oldLinksPlugin = {
 
 export default defineConfig({
   plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin, oldLinksPlugin],
-  build: { rollupOptions: { input: ['index.html', 'home.html', 'play.html', 'maps.html', 'player.html'] } },
+  build: { rollupOptions: { input: ['index.html', 'home.html', 'play.html', 'maps.html', 'player.html', 'privacy.html'] } },
 });
