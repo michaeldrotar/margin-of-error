@@ -10,14 +10,17 @@
 <li><strong>Draft:</strong> every page starts private. Changes are kept on the device right away and saved to the account within a minute. Choosing <strong>Save</strong>, leaving the window or closing it saves sooner.</li>
 <li><strong>Beat it:</strong> the editor shows whether the page is beaten next to <strong>Publish</strong>. A change that could affect that means beating it again, and undoing back to a beaten version counts. Titles, notes, names, layers and groups don’t matter.</li>
 <li><strong>Publish:</strong> follow a checklist to sign in, save the page and beat it, with a button for the next step. Then list the page in the gallery at <code>/maps</code>, with a short <code>/maps/&lt;id&gt;</code> link. The published version stays up while its maker edits, until they beat and publish the new one.</li>
-<li><strong>Unpublish:</strong> take the page out of the gallery. It stays beaten.</li></ul>
+<li><strong>Unpublish:</strong> take the page out of the gallery. It stays beaten.</li>
+<li><strong>Share a replay:</strong> choose <strong>Copy link</strong> on a finished level. Signed-in players get a short <code>/replays/&lt;id&gt;</code> link, once the server has confirmed the win. A guest’s link carries the whole replay after the <code>#</code>, and nothing is uploaded.</li></ul>
 <h2 id="services">2. Services and limits</h2><table><tr><th>Service</th><th>Does</th><th>Free each month</th></tr>
 <tr><td><a href="https://clerk.com/pricing">Clerk</a></td><td>Sign-in</td><td>50,000 returning users</td></tr>
-<tr><td><a href="https://www.convex.dev/pricing">Convex</a></td><td>Stores pages and enforces who can see them</td><td>1M calls, 1 GB of reads and writes, 0.5 GB stored</td></tr>
+<tr><td><a href="https://www.convex.dev/pricing">Convex</a></td><td>Stores pages and replays, confirms wins and enforces who can see what</td><td>1M calls, 1 GB of reads and writes, 0.5 GB stored, 20 GB-hours of actions</td></tr>
 <tr><td><a href="https://vercel.com/docs/plans/hobby">Vercel Hobby</a></td><td>Hosts the site, for non-commercial use</td><td>100 GB of transfer, 1M requests</td></tr></table>
 <p>To stay inside them, each editor saves at most about once a minute while someone draws, however many changes they make. A save uses roughly 10 KB for a typical account, so 1 GB covers about 100,000 saves. That is more than 1,600 hours of steady drawing a month between everyone, or 16 hours each for 100 people. An account holds up to 200 pages.</p>
+<p>A typical replay takes a few kilobytes to store and under a second to confirm, and 1,024 attempts with 47 minutes of key presses take about 11 seconds. The free 20 GB-hours cover about 40 hours of confirming a month. An account can have up to 200 replays confirmed, of up to 128 KB each, and the server turns down any that would take it more than about half a minute.</p>
 <h2 id="how">3. How it works</h2><ul>
 <li>Clerk gives the browser a short-lived signed pass. Convex checks it, and <a href="../convex/maps.js">convex/maps.js</a> decides what that player can see and change.</li>
+<li>To keep a replay online, <a href="../convex/replayUploads.js">convex/replayUploads.js</a> reruns its key presses with the game’s own engine and refuses it unless they win. It stores the same data that replay files and links hold. <a href="../convex/replays.js">convex/replays.js</a> notes which published map the run was on, if it matches the version that is published.</li>
 <li>Pages save on the device first, then <a href="../src/sync.js">src/sync.js</a> sends them to the account. If two devices edit the same page, both versions are kept.</li>
 <li>The editor compares only what affects play to tell whether a page is still beaten, and tells the server. The server trusts it, so someone who tampers with the editor could publish a map they haven’t beaten. The site’s owner can take a map down.</li>
 <li>Accounts switch on only where the addresses of both services are set, which acts as the feature flag. Without them, the game is guest-only.</li></ul>
@@ -35,6 +38,7 @@
 <li>Rename the page. It stays beaten. Then move a block. The private window still shows the published version, and the new one has to be beaten before it can replace it.</li>
 <li>Unpublish it. It leaves the gallery and stays beaten.</li>
 <li>Sign out, draw two pages, sign in and choose <strong>Not now</strong>. Both are under <strong>Only on this device</strong> in <strong>Pages</strong>. Add one, sign out, and only the other is still there.</li>
+<li>Beat a published map while signed in. Choose <strong>Share replay</strong>, then <strong>Copy link</strong>. Open the short link in a private window, choose <strong>Play this map</strong>, beat it and share that run. Its link carries the replay after the <code>#</code>.</li>
 <li>Open the homepage, <code>/maps</code> and <code>/play</code>. Each one shows whether you are signed in.</li></ol>
 <h2 id="live">6. Live services</h2><ul>
 <li><a href="https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559">Convex</a> holds the live database. It accepts sign-ins from <code>clerk.playmarginoferror.com</code>.</li>
