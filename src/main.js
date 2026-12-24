@@ -19,7 +19,7 @@ import { drawEnding, planEnding, progress } from './ending.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
 import { encodeReplay, REPLAY_EXTENSION, replayLink } from './replay-format.js';
 import { inEditor, mapAt, pageAt, starterAt } from './routes.js';
-import { cloudReady, loadMap, mapLink, playerLink } from './cloud.js';
+import { cloudReady, loadMap, mapLink, playerLink, showLink, viewLink } from './cloud.js';
 import { uploadReplay } from './online-replays.js';
 import { isOldCode } from './old-codes.js';
 import { canOpen, openFile, openText } from './open.js';
@@ -53,11 +53,16 @@ let sync = null, cloud = null, player = null;
 const removed = new Set();
 const notebook = standalone ? null : openNotebook();
 // A player's own map opens as their page, ready to edit.
-if (notebook && findOwnPage(notebook.pages) >= 0) {
-  notebook.active = findOwnPage(notebook.pages);
+function openOwnPage(id) {
+  const index = notebook ? findOwnPage(notebook.pages, id) : -1;
+  if (index < 0) return false;
+  notebook.active = index;
   history.replaceState(null, '', '/editor');
+  return true;
 }
-const sharedMap = mapAt(location) ? await openSharedMap() : null;
+// Older links hold the page's own ID, so they open it without asking the server.
+const linkedMap = mapAt(location) && !openOwnPage(mapAt(location)) ? await openSharedMap() : null;
+const sharedMap = linkedMap && !openOwnPage(linkedMap.page) ? linkedMap : null;
 // Someone else's map in the editor can be looked at and played, but not changed or saved.
 const viewing = !!sharedMap && !standalone;
 const keys = new Set(), brushDirections = new Map();
@@ -90,7 +95,7 @@ async function openSharedMap() {
   return new Promise(() => {});
 }
 
-function findOwnPage(pages) { return pages.findIndex(({ cloud }) => cloud && cloud.id === mapAt(location)); }
+function findOwnPage(pages, id) { return pages.findIndex(({ cloud }) => cloud && cloud.id === id); }
 
 // `beaten` holds the gameplay of each version that the player has beaten, so that undoing back to one counts.
 function pageDraft(level, cloud, beaten) {
@@ -1543,7 +1548,7 @@ async function openIfOwn() {
     async onPages({ maps }) {
       const draft = maps.some(({ page }) => page === id) && await own.load(id);
       if (draft) openMyPages(pages => {
-        const index = findOwnPage(pages);
+        const index = findOwnPage(pages, id);
         return index >= 0 ? index : pages.push(pageDraft(parseLevel(draft.text), { id, ...draft, known: true })) - 1;
       });
     },
@@ -1684,7 +1689,7 @@ function refreshSharing() {
     : current ? 'Everyone can find it on the Maps page. Changes you make stay private until you publish them.'
     : 'People are playing the version you published before your changes.';
   $('published-link').hidden = $('unpublish').hidden = !sharing;
-  if (sharing) $('map-link').value = mapLink(sharing.page);
+  if (sharing) $('map-link').value = mapLink(sharing.address);
   $('publish-steps').hidden = current;
   if (publishDialog.open && !current) refreshSteps(steps);
   $('publish-page').textContent = sharing ? 'Publish changes' : 'Publish';
@@ -2155,10 +2160,11 @@ function frame(now) {
 if (sharedMap) {
   document.title = `${sharedMap.title} — Margin of Error`;
   $('map-maker').textContent = `By ${sharedMap.maker}`;
-  $('map-maker').href = playerLink(sharedMap.maker);
+  $('map-maker').href = playerLink(sharedMap.makerAddress);
   $('map-maker').hidden = false;
   $('editor-link').textContent = 'View in editor';
-  $('editor-link').href = `/editor/${sharedMap.page}`;
+  $('editor-link').href = viewLink(sharedMap.address);
+  showLink((viewing ? viewLink : mapLink)(sharedMap.address));
 }
 if (viewing) {
   document.body.classList.add('viewing');

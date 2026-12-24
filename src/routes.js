@@ -14,7 +14,8 @@ export const PAGES = {
 };
 // The level that an address such as `/play/baby-steps` opens.
 export const starterAt = ({ pathname }) => PAGES[pathname] === 'level' ? pathname.slice('/play/'.length) : undefined;
-// The ID in a published map's address. `/maps/abcdefgh12` plays the map, and `/editor/abcdefgh12` shows it in the editor.
+// The last part of a published map's address. `/maps/7WHD2XQ-stairs` plays the map, and `/editor/7WHD2XQ-stairs` shows it in the editor.
+// `addresses.js` reads the key in it. Older links hold the page's own ID instead, such as `/maps/abcdefgh12`.
 export const mapAt = ({ pathname }) => pathname.match(/^\/(?:maps|editor)\/([^/]+)$/)?.[1];
 // The same part of the first link in some pasted text, or undefined when it isn't to a map. The link may lack its `https://`.
 export function linkedMap(text) {
@@ -23,7 +24,7 @@ export function linkedMap(text) {
   catch { /* It isn't a link. */ }
 }
 export const inEditor = ({ pathname }) => /^\/editor(\/|$)/.test(pathname);
-// The name in a player's address, such as `/players/Ada%20L`.
+// The last part of a player's address, such as `/players/7WHD2XQ-ada`. Older links hold only the name, such as `/players/Ada%20L`.
 export function playerAt({ pathname }) {
   const name = pathname.match(/^\/players\/([^/]+)$/)?.[1];
   try { return name && decodeURIComponent(name); }

@@ -83,6 +83,7 @@ test('a guest follows the steps to publish a page and replaces it with a new ver
   await friend.goto('/maps');
   await friend.getByRole('link', { name, exact: true }).click();
   await expect(playfield).toHaveAccessibleDescription(name);
+  await expect(friend).toHaveURL(new RegExp(`/maps/[A-Z0-9]{7}-stroll-${id}$`));
   // The maker's name leads to their page, and the maker gets there from the account menu.
   await friend.getByRole('link', { name: `By Maker ${id}` }).click();
   await expect(friend.getByRole('heading', { name: `Maker ${id}` })).toBeVisible();

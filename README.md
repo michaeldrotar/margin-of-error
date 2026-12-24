@@ -15,14 +15,22 @@ npm run dev -- --port 4173
 | [`/play`](http://127.0.0.1:4173/play) | The level map, where you travel from one starter level to the next. |
 | [`/play/baby-steps`](http://127.0.0.1:4173/play/baby-steps) | One starter level. Each has its own address. |
 | [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. |
-| [`/maps`](http://127.0.0.1:4173/maps) | The gallery of published maps. `/maps/<id>` plays one. |
-| `/players/<name>` | A player’s name and published maps. Capital letters don’t matter in the address. |
-| `/editor/<id>` | A published map in the editor. It’s read-only, unless it’s your own. |
+| [`/maps`](http://127.0.0.1:4173/maps) | The gallery of published maps. `/maps/<key>-<title>` plays one. |
+| `/players/<key>-<name>` | A player’s name and published maps. |
+| `/editor/<key>-<title>` | A published map in the editor. It’s read-only, unless it’s your own. |
 | [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
 | [`/privacy`](http://127.0.0.1:4173/privacy) | What gets counted, who keeps it and how to turn it off. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with **Mind the margin**, a page that uses every kind of tile, alongside your own pages. |
 
 [src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [player.html](player.html) is a player’s page, [privacy.html](privacy.html) is the privacy page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
+
+### Addresses with a key
+
+The address of a map or player is a key and a readable name, such as `/maps/7WHD2XQ-mind-the-margin`. The server picks the key, which never changes, and only the key is used to look things up. The name follows the current title or player name. If it is missing, out of date or wrong, the page still opens and the address bar changes to the current address. Keys are 7 characters long, leave out lookalikes and vowels, and work in capitals or lower case. Names keep only letters and digits from A to Z and 0 to 9, without accents, up to 40 characters. A name with none of those, such as `🐙`, leaves only the key.
+
+A map has a key from when it is first published. `/maps/<id>` and `/editor/<id>`, with the page’s own 10-character ID, open the same map. `/players/<name>` opens whoever has that name. A player who was linked to by name before they had a key keeps that name in links after a rename, and nobody else can take it.
+
+To add another kind of address, give its table an `addressKey` field and a `by_addressKey` index. [convex/addresses.js](convex/addresses.js) hands out and finds keys, and [src/addresses.js](src/addresses.js) makes and reads the addresses.
 
 The pictures on the homepage are the game itself, playing a recorded replay. To change what they show, finish a level, choose **Share replay**, then **Export replay**, and save the file as [src/demo.moe-replay](src/demo.moe-replay). The close-ups in [src/home.js](src/home.js) name the attempt and the moment each one shows. With reduced motion turned on, the pictures hold still until you choose **Play the demo**.
 
@@ -30,11 +38,11 @@ The pictures on the homepage are the game itself, playing a recorded replay. To 
 
 Everything works without an account, and a guest's pages stay on their device. Every page of the site has a **Sign in** button, for Google or an email code. Signing in from the editor offers to move those pages to the account. Any that you leave are listed under **Only on this device** in **Pages**, where **Add to account** moves one at a time. Every change is kept on the device right away. It goes to the account within a minute, or sooner when you choose **Save**, leave the window or close it, and then shows up on every device that is signed in. If two devices change the same page before either one saves, both versions are kept as separate pages.
 
-Pages are private until you publish them, which lists the page in the gallery at `/maps` and gives it a short `/maps/<id>` link. **Share** shows what a page still needs before you can **Publish** it, with a button for the next step: sign in, save it to your account, then beat it in **Play test**. Next to **Share**, the editor shows whether the page is beaten, published, or has changes that aren’t published yet. A change that could affect that means beating it again, and undoing back to a version you beat makes it beaten again. Titles, notes, names, layers and groups don't count.
+Pages are private until you publish them, which lists the page in the gallery at `/maps` and gives it a short link. **Share** shows what a page still needs before you can **Publish** it, with a button for the next step: sign in, save it to your account, then beat it in **Play test**. Next to **Share**, the editor shows whether the page is beaten, published, or has changes that aren’t published yet. A change that could affect that means beating it again, and undoing back to a version you beat makes it beaten again. Titles, notes, names, layers and groups don't count.
 
 Changing a published page leaves the published version up until you beat and publish the new one. **Unpublish** takes the page out of the gallery and stops its link.
 
-Each player who has chosen a name has a page at `/players/<name>` with their published maps, newest first. A maker’s name links to it in the gallery and above a map, and **Your player page** in the account menu opens your own. Everyone’s page shows only their name and published maps. A name can’t be `.`, `..` or `index`, or end in `.html`, because those don’t work in an address.
+Each player who has chosen a name has a page at `/players/<key>-<name>` with their published maps, newest first. A maker’s name links to it in the gallery and above a map, and **Your player page** in the account menu opens your own. Everyone’s page shows only their name and published maps.
 
 ### Look inside a published map
 
@@ -53,7 +61,7 @@ Clerk's session token needs the claim `"aud": "convex"`. In Clerk's development 
 
 ### Deploy the database
 
-The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<id>"}'`.
+The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<key>"}'`.
 
 ## Count how the game gets played
 
