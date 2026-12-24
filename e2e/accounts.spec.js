@@ -6,17 +6,20 @@ import { strollLevel } from './stroll.js';
 // Signs in for real, so it needs a local database (`npx convex dev`). Clerk's development copy accepts this code for test addresses.
 const { VITE_CONVEX_URL } = loadEnv('development', process.cwd());
 test.skip(!VITE_CONVEX_URL?.includes('127.0.0.1'), 'Accounts are not set up for local testing.');
-// Clerk's development copy holds 100 accounts, so each test deletes the ones it makes. Signing in again works wherever the test stopped.
-const emails = new Set();
+// Clerk's development copy holds 100 accounts, so each test deletes the ones it makes. Clerk turns away frequent sign-ins,
+// so this carries on from the test's own one, unless the test signed out.
+const accounts = new Map();
 test.afterEach(async ({ browser }) => {
-  for (const email of emails) {
-    const context = await browser.newContext(), page = await context.newPage();
+  for (const [email, storageState] of accounts) {
+    const context = await browser.newContext({ storageState }), page = await context.newPage();
     await page.goto('/');
-    await signIn(page, email);
-    await page.evaluate(() => window.Clerk.user.delete());
+    await page.waitForFunction(() => window.Clerk?.loaded);
+    if (await page.evaluate(() => !window.Clerk.user)) await signIn(page, email);
+    // Signing in can reload the page, so this waits for whichever one has the player.
+    await page.waitForFunction(() => window.Clerk?.user?.delete().then(() => true));
     await context.close();
   }
-  emails.clear();
+  accounts.clear();
 });
 test.setTimeout(60_000);
 test.use({ actionTimeout: 8_000 });
@@ -26,14 +29,18 @@ const title = page => page.getByRole('textbox', { name: 'Page title' });
 const dialog = (page, name) => page.getByRole('dialog', { name });
 
 async function signIn(page, email, button = page.getByRole('button', { name: 'Sign in' })) {
-  emails.add(email);
+  accounts.set(email);
   await button.click();
   await page.locator('.cl-modalContent input[name=identifier]').fill(email);
   const sent = page.waitForResponse(/\/prepare_(first_factor|verification)/);
   await page.locator('.cl-modalContent .cl-formButtonPrimary').click();
   await sent;
+  // Clerk opens the page again once the player is in.
+  const reopened = page.waitForEvent('load', { timeout: 20_000 });
   await page.locator('.cl-modalContent input[autocomplete=one-time-code]').first().pressSequentially(CODE);
-  await expect(page.getByRole('button', { name: 'Sign in' })).toBeHidden({ timeout: 20_000 });
+  await reopened;
+  await page.waitForFunction(() => window.Clerk?.user);
+  accounts.set(email, await page.context().storageState());
 }
 async function rename(page, name) { await title(page).fill(name); await title(page).press('Tab'); }
 // Adds a page with a short walk to the door.
@@ -193,7 +200,7 @@ test('guest pages stay on the device until they are added to the account', async
     await page.goto(address);
     await expect(page.locator('#account').getByRole('button', { name: /user (menu|button)/i })).toBeVisible({ timeout: 15_000 });
   }
-  await page.evaluate(() => window.Clerk.signOut());
+  await page.evaluate(() => { window.Clerk.signOut(); });
   await expect(page.getByRole('button', { name: 'Sign in' })).toBeEnabled({ timeout: 15_000 });
 
   // The page that was added is in the account only.
