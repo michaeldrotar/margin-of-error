@@ -94,15 +94,18 @@ test('a guest follows the steps to publish a page and replaces it with a new ver
   await expect(own.getByRole('heading', { name: `Maker ${id}` })).toBeVisible();
   await own.close();
 
-  // Another device gets the page and that it was beaten.
+  // Another device gets the page and that it was beaten. The map's own address in the editor opens it to edit, once its maker signs in.
   const devices = await browser.newContext(), phone = await devices.newPage();
-  await phone.goto('/editor');
+  await phone.goto(friend.url().replace('/maps/', '/editor/'));
+  await expect(phone.getByRole('button', { name: 'Add to my pages' })).toBeVisible();
   await signIn(phone, email);
-  await expect(title(phone)).toHaveValue(name, { timeout: 15_000 });
+  await expect(phone).toHaveURL(/\/editor$/, { timeout: 15_000 });
+  await expect(title(phone)).toHaveValue(name);
   await expect(phone.locator('#beaten')).toHaveText('Beaten');
 
   // A new title arrives once it is saved, and the page stays beaten.
   const save = phone.locator('#save');
+  await expect(save).toHaveAccessibleDescription(/^Saves every minute/);
   await expect(save).toHaveText('Saved');
   await rename(phone, `Better ${name}`);
   await expect(save).toHaveText('Save');

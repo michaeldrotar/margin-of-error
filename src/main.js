@@ -18,7 +18,7 @@ import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetT
 import { drawEnding, planEnding, progress } from './ending.js';
 import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.js';
 import { decodeReplay, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayLink } from './replay-format.js';
-import { mapAt, pageAt } from './routes.js';
+import { inEditor, mapAt, pageAt } from './routes.js';
 import { cloudReady, loadMap, mapLink, playerLink } from './cloud.js';
 import { openReplayText, uploadReplay } from './online-replays.js';
 import { lastPlayer, linkOwnPage, showAccount, signIn } from './session.js';
@@ -35,20 +35,28 @@ const SKIP_WRITE_TIME = .09, CIRCLE_TIME = .21;
 const skipEnding = $('skip-replay'), watchEnding = $('watch-replay'), retryLevel = $('retry-level');
 const endingButtons = [skipEnding, watchEnding, retryLevel];
 const params = new URLSearchParams(location.search);
-const standalone = pageAt(location) !== 'editor', replayPage = pageAt(location) === 'replay';
+const standalone = !inEditor(location), replayPage = pageAt(location) === 'replay';
 if (standalone) document.body.classList.add('playing', 'standalone');
-const sharedMap = mapAt(location) ? await openSharedMap() : null;
 const DRAFT = 'margin-of-error:page:v1';
 const NOTEBOOK = 'margin-of-error:notebook:v1';
 // The last player to sign in on this device. Their pages show right away, while sign-in is still loading.
 let account = standalone ? null : lastPlayer();
 let sync = null, cloud = null, player = null;
 const removed = new Set();
+const notebook = standalone ? null : openNotebook();
+// A player's own map opens as their page, ready to edit.
+if (notebook && findOwnPage(notebook.pages) >= 0) {
+  notebook.active = findOwnPage(notebook.pages);
+  history.replaceState(null, '', '/editor');
+}
+const sharedMap = mapAt(location) ? await openSharedMap() : null;
+// Someone else's map in the editor can be looked at and played, but not changed or saved.
+const viewing = !!sharedMap && !standalone;
 const keys = new Set(), brushDirections = new Map();
-const { pages, active } = standalone ? { pages: [pageDraft(sharedMap?.level ?? sampleLevel(), sharedMap && { id: sharedMap.page })], active: 0 } : openNotebook();
+const { pages, active } = standalone || viewing ? { pages: [pageDraft(sharedMap?.level ?? sampleLevel(), sharedMap && { id: sharedMap.page })], active: 0 } : notebook;
 let pageIndex = active;
 let { level, activeLayer, undo, redo } = pages[pageIndex];
-let tool = 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), layerView = 'stack';
+let tool = viewing ? 'select' : 'paint', brush = TYPES.BLOCK, mode = 'edit', selection = new Set(), layerView = 'stack';
 let triggerId = null, gesture = null, drag = null, hover = null, game = null, stage, deaths = 0, dirty = true;
 let marquee = null, layerDrag = null, itemDrag = null, layerRangeAnchor = null, treeRevision = 0, renderedTree = -1;
 let clickedTrigger = null;
@@ -56,7 +64,7 @@ let canvasView = { x: 0, y: 0, width: level.width, height: level.height };
 let attempt = null, attempts = [], tear = null, recap = null, replayReturn = null;
 let preview = null;
 let sidePanel = 'layers';
-let message = 'Draw a group, select it, or play-test the page.', fileBusy = false;
+let message = viewing ? 'Select anything to see how it works, or play-test the page.' : 'Draw a group, select it, or play-test the page.', fileBusy = false;
 let inTheWay = [];
 
 function loadDraft() {
@@ -73,6 +81,8 @@ async function openSharedMap() {
   location.replace('/maps?missing=1');
   return new Promise(() => {});
 }
+
+function findOwnPage(pages) { return pages.findIndex(({ cloud }) => cloud && cloud.id === mapAt(location)); }
 
 // `beaten` holds the gameplay of each version that the player has beaten, so that undoing back to one counts.
 function pageDraft(level, cloud, beaten) {
@@ -125,12 +135,16 @@ function storeDraft() {
 }
 // `text: null` marks a page with changes that the account doesn't have yet.
 function storeNotebook() {
+  if (viewing) return false;
   syncPage();
+  return storePages(pages, pageIndex);
+}
+function storePages(pages, active) {
   const cloud = account && {
     cloud: pages.map(({ level, cloud: { id, revision, beaten, text, placeholder } }) => ({ id, revision, beaten, placeholder, ...(text !== stringifyLevel(level) && { text: null }) })),
     removed: [...removed],
   };
-  return writeNotebook(notebookKey(), pages, { active: pageIndex, ...cloud });
+  return writeNotebook(notebookKey(), pages, { active, ...cloud });
 }
 function writeNotebook(key, pages, details) {
   try { localStorage.setItem(key, JSON.stringify({ pages: pages.map(page => toWire(page.level)), beaten: pages.map(isBeaten), ...details })); return true; }
@@ -143,6 +157,7 @@ function isBeaten(page) {
   if (page.cloud?.beaten && page.cloud.text === textOf(page)) page.beaten.add(gameplay);
   return page.beaten.has(gameplay);
 }
+function canEdit() { return mode === 'edit' && !viewing; }
 function setMessage(text) { message = text; $('message').textContent = text; }
 function invalidate() { dirty = true; }
 function currentTrigger() { return triggerId === null ? null : findTrigger(level, triggerId); }
@@ -198,6 +213,7 @@ function recordChange(before, text) {
   storeDraft(); updateCodeSize(); refresh(); return true;
 }
 function change(action, resultMessage) {
+  if (viewing) return false;
   const before = cloneLevel(level); action(); return recordChange(before, resultMessage);
 }
 function restoreHistory(source, target) {
@@ -391,6 +407,7 @@ contextMenu.addEventListener('keydown', event => {
 });
 
 function renameInline(button, value, label, save, allowEmpty = false, maxLength = MAX_ITEM_NAME) {
+  if (viewing) return;
   const input = document.createElement('input');
   input.className = 'inline-name';
   input.value = value;
@@ -586,7 +603,7 @@ function buildLayerTree() {
     select.type = 'button';
     select.className = 'layer-select';
     select.dataset.layerFocus = `layer-${layer.id}`;
-    select.title = 'Double-click to rename. Drag to reorder. Right-click for more.';
+    select.title = viewing ? '' : 'Double-click to rename. Drag to reorder. Right-click for more.';
     const preview = document.createElement('canvas');
     preview.width = 120;
     preview.height = 68;
@@ -616,7 +633,7 @@ function buildLayerTree() {
     });
     renameOnDoubleClick(select, renameLayer);
     select.addEventListener('contextmenu', event => {
-      if (mode !== 'edit') return;
+      if (!canEdit()) return;
       activeLayer = layer.id;
       refresh();
       showContextMenu(event, [
@@ -642,7 +659,7 @@ function buildLayerTree() {
       button.setAttribute('aria-label', `Select ${itemName}, ${suffix}`);
       const [trigger] = item.triggers;
       const singleTrigger = item.triggers.length === 1 ? trigger : null;
-      button.title = `${itemName} · ${suffix}. ${singleTrigger ? 'Double-click for the Trigger tool. F2 to rename.' : 'Double-click to rename.'} Right-click for more.`;
+      button.title = viewing ? `${itemName} · ${suffix}` : `${itemName} · ${suffix}. ${singleTrigger ? 'Double-click for the Trigger tool. F2 to rename.' : 'Double-click to rename.'} Right-click for more.`;
       button.dataset.layerFocus = `item-${item.key}`;
       const child = document.createElement('div');
       child.className = 'layer-child';
@@ -681,7 +698,7 @@ function buildLayerTree() {
       }, true);
       renameOnDoubleClick(button, rename, singleTrigger ? () => focusTrigger(singleTrigger.id) : undefined);
       button.addEventListener('contextmenu', event => {
-        if (mode !== 'edit') return;
+        if (!canEdit()) return;
         activeLayer = layer.id;
         showSelectionMenu(event, item.key);
       });
@@ -704,10 +721,10 @@ function refreshLayers(trigger) {
   if (renderedTree !== treeRevision) buildLayerTree();
   for (const { id, row, select, localItems, childRows } of treeRows) {
     row.classList.toggle('active', id === activeLayer);
-    row.draggable = mode === 'edit' && !row.querySelector('input');
+    row.draggable = canEdit() && !row.querySelector('input');
     select.setAttribute('aria-pressed', String(localItems.length > 0 && localItems.every(item => selection.has(item.key))));
     for (const { item, button, child } of childRows) {
-      child.draggable = mode === 'edit' && !child.querySelector('input');
+      child.draggable = canEdit() && !child.querySelector('input');
       button.setAttribute('aria-pressed', String(selection.has(item.key)));
       if (tool === 'trigger' && trigger && item.triggers.includes(trigger)) button.setAttribute('aria-current', 'true');
       else button.removeAttribute('aria-current');
@@ -778,6 +795,7 @@ function selectConnectionItem(item) {
 // The item highlighted in an open Add connection list.
 let suggestedKey = null;
 const cueSheet = createCueSheet({
+  locked: viewing,
   focusTrigger, editConnection, preview: startPreview,
   highlightItem(key) { suggestedKey = key; invalidate(); },
   setRepeat(trigger, repeat) {
@@ -893,7 +911,10 @@ function refresh() {
   $('undo').disabled = !undo.length || mode === 'play'; $('redo').disabled = !redo.length || mode === 'play';
   $('copy-items').disabled = !selection.size || mode !== 'edit';
   $('paste-items').disabled = mode !== 'edit';
-  const hints = {
+  const hints = viewing ? {
+    select: 'Click an item or drag a box to select. Alt/Option-click to cycle through overlaps.',
+    trigger: trigger ? 'Arrows show where this trigger moves things. Click another trigger to switch, or click empty space to return to Select.' : 'Click a trigger to see what it moves.',
+  } : {
     paint: 'Overlap matching tiles to join groups. Paint over other tiles to replace them.',
     select: 'Drag an item to move it, or start in empty space to box-select. Alt/Option-click to cycle through overlaps.',
     trigger: trigger ? 'Drag tiles to set their destinations. Click another trigger to switch, or click empty space to return to Select.' : 'Click a trigger to edit its destinations.',
@@ -970,7 +991,7 @@ function showSelectionMenu(event, key) {
 const layerMoves = [['front', 'Bring to front'], ['forward', 'Bring forward'], ['backward', 'Send backward'], ['back', 'Send to back']];
 // Moves the selection by whole layers with its spacing intact. The active layer follows it.
 function moveSelectionLayer(shift) {
-  if (!selection.size || mode !== 'edit' || gesture) return;
+  if (!selection.size || !canEdit() || gesture) return;
   const before = cloneLevel(level), result = moveSelectionLayers(level, selection, shift);
   if (result?.moved) {
     const destinations = [...result.moved.values()];
@@ -997,7 +1018,7 @@ function clearMoveError() {
 }
 for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => { clearMoveError(); stopPreview(); }, true);
 function setTool(next) {
-  if (mode !== 'edit' || gesture) return;
+  if (mode !== 'edit' || gesture || viewing && next === 'erase') return;
   tool = next;
   if (next === 'erase') { selection.clear(); setActiveTrigger(null); }
   refresh();
@@ -1151,7 +1172,7 @@ canvas.addEventListener('dblclick', event => {
   if (findTrigger(level, clickedTrigger)?.cells.some(cell => cell.x === x && cell.y === y)) focusTrigger(clickedTrigger);
 });
 canvas.addEventListener('contextmenu', event => {
-  if (mode !== 'edit' || gesture) return;
+  if (!canEdit() || gesture) return;
   const { x, y } = cellFromPointer(event), hit = pick(x, y);
   if (hit) activeLayer = hit.layer;
   showSelectionMenu(event, hit?.key);
@@ -1163,7 +1184,7 @@ canvas.addEventListener('pointermove', event => {
     if (gesture.kind === 'move') {
       const { start, offset } = gesture, dx = c.x - start.x, dy = c.y - start.y;
       gesture.travelled ||= !!(dx || dy);
-      drag = dx || dy ? { x: dx + (offset?.x ?? 0), y: dy + (offset?.y ?? 0) } : null;
+      drag = !viewing && (dx || dy) ? { x: dx + (offset?.x ?? 0), y: dy + (offset?.y ?? 0) } : null;
     }
     else if (gesture.kind === 'box') marquee = box(gesture.start, c);
     else {
@@ -1224,6 +1245,7 @@ function endGesture(event, cancelled = false) {
   if (!recordChange(current.before, result[current.kind])) refresh();
 }
 function moveSelected(x, y, before = cloneLevel(level), connect = tool === 'trigger') {
+  if (viewing) return;
   const trigger = connect && currentTrigger();
   if (connect && (!trigger || !selectedObjects(level, selection).some(tile => isMovable(tile.type)))) return;
   const changed = trigger ? moveDestinations(level, trigger, selection, x, y) : moveSelection(level, selection, x, y);
@@ -1554,6 +1576,31 @@ function openAccountNotebook(user) {
   sync = createSync({ api: cloud, notebook: accountNotebook, onStatus: showSaving });
 }
 
+// Leaves someone else's map for the player's own pages. `choose` gets those pages, and returns the place of the one to open.
+function openMyPages(choose) {
+  account = lastPlayer();
+  const { pages } = openNotebook();
+  if (!storePages(pages, choose(pages))) { setMessage(message); return; }
+  $('add-to-pages').disabled = true;
+  location.replace('/editor');
+}
+$('add-to-pages').addEventListener('click', () => openMyPages(pages => pages.push(copyPage(sharedMap.level, pages)) - 1));
+// The account knows which maps are the player's own, even if this device doesn't have the page yet.
+async function openIfOwn() {
+  const { openAccount } = await import('./account.js');
+  const own = await openAccount(), id = sharedMap.page;
+  own.follow({
+    onUser() {},
+    async onPages({ maps }) {
+      const draft = maps.some(({ page }) => page === id) && await own.load(id);
+      if (draft) openMyPages(pages => {
+        const index = findOwnPage(pages);
+        return index >= 0 ? index : pages.push(pageDraft(parseLevel(draft.text), { id, ...draft, known: true })) - 1;
+      });
+    },
+  });
+}
+
 let signInProblem;
 async function startAccount() {
   $('account-actions').hidden = false;
@@ -1676,7 +1723,7 @@ function playToPublish() {
 }
 
 function refreshSharing() {
-  if (standalone || !cloudReady) return;
+  if (standalone || viewing || !cloudReady) return;
   const page = activePage(), beaten = isBeaten(page), sharing = published(page), current = !!sharing && !sharing.changed && page.cloud.text === textOf(page);
   $('beaten').textContent = beaten ? 'Beaten' : 'Not beaten';
   $('beaten').title = beaten ? 'You beat this version of the page.' : 'Beat this page in Play test to publish it. Changing the title or note doesn’t undo a win.';
@@ -1735,7 +1782,7 @@ function selectionText() {
 }
 
 function pasteText(text) {
-  if (mode !== 'edit' || fileBusy || codeDialog.open) return;
+  if (!canEdit() || fileBusy || codeDialog.open) return;
   if (text.trimStart().startsWith('MOE:')) {
     showMapCodes(text);
     return;
@@ -1808,7 +1855,7 @@ function exitPlay() {
   if (standalone) return;
   if (mode !== 'play') return;
   mode = 'edit'; game = null; attempt = null; attempts = []; recap = null; tear = null; discarded.hidden = true;
-  keys.clear(); selection.clear(); message = 'Back to the page. Your authored objects are unchanged.'; refresh(); $('edit-mode').blur(); sync?.edited();
+  keys.clear(); selection.clear(); message = viewing ? 'Back to the page.' : 'Back to the page. Your authored objects are unchanged.'; refresh(); $('edit-mode').blur(); sync?.edited();
   if (playingToPublish && isBeaten(activePage())) showPublish();
   playingToPublish = false;
 }
@@ -2009,7 +2056,7 @@ window.addEventListener('keydown', event => {
   if (mode === 'edit' && event.code === 'KeyG' && !event.repeat) { event.preventDefault(); groupSelection(); }
   if (mode === 'edit' && event.code === 'KeyR' && !event.repeat) { event.preventDefault(); rotateTiles(); }
   const brushButton = paletteKeys.get(event.key.toLowerCase());
-  if (mode === 'edit' && brushButton) {
+  if (canEdit() && brushButton) {
     event.preventDefault();
     brushButton.click();
   }
@@ -2136,6 +2183,16 @@ if (sharedMap) {
   $('map-maker').textContent = `By ${sharedMap.maker}`;
   $('map-maker').href = playerLink(sharedMap.maker);
   $('map-maker').hidden = false;
+  $('editor-link').textContent = 'View in editor';
+  $('editor-link').href = `/editor/${sharedMap.page}`;
+}
+if (viewing) {
+  document.body.classList.add('viewing');
+  $('view-credit').textContent = `“${sharedMap.title}” by ${sharedMap.maker}. Look around and play test it. To change it, add a copy to your pages.`;
+  $('view-banner').hidden = false;
+  $('tools').querySelector('h2').textContent = 'Look around';
+  $('edit-mode').textContent = 'Look';
+  $('title').readOnly = pageNote.readOnly = $('pages-tab').hidden = true;
 }
 if (standalone) {
   $('editor-link').hidden = false;
@@ -2148,5 +2205,6 @@ if (standalone) {
 openLinkedReplay();
 $('maps-link').hidden = !cloudReady;
 showAccount($('account'));
-if (!standalone && cloudReady) startAccount();
+if (viewing) openIfOwn().catch(() => { /* The map stays open to look at. */ });
+else if (!standalone && cloudReady) startAccount();
 document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);

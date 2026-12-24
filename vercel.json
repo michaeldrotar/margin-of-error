@@ -5,6 +5,7 @@
   "rewrites": [
     { "source": "/maps/:id", "destination": "/map" },
     { "source": "/players/:name", "destination": "/player" },
+    { "source": "/editor/:id", "destination": "/map" },
     { "source": "/replays/:id", "destination": "/replays" }
   ]
 }

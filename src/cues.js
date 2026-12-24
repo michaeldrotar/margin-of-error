@@ -129,8 +129,8 @@ function createPicker(id, label, { pick, point }) {
   };
 }
 
-// Lists every trigger from left to right with the items it moves. Each bar shows how long a move takes.
-export function createCueSheet({ focusTrigger, preview, setRepeat, connect, disconnect, editConnection, highlightItem }) {
+// Lists every trigger from left to right with the items it moves. Each bar shows how long a move takes. A `locked` sheet can be read but not changed.
+export function createCueSheet({ focusTrigger, preview, setRepeat, connect, disconnect, editConnection, highlightItem, locked = false }) {
   const list = document.getElementById('cue-list'), ruler = document.getElementById('cue-axis');
   const cues = new Map();
   let timeScale = 1, shown = '';
@@ -175,7 +175,7 @@ export function createCueSheet({ focusTrigger, preview, setRepeat, connect, disc
       showSpeed(dragged, distance / dragged);
     }
     lane.addEventListener('pointerdown', event => {
-      if (event.button || !distance) return;
+      if (locked || event.button || !distance) return;
       event.preventDefault();
       lane.setPointerCapture(event.pointerId);
       drag(event);
@@ -190,6 +190,7 @@ export function createCueSheet({ focusTrigger, preview, setRepeat, connect, disc
     lane.addEventListener('pointercancel', () => { dragged = null; showSpeed(connection.speed, connection.duration); });
 
     const remove = button('remove', () => disconnect(triggerId, connection), '×');
+    remove.hidden = locked;
     const node = el('div', { className: 'cue-row' }, select,
       el('div', { className: 'cue-move' }, across.node, down.node),
       el('div', { className: 'cue-speed' }, el('div', { className: 'cue-presets', role: 'group', 'aria-label': 'Common speeds' }, ...presets), number.input),
@@ -213,7 +214,7 @@ export function createCueSheet({ focusTrigger, preview, setRepeat, connect, disc
         tick.style.left = `${distance / speed / timeScale * 100}%`;
         return tick;
       }), bar, time);
-      else lane.replaceChildren(el('span', { className: 'lane-empty' }, 'Drag it on the page to set where it goes'));
+      else lane.replaceChildren(el('span', { className: 'lane-empty' }, locked ? 'Stays where it is' : 'Drag it on the page to set where it goes'));
       lane.classList.toggle('empty', !distance);
     }
     function playhead(elapsed) {
@@ -237,6 +238,7 @@ export function createCueSheet({ focusTrigger, preview, setRepeat, connect, disc
       },
       point: highlightItem,
     });
+    add.open.hidden = locked;
     const body = el('div'), node = el('section', { className: 'cue' },
       el('header', {}, select, play, el('label', { className: 'check' }, repeat, 'Repeatable'), add.open), add.panel, body);
 
@@ -266,7 +268,7 @@ export function createCueSheet({ focusTrigger, preview, setRepeat, connect, disc
     return { node, update, follow: add.follow, playhead: elapsed => { for (const row of rows.values()) row.playhead(elapsed); } };
   }
 
-  const empty = el('p', { className: 'cue-empty' }, 'No cues yet. Draw a Trigger on the page, then add what it should move.');
+  const empty = el('p', { className: 'cue-empty' }, locked ? 'This page has no triggers.' : 'No cues yet. Draw a Trigger on the page, then add what it should move.');
 
   function render(level, items, activeId, selection) {
     const byId = connectionIndex(items), leftEdge = trigger => Math.min(...trigger.cells.map(cell => cell.x));
@@ -295,6 +297,7 @@ export function createCueSheet({ focusTrigger, preview, setRepeat, connect, disc
       cues.get(id).update(cue, items, id === activeId, selection);
       return cues.get(id).node;
     }) : [empty]);
+    if (locked) for (const control of list.querySelectorAll('input, .cue-presets button')) control.disabled = true;
     reveal(`${activeId} ${[...selection]}`);
   }
 
