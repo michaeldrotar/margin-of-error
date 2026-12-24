@@ -16,6 +16,7 @@ npm run dev -- --port 4173
 | [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. |
 | [`/maps`](http://127.0.0.1:4173/maps) | The gallery of published maps. `/maps/<id>` plays one. |
 | `/players/<name>` | A player’s name and published maps. Capital letters don’t matter in the address. |
+| `/editor/<id>` | A published map in the editor. It’s read-only, unless it’s your own. |
 | [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with the bundled page alongside your own pages. |
 
@@ -32,6 +33,10 @@ Pages are private until you choose **Publish**, which lists the page in the gall
 Changing a published page leaves the published version up until you beat and publish the new one. **Unpublish** takes the page out of the gallery and stops its link.
 
 Each player who has chosen a name has a page at `/players/<name>` with their published maps, newest first. A maker’s name links to it in the gallery and above a map, and **Your player page** in the account menu opens your own. Everyone’s page shows only their name and published maps. A name can’t be `.`, `..` or `index`, or end in `.html`, because those don’t work in an address.
+
+### Look inside a published map
+
+Choose **View in editor** while playing a published map to see how it was made. You can select things, look through its layers and triggers and play test it, but not change it. **Add to my pages** makes your own private copy and opens it in the editor, in your account if you're signed in and on the device otherwise. Beat the copy yourself before you publish it. Until you add it, nothing is saved, and beating it in **Play test** doesn't count for any of your pages. Your own map opens as your own page, ready to edit.
 
 ### Run accounts locally
 

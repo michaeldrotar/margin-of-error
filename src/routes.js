@@ -5,8 +5,9 @@ export const PAGES = {
   '/editor': 'editor',
   '/maps': 'maps',
 };
-// The ID in a published map's address, such as `/maps/abcdefgh12`.
-export const mapAt = ({ pathname }) => pathname.match(/^\/maps\/([^/]+)$/)?.[1];
+// The ID in a published map's address. `/maps/abcdefgh12` plays the map, and `/editor/abcdefgh12` shows it in the editor.
+export const mapAt = ({ pathname }) => pathname.match(/^\/(?:maps|editor)\/([^/]+)$/)?.[1];
+export const inEditor = ({ pathname }) => /^\/editor(\/|$)/.test(pathname);
 // The name in a player's address, such as `/players/Ada%20L`.
 export function playerAt({ pathname }) {
   const name = pathname.match(/^\/players\/([^/]+)$/)?.[1];
