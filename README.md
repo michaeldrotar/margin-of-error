@@ -15,7 +15,7 @@ npm run dev -- --port 4173
 | [`/play`](http://127.0.0.1:4173/play) | The game, with the bundled page that uses every kind of tile and hides a few traps. |
 | [`/editor`](http://127.0.0.1:4173/editor) | The level editor, where you make and play-test your own pages. |
 | [`/maps`](http://127.0.0.1:4173/maps) | The gallery of published maps. `/maps/<id>` plays one. |
-| [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays#<data>` plays the replay that the link carries. |
+| [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with the bundled page alongside your own pages. |
 
 [src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [maps.html](maps.html) is the gallery, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
@@ -32,7 +32,7 @@ Changing a published page leaves the published version up until you beat and pub
 
 ### Run accounts locally
 
-[Clerk](https://clerk.com) handles sign-in, and [Convex](https://convex.dev) stores pages and decides who can see them, in [convex/maps.js](convex/maps.js). Without the database's address in `.env.local`, the sign-in button and the gallery stay hidden.
+[Clerk](https://clerk.com) handles sign-in, and [Convex](https://convex.dev) stores pages and replays and decides who can see them, in [convex/maps.js](convex/maps.js) and [convex/replays.js](convex/replays.js). Without the database's address in `.env.local`, the sign-in button and the gallery stay hidden.
 
 1. Run `npx convex dev` and keep it running. It adds the database's address to `.env.local`.
 2. Run `npx convex env set CLERK_JWT_ISSUER_DOMAIN https://usable-bengal-4902.clerk.accounts.dev` so the database accepts sign-ins from Clerk's development copy.
@@ -84,9 +84,11 @@ The ink blob shuffles along the ground and squashes and stretches as it jumps an
 
 Finish a level and choose **Share replay**. Choose **Copy link** for a link that plays the replay as soon as it opens, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. **Play this map** lets the recipient try the level themselves. They can also choose **Open replay** in the editor or the game, then paste a link or a `MOE-REPLAY:` code and select **Watch replay**, or choose **Open file**. **Close replay** returns to their own page or game.
 
-The link holds the whole replay after the `#`, so nothing is uploaded. Many long attempts or a large level make a longer link. The dialog warns when some chat apps may cut it off.
+When you're signed in, **Copy link** keeps the replay online and gives it a short `/replays/<id>` link that anyone can open. First the server replays the key presses and confirms that they win, in [convex/replayUploads.js](convex/replayUploads.js). A run on a published map counts for that map if it was played on the version that is published now. An account can keep up to 200 replays online, of up to 128 KB each. To take one down, run `npx convex run --deployment grateful-bandicoot-559 replays:takeDown '{"replay":"<id>"}'`.
 
-A replay stores the level and the keys pressed in each attempt, and the game plays them again when it opens. Raise `PHYSICS` in [src/engine.js](src/engine.js) with any change that makes the same key presses play out differently. A replay from another physics version shows an error.
+For guests, the link holds the whole replay after the `#`, so nothing is uploaded. Many long attempts or a large level make a longer link. The dialog warns when some chat apps may cut it off.
+
+A replay stores the level and the keys pressed in each attempt, and the game plays them again when it opens. Raise `PHYSICS` in [src/engine.js](src/engine.js) with any change that makes the same key presses play out differently. A replay from another physics version shows an error, including one that is kept online.
 
 ### Movement reference
 
