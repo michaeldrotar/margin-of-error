@@ -1,0 +1,71 @@
+// Who is signed in, on every page. Clerk loads in the background, so pages show up without waiting for it.
+import { cloudReady, signInKey } from './cloud.js';
+
+const ACCOUNT = 'margin-of-error:account';
+// The player who was signed in here last, for what shows before Clerk has loaded.
+export const lastPlayer = () => cloudReady ? localStorage.getItem(ACCOUNT) : null;
+
+function script(src, attributes = {}) {
+  return new Promise((resolve, reject) => {
+    const tag = document.createElement('script');
+    Object.assign(tag, { src, async: true, crossOrigin: 'anonymous', onload: resolve, onerror: () => reject(new Error('Sign-in could not load.')) });
+    for (const [name, value] of Object.entries(attributes)) tag.setAttribute(name, value);
+    document.head.append(tag);
+  });
+}
+
+async function loadClerk() {
+  // The key names the address that serves Clerk for this site.
+  const site = `https://${atob(signInKey.split('_')[2]).slice(0, -1)}/npm/@clerk`;
+  await Promise.all([
+    script(`${site}/ui@1/dist/ui.browser.js`),
+    script(`${site}/clerk-js@6/dist/clerk.browser.js`, { 'data-clerk-publishable-key': signInKey }),
+  ]);
+  await window.Clerk.load({ ui: { ClerkUI: window.__internal_ClerkUICtor }, afterSignOutUrl: location.pathname });
+  return window.Clerk;
+}
+let session;
+export const openSession = () => session ??= loadClerk();
+
+// Calls `onUser` with the ID of whoever is signed in, or null, now and on every change.
+export function followUser(clerk, onUser) {
+  let user;
+  const update = () => {
+    const next = clerk.user?.id ?? null;
+    // Clerk leaves the user undefined while it switches from one to the other.
+    if (clerk.user === undefined || next === user) return;
+    user = next;
+    onUser(user);
+  };
+  clerk.addListener(update);
+  update();
+}
+
+export async function signIn() {
+  const clerk = await openSession();
+  clerk.openSignIn({ withSignUp: true, fallbackRedirectUrl: location.href, signUpFallbackRedirectUrl: location.href });
+}
+
+// Fills `place` with a sign-in button, or the account button of whoever is signed in.
+export async function showAccount(place) {
+  if (!cloudReady) return;
+  const button = document.createElement('button'), account = document.createElement('div');
+  button.type = 'button'; button.className = 'sign-in'; button.textContent = 'Sign in'; button.disabled = true;
+  account.className = 'account-button';
+  const show = user => { button.hidden = !!user; account.hidden = !user; };
+  show(lastPlayer());
+  button.addEventListener('click', signIn);
+  place.append(button, account);
+  try {
+    const clerk = await openSession();
+    clerk.mountUserButton(account);
+    button.disabled = false;
+    followUser(clerk, user => {
+      show(user);
+      if (user) localStorage.setItem(ACCOUNT, user); else localStorage.removeItem(ACCOUNT);
+    });
+  } catch {
+    show(null);
+    button.title = 'Sign-in could not load. Reload the page to try again.';
+  }
+}

@@ -19,6 +19,7 @@ import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.
 import { decodeReplay, decodeReplayCode, encodeReplay, isReplayText, MAX_REPLAY_FILE, REPLAY_EXTENSION, replayCode, replayLink } from './replay-format.js';
 import { mapAt, pageAt } from './routes.js';
 import { cloudReady, loadMap, mapLink } from './cloud.js';
+import { lastPlayer, showAccount, signIn } from './session.js';
 import { createSync, placeholder, unsaved } from './sync.js';
 import { openPad } from './pad.js';
 
@@ -37,9 +38,8 @@ if (standalone) document.body.classList.add('playing', 'standalone');
 const sharedMap = mapAt(location) ? await openSharedMap() : null;
 const DRAFT = 'margin-of-error:page:v1';
 const NOTEBOOK = 'margin-of-error:notebook:v1';
-const ACCOUNT = 'margin-of-error:account';
 // The last player to sign in on this device. Their pages show right away, while sign-in is still loading.
-let account = !standalone && cloudReady ? localStorage.getItem(ACCOUNT) : null;
+let account = standalone ? null : lastPlayer();
 let sync = null, cloud = null, player = null;
 const removed = new Set();
 const keys = new Set(), brushDirections = new Map();
@@ -1509,13 +1509,12 @@ function openAccountNotebook(user) {
     if (mode === 'play') exitPlay();
     storeNotebook();
     account = user;
-    if (user) localStorage.setItem(ACCOUNT, user);
-    else localStorage.removeItem(ACCOUNT);
     const notebook = openNotebook();
     pages.splice(0, pages.length, ...notebook.pages);
     openPage(notebook.active, user ? 'Signed in.' : 'Signed out. Your account’s pages come back when you sign in.');
   }
-  $('sign-in').hidden = !!user; $('account-button').hidden = $('save').hidden = !user;
+  $('save').hidden = !user;
+  refreshSharing();
   if (!user) return;
   sync = createSync({ api: cloud, notebook: accountNotebook, onStatus: showSaving });
 }
@@ -1534,19 +1533,13 @@ async function startAccount() {
         if (first && syncing === sync) offerGuestPages();
       },
     });
-    cloud.mountButton($('account-button'));
-    $('sign-in').disabled = false;
-    refreshSharing();
-  } catch {
-    $('sign-in').title = 'Sign-in could not load. Reload the page to try again.';
-  }
+  } catch { /* The sign-in button says that it didn’t load. */ }
 }
-$('sign-in').addEventListener('click', () => cloud?.signIn());
 $('save').addEventListener('click', () => sync?.flush());
 // Leaving saves right away. The account button is where a player signs out.
 document.addEventListener('visibilitychange', () => { if (document.hidden) sync?.flush(); });
 window.addEventListener('blur', () => sync?.flush());
-$('account-button').addEventListener('click', () => sync?.flush(), true);
+$('account').addEventListener('click', () => sync?.flush(), true);
 
 // A guest's pages stay on the device. Signing in offers to add copies of them to the account, once for each state they are in.
 const guestDialog = $('guest-pages-dialog'), OFFERED = 'margin-of-error:offered';
@@ -1591,7 +1584,7 @@ function refreshSharing() {
   $('unpublish').disabled = publishing;
 }
 function showPublish() {
-  if (!account) { cloud.signIn(); return; }
+  if (!account) { signIn(); return; }
   if (mode !== 'edit' || fileBusy || gesture) return;
   makerInput.value = player?.name ?? '';
   publishStatus.textContent = '';
@@ -1839,7 +1832,7 @@ const toolShortcuts = { KeyV: 'select', KeyT: 'trigger', KeyE: 'erase' };
 const nudges = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const layerSteps = { BracketRight: 1, BracketLeft: -1 };
 window.addEventListener('keydown', event => {
-  if (event.defaultPrevented || document.querySelector('dialog[open]')) return;
+  if (event.defaultPrevented || document.querySelector('dialog[open], .cl-modalBackdrop')) return;
   if (typing(event.target)) {
     if (event.code !== 'Escape' || !$('cue-sheet').contains(event.target) && tool !== 'trigger') return;
     event.target.blur();
@@ -2028,5 +2021,6 @@ if (standalone) {
 } else { updateCodeSize(); refresh(); }
 openLinkedReplay();
 $('maps-link').hidden = !cloudReady;
+showAccount($('account'));
 if (!standalone && cloudReady) startAccount();
 document.fonts?.ready.then(invalidate); requestAnimationFrame(frame);
