@@ -2,14 +2,15 @@ import '@fontsource/caveat/latin-700.css';
 import './style.css';
 import {
   TYPES, TYPE_NAMES, MAX_DIMENSION, MAX_ITEM_NAME, MAX_LAYERS, MAX_PAGE_NOTE, emptyLevel, sampleLevel, cloneLevel, nextId, addLayer,
-  layerById, triggers, occupied, objectKey, triggerKey, triggerItemKey, cellKey,
+  layerById, triggers, occupied, objectKey, triggerKey, triggerItemKey, cellKey, findObject,
   isMovable, brushType, canRotateTile, rotation, turnTile, paintObject, paintTrigger, extendTrigger, eraseCell, removeSelection, moveSelection, selectedObjects, layerShift, moveSelectionLayers,
   findTrigger, destination, moveDestinations, connectSelection, validDestination, validPlacement, MIN_SPEED, MAX_SPEED, playabilityIssues, triggerConflicts,
-  layerSummary,
+  targetSpeed, layerSummary,
 } from './level.js';
-import { validateLevel, stringifyLevel, parseLevel, toWire, fromWire, encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, MAP_FORMAT, MAX_COMPRESSED, MAX_CODE_LENGTH } from './format.js';
-import { layerItems, namedItems, newestFirst, connectionIndex, triggerConnections, box, itemsInBox, groupingAction, regroup, mergePaintedGroups, copyItems, pasteItems } from './selection.js';
+import { validateLevel, stringifyLevel, parseLevel, toWire, fromWire, encodeLevel, decodeLevel, encodeLevelCode, decodeLevelCode, MAX_COMPRESSED, MAX_CODE_LENGTH } from './format.js';
+import { layerItems, namedItems, newestFirst, box, itemsInBox, groupingAction, regroup, mergePaintedGroups, copyItems, pasteItems } from './selection.js';
 import { startGame, stepGame, STEP } from './engine.js';
+import { createCueSheet } from './cues.js';
 import { CELL, drawPage, drawBrushIcon, drawLayerThumbnail, endingLayout, sheetTint } from './draw.js';
 import { beginAttempt, recordAttempt, finishAttempt, planReplay, replayFrame } from './replay.js';
 import { decodeReplay, decodeReplayCode, encodeReplay, MAX_REPLAY_FILE, REPLAY_EXTENSION, REPLAY_PREFIX, replayCode } from './replay-format.js';
@@ -37,6 +38,7 @@ let marquee = null, layerDrag = null, itemDrag = null, layerRangeAnchor = null, 
 let clickedTrigger = null;
 let canvasView = { x: 0, y: 0, width: level.width, height: level.height };
 let attempt = null, attempts = [], tear = null, recap = null, replayReturn = null;
+let preview = null;
 let sidePanel = 'layers';
 let message = 'Draw a group, select it, or play-test the example.', fileBusy = false;
 let inTheWay = [];
@@ -83,7 +85,6 @@ function storeDraft() {
 function setMessage(text) { message = text; $('message').textContent = text; }
 function invalidate() { dirty = true; }
 function currentTrigger() { return triggerId === null ? null : findTrigger(level, triggerId); }
-function triggerNumber(id) { return triggers(level).findIndex(t => t.id === id) + 1; }
 function selectedTrigger() {
   if (selection.size !== 1) return null;
   const chosen = triggers(level).filter(trigger => selection.has(triggerItemKey(trigger)));
@@ -128,15 +129,15 @@ function resizeCanvas(page) {
   $('paper-wrap').style.setProperty('--aspect', canvasView.width / canvasView.height);
   invalidate();
 }
-function recordChange(before, text, refreshOptions) {
+function recordChange(before, text) {
   if (JSON.stringify(before) === JSON.stringify(level)) return false;
   undo.push(before); if (undo.length > 80) undo.shift(); redo.length = 0;
   if (text) message = text;
   treeRevision++;
-  storeDraft(); updateCodeSize(); refresh(refreshOptions); return true;
+  storeDraft(); updateCodeSize(); refresh(); return true;
 }
-function change(action, resultMessage, refreshOptions) {
-  const before = cloneLevel(level); action(); return recordChange(before, resultMessage, refreshOptions);
+function change(action, resultMessage) {
+  const before = cloneLevel(level); action(); return recordChange(before, resultMessage);
 }
 function replaceLevel(next, text) {
   const before = cloneLevel(level); level = next; resetSelection(); validLayer();
@@ -483,7 +484,6 @@ function buildLayerTree() {
   const focus = list.contains(document.activeElement) ? document.activeElement.dataset.layerFocus : null;
   list.replaceChildren();
   treeItems = namedItems(level);
-  const targetItems = connectionIndex(treeItems);
   treeRows = [];
   const childrenByOwner = new Map();
   for (const item of newestFirst(treeItems)) {
@@ -602,7 +602,6 @@ function buildLayerTree() {
       button.append(title, count);
       child.append(button);
       children.append(child);
-      if (trigger) appendTriggerLinks(children, item.triggers, targetItems);
       childRows.push({ item, button, child, rename });
     }
     if (childRows.length) sheet.append(children);
@@ -665,40 +664,7 @@ function rotateTiles() {
 $('rotate-tiles').addEventListener('click', rotateTiles);
 $('group-items').addEventListener('click', groupSelection);
 
-function inspectorButton(text, handler, className = '') {
-  const button = document.createElement('button'); button.type = 'button'; button.className = `action ${className}`; button.textContent = text; button.addEventListener('click', handler); return button;
-}
 function inspectorText(parent, text) { const p = document.createElement('p'); p.textContent = text; parent.append(p); }
-function triggerSettings(parent, trigger) {
-  const label = document.createElement('label'); label.className = 'check';
-  const repeat = document.createElement('input'); repeat.type = 'checkbox'; repeat.checked = trigger.repeat; repeat.addEventListener('change', () => change(() => { trigger.repeat = repeat.checked; }, repeat.checked ? 'Trigger repeats each time a cell is entered.' : 'Trigger fires once per attempt.', { keepTriggerSettings: true }));
-  label.append(repeat, ' Repeatable'); parent.append(label);
-}
-
-function connectionSummary({ dx, dy, speed }) {
-  const horizontal = dx ? `${Math.abs(dx)} ${dx < 0 ? 'left' : 'right'}` : '';
-  const vertical = dy ? `${Math.abs(dy)} ${dy < 0 ? 'up' : 'down'}` : '';
-  const distance = dx === null || dy === null ? 'Mixed offsets' : [horizontal, vertical].filter(Boolean).join(', ') || 'At start';
-  return `${distance} · ${speed === null ? 'Mixed speeds' : `${speed} cells/s`}`;
-}
-
-function appendTriggerLinks(parent, targets, byId) {
-  const links = document.createElement('div'); links.className = 'trigger-links';
-  for (const trigger of targets) {
-    if (targets.length > 1) {
-      links.append(inspectorButton(`Select trigger ${triggerNumber(trigger.id)}`, () => focusTrigger(trigger.id)));
-    }
-    for (const connection of triggerConnections(trigger, byId)) {
-      const { item } = connection;
-      const link = inspectorButton(item.name, () => focusTrigger(trigger.id, item.key), 'trigger-link');
-      link.setAttribute('aria-label', `Edit connection to ${item.name}`);
-      const detail = document.createElement('small'); detail.textContent = connectionSummary(connection);
-      link.append(detail); links.append(link);
-    }
-  }
-  if (links.childElementCount) parent.append(links);
-}
-
 function editConnection(connection, field, value) {
   if (!Number.isInteger(value) || (field === 'speed' && (value < MIN_SPEED || value > MAX_SPEED))) {
     setMessage(field === 'speed' ? `Enter a speed from ${MIN_SPEED} to ${MAX_SPEED} cells/s.` : 'Enter a whole number of cells.');
@@ -711,32 +677,9 @@ function editConnection(connection, field, value) {
     setMessage('That destination is too far outside the page.');
     return false;
   }
-  const changed = change(() => {
+  return change(() => {
     for (const { target } of connection.tiles) Object.assign(target, edited.get(target.id));
-  }, 'Connection updated.', { keepTriggerSettings: true });
-  if (changed) connection[field === 'speed' ? 'speed' : `d${field}`] = value;
-  return changed;
-}
-
-function renderConnectionFields(card, connection, summary) {
-  const fields = document.createElement('div'); fields.className = 'connection-fields';
-  for (const [field, title, current] of [
-    ['x', 'Horizontal offset', connection.dx], ['y', 'Vertical offset', connection.dy], ['speed', 'Speed (cells/s)', connection.speed],
-  ]) {
-    const label = document.createElement('label'); label.textContent = title;
-    const input = document.createElement('input'); input.type = 'number'; input.step = 1;
-    input.id = `connection-${connection.item.key}-${field}`;
-    if (field === 'speed') { input.min = MIN_SPEED; input.max = MAX_SPEED; }
-    if (current === null) input.placeholder = 'Mixed';
-    else input.value = current;
-    input.addEventListener('change', () => {
-      if (editConnection(connection, field, input.valueAsNumber)) summary.textContent = connectionSummary(connection);
-      else input.value = connection[field === 'speed' ? 'speed' : `d${field}`] ?? '';
-    });
-    input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } });
-    label.append(input); fields.append(label);
-  }
-  card.append(fields);
+  }, 'Connection updated.');
 }
 
 function selectConnectionItem(item) {
@@ -745,51 +688,49 @@ function selectConnectionItem(item) {
   if (layerView === 'solo' && !item.layers.has(activeLayer)) activeLayer = item.owner;
 }
 
-function refreshTriggerSettings(trigger) {
-  const panel = $('trigger-settings'), controls = $('trigger-controls'), rows = $('trigger-connections');
-  const focused = panel.contains(document.activeElement) ? document.activeElement.id : '';
-  const items = editorItems();
-  $('trigger-settings-title').textContent = items.find(item => item.key === triggerItemKey(trigger))?.name ?? `Trigger ${triggerNumber(trigger.id)}`;
-  controls.replaceChildren(); rows.replaceChildren();
-  triggerSettings(controls, trigger);
+const cueSheet = createCueSheet({
+  focusTrigger, editConnection, preview: startPreview,
+  setRepeat(trigger, repeat) {
+    change(() => { trigger.repeat = repeat; }, repeat ? 'Trigger repeats each time a cell is entered.' : 'Trigger fires once per attempt.');
+  },
+  connect(trigger, key) {
+    setActiveTrigger(trigger);
+    selectConnectionItem(editorItems().find(item => item.key === key));
+    change(() => connectSelection(level, trigger, selection), 'Connection added. Drag it on the page to set where it goes.');
+  },
+  disconnect(id, { tiles }) {
+    const trigger = findTrigger(level, id), ids = new Set(tiles.map(({ target }) => target.id));
+    change(() => { trigger.targets = trigger.targets.filter(target => !ids.has(target.id)); }, 'Connection removed.');
+  },
+});
 
-  const connectedIds = new Set(trigger.targets.map(target => target.id));
-  const available = items.filter(item => item.tiles.some(tile => isMovable(tile.type) && !connectedIds.has(tile.id)));
-  const add = document.createElement('select'); add.setAttribute('aria-label', 'Add connection');
-  const prompt = document.createElement('option'); prompt.value = ''; prompt.textContent = 'Add connection…'; add.append(prompt);
-  for (const item of available) {
-    const option = document.createElement('option'); option.value = item.key; option.textContent = item.name; add.append(option);
-  }
-  add.disabled = !available.length;
-  add.addEventListener('change', () => {
-    const item = available.find(candidate => candidate.key === add.value);
-    if (!item) return;
-    selectConnectionItem(item);
-    change(() => connectSelection(level, trigger, selection), 'Connection added.');
-    $(`select-connection-${item.key}`)?.focus({ preventScroll: true });
-  });
-  rows.append(add);
-  if (!trigger.targets.length) inspectorText(rows, 'Use the Trigger tool (T) to drag a tile to its destination.');
-  for (const connection of triggerConnections(trigger, connectionIndex(items))) {
-    const { item, tiles } = connection;
-    const card = document.createElement('section'); card.className = 'connection-card';
-    const head = document.createElement('div'); head.className = 'connection-head';
-    const select = inspectorButton(item.name, () => { selectConnectionItem(item); refresh(); }, 'connection-select');
-    const selected = selection.has(item.key);
-    select.id = `select-connection-${item.key}`;
-    select.setAttribute('aria-pressed', String(selected));
-    const summary = document.createElement('small'); summary.textContent = connectionSummary(connection);
-    select.append(summary);
-    const remove = inspectorButton('Remove', () => change(() => {
-      const ids = new Set(tiles.map(({ target }) => target.id));
-      trigger.targets = trigger.targets.filter(target => !ids.has(target.id));
-    }, 'Connection removed.'), 'danger');
-    remove.setAttribute('aria-label', `Remove connection to ${item.name}`);
-    head.append(select, remove); card.append(head);
-    if (selected && selection.size === 1) renderConnectionFields(card, connection, summary);
-    rows.append(card);
-  }
-  if (focused) $(focused)?.focus({ preventScroll: true });
+const PREVIEW_LEAD = .3, PREVIEW_HOLD = .5;
+// Plays everything a trigger moves on the authored page. Any click, key press or edit returns to editing.
+function startPreview(trigger) {
+  const moves = new Map(trigger.targets.map(target => {
+    const { x, y } = findObject(level, target.id);
+    return [target.id, { x, y, target, duration: Math.hypot(target.x - x, target.y - y) / targetSpeed(trigger, target) }];
+  }));
+  preview = { trigger, moves, start: null, duration: Math.max(...Array.from(moves.values(), move => move.duration)) };
+}
+function stopPreview() {
+  if (!preview) return;
+  cueSheet.playhead(preview.trigger.id, null);
+  preview = null;
+  invalidate();
+}
+function previewLevel(now) {
+  preview.start ??= now;
+  const elapsed = (now - preview.start) / 1000 - PREVIEW_LEAD;
+  if (elapsed > preview.duration + PREVIEW_HOLD) { stopPreview(); return level; }
+  cueSheet.playhead(preview.trigger.id, Math.max(0, elapsed));
+  const place = object => {
+    const move = preview.moves.get(object.id);
+    if (!move?.duration) return object;
+    const progress = Math.min(1, Math.max(0, elapsed) / move.duration);
+    return { ...object, x: move.x + (move.target.x - move.x) * progress, y: move.y + (move.target.y - move.y) * progress };
+  };
+  return { ...level, layers: level.layers.map(layer => ({ ...layer, objects: layer.objects.map(place) })) };
 }
 
 function refreshInspector() {
@@ -814,7 +755,8 @@ function refreshInspector() {
     parent.append(list);
   } else inspectorText(parent, 'Click a group, drag a selection box, or choose an item from Layers.');
 }
-function refresh({ keepTriggerSettings = false } = {}) {
+function refresh() {
+  stopPreview();
   const playing = mode === 'play', page = recap?.level ?? level;
   validLayer(); resizeCanvas(page);
   const layer = layerById(level, activeLayer);
@@ -824,8 +766,6 @@ function refresh({ keepTriggerSettings = false } = {}) {
   }
   const trigger = currentTrigger();
   document.body.classList.toggle('playing', playing);
-  $('selection-panel').hidden = !!trigger;
-  $('trigger-settings').hidden = !trigger;
   canvas.setAttribute('aria-label', playing ? 'Level playfield' : 'Level canvas. Draw or select grid cells.');
   $('title').value = level.name;
   pageNote.value = level.note ?? '';
@@ -847,10 +787,9 @@ function refresh({ keepTriggerSettings = false } = {}) {
   $('warnings').textContent = mode === 'play' ? '' : [...issues, ...(conflicts.length ? [`${conflicts.length} conflicting target assignment${conflicts.length === 1 ? '' : 's'}. Top layer wins.`] : []), ...(triggers(level).some(t => !t.targets.length) ? ['Some triggers have no targets.'] : [])].join(' ');
   $('play-stats').hidden = !playing; $('touch').hidden = !playing || !!recap; $('deaths').textContent = deaths;
   refreshCoinProgress();
-  $('layer-view').hidden = playing;
+  $('action-bar').hidden = playing;
   $('paper-wrap').dataset.view = playing ? (recap ? 'light' : 'stack') : layerView;
   for (const button of document.querySelectorAll('[data-layer-view]')) button.setAttribute('aria-pressed', String(button.dataset.layerView === layerView));
-  $('layer-view-note').textContent = layerView === 'light' ? 'See through overlapping sheets.' : layerView === 'solo' ? `Only ${layer.name}.` : 'Normal layer order.';
   $('layer-section').hidden = sidePanel !== 'layers';
   $('page-section').hidden = sidePanel !== 'pages';
   $('active-layer-label').hidden = playing; $('active-layer-label').textContent = `Draw on ${layer.name}`;
@@ -860,7 +799,7 @@ function refresh({ keepTriggerSettings = false } = {}) {
     button.tabIndex = active ? 0 : -1;
   }
   $('coords').textContent = `${level.width} × ${level.height}`;
-  $('message').textContent = message; $('format-badge').textContent = `${MAP_FORMAT} · schema ${level.version} · rules ${level.rules}`;
+  $('message').textContent = message;
   $('undo').disabled = !undo.length || mode === 'play'; $('redo').disabled = !redo.length || mode === 'play';
   $('copy-items').disabled = !selection.size || mode !== 'edit';
   $('paste-items').disabled = mode !== 'edit';
@@ -883,8 +822,8 @@ function refresh({ keepTriggerSettings = false } = {}) {
   for (const id of ['new', 'example', 'import', 'export', 'map-codes']) $(id).disabled = fileBusy;
   if (!playing) {
     refreshLayers(trigger);
-    if (trigger && !keepTriggerSettings) refreshTriggerSettings(trigger);
-    if (!trigger) refreshInspector();
+    cueSheet.render(level, editorItems(), triggerId, selection);
+    refreshInspector();
     if (sidePanel === 'pages') refreshPages();
     const action = groupingAction(selectedItems());
     $('group-action').textContent = action || 'Group';
@@ -907,7 +846,6 @@ function focusTrigger(id, itemKey) {
     tool = 'trigger'; layerRangeAnchor = null;
   }
   refresh();
-  if (item) $(`select-connection-${item.key}`)?.focus();
 }
 function deleteSelection() {
   if (!selection.size || mode !== 'edit') return;
@@ -966,8 +904,7 @@ function clearMoveError() {
   $('message').classList.remove('error');
   invalidate();
 }
-window.addEventListener('pointerdown', clearMoveError, true);
-window.addEventListener('keydown', clearMoveError, true);
+for (const type of ['pointerdown', 'keydown']) window.addEventListener(type, () => { clearMoveError(); stopPreview(); }, true);
 function setTool(next) {
   if (mode !== 'edit' || gesture) return;
   tool = next;
@@ -1673,7 +1610,7 @@ const layerSteps = { BracketRight: 1, BracketLeft: -1 };
 window.addEventListener('keydown', event => {
   if (event.defaultPrevented || codeDialog.open || replayDialog.open || deleteDialog.open) return;
   if (typing(event.target)) {
-    if (event.code !== 'Escape' || !$('trigger-settings').contains(event.target) && tool !== 'trigger') return;
+    if (event.code !== 'Escape' || !$('cue-sheet').contains(event.target) && tool !== 'trigger') return;
     event.target.blur();
   }
   const browserModifier = event.metaKey || event.ctrlKey || event.altKey;
@@ -1799,7 +1736,10 @@ function frame(now) {
     }
   } else {
     accumulator = 0;
-    if (dirty) {
+    const shown = preview ? previewLevel(now) : level;
+    if (preview) {
+      drawPage(ctx, shown, { mode, hidden: hiddenInView(), activeLayer, layerView, view: canvasView, trigger: preview.trigger, triggerTool: true });
+    } else if (dirty) {
       const trigger = currentTrigger(), triggerTool = tool === 'trigger';
       const draggingTargets = !!(drag && gesture?.connect);
       const drawingLayer = layerById(level, activeLayer);
@@ -1832,7 +1772,6 @@ function frame(now) {
 }
 if (standalone) {
   document.body.classList.add('standalone');
-  $('edition').hidden = true;
   $('editor-link').hidden = false;
   enterPlay();
 } else { updateCodeSize(); refresh(); }

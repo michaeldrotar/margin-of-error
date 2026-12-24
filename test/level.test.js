@@ -226,7 +226,7 @@ test('overlapping trigger connections conflict when their speed or destination d
 
 test('connection speeds round-trip through packed codes and survive destination edits', async () => {
   const level = sampleLevel(), movement = triggers(level)[0];
-  for (const target of movement.targets) target.speed = 29;
+  for (const target of movement.targets) target.speed = 100;
   movement.targets.at(-1).speed = 7;
   const exported = await decodeLevelCode(await encodeLevelCode(level));
   assert.deepEqual(exported, level);
@@ -234,6 +234,6 @@ test('connection speeds round-trip through packed codes and survive destination 
   const tile = exported.layers.flatMap(layer => layer.objects).find(tile => tile.id === target.id);
   assert.ok(moveDestinations(exported, edited, new Set([objectKey(tile.group)]), 0, -1));
   assert.deepEqual(edited.targets.find(next => next.id === target.id), { ...target, y: target.y - 1 });
-  movement.targets[0].speed = 41;
+  movement.targets[0].speed = 101;
   assert.throws(() => validateLevel(level), /Invalid connection speed/);
 });
