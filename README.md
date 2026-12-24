@@ -31,13 +31,14 @@ Changing a published page leaves the published version up until you beat and pub
 
 ### Run accounts locally
 
-[Clerk](https://clerk.com) handles sign-in, and [Convex](https://convex.dev) stores pages and decides who can see them, in [convex/maps.js](convex/maps.js). Without both addresses in `.env.local`, the sign-in button and the gallery stay hidden.
+[Clerk](https://clerk.com) handles sign-in, and [Convex](https://convex.dev) stores pages and decides who can see them, in [convex/maps.js](convex/maps.js). Without the database's address in `.env.local`, the sign-in button and the gallery stay hidden.
 
 1. Run `npx convex dev` and keep it running. It adds the database's address to `.env.local`.
-2. Add `VITE_CLERK_PUBLISHABLE_KEY` with the development key from Clerk. Add `CLERK_SECRET_KEY` as well to run the account tests.
-3. Run `npx convex env set CLERK_JWT_ISSUER_DOMAIN https://<name>.clerk.accounts.dev` with Clerk's Frontend API URL.
+2. Run `npx convex env set CLERK_JWT_ISSUER_DOMAIN https://usable-bengal-4902.clerk.accounts.dev` so the database accepts sign-ins from Clerk's development copy.
 
-Clerk's session token needs the claim `"aud": "convex"`.
+[.env.development](.env.development) holds Clerk's publishable key, which is public. Running the site and the account tests needs no secret key. To sign in as a test player, use any address like `name+clerk_test@example.com` with the code `424242`.
+
+Clerk's session token needs the claim `"aud": "convex"`. In Clerk's development copy, **Challenge suspicious sign-ups** stays off under [Protections](https://dashboard.clerk.com/~/protect/protections), because it blocks the account tests.
 
 ### Deploy the database
 
