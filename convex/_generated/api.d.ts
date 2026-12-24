@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as addresses from "../addresses.js";
 import type * as maps from "../maps.js";
 import type * as replayUploads from "../replayUploads.js";
 import type * as replays from "../replays.js";
@@ -19,6 +20,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  addresses: typeof addresses;
   maps: typeof maps;
   replayUploads: typeof replayUploads;
   replays: typeof replays;

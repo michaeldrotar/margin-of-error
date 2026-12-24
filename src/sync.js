@@ -3,12 +3,10 @@
 // Each page has a `cloud` record: its `id`, the `revision` where it last matched the account, the `text` it had then, and whether the account
 // knows that it was `beaten`. Revision 0 has never been saved. A page whose text differs from `text` has changes to send, and so does a win.
 
+import { randomText } from './addresses.js';
+
 const ID = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-export function newPageId() {
-  let id = '';
-  while (id.length < 10) for (const byte of crypto.getRandomValues(new Uint8Array(16))) if (byte < 248 && id.length < 10) id += ID[byte % 62];
-  return id;
-}
+export const newPageId = () => randomText(10, ID);
 
 export const unsaved = () => ({ id: newPageId(), revision: 0, text: null });
 // Stands in while an account has no pages. It is only saved once it is edited, and gives way to a real page.
