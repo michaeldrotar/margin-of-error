@@ -2,6 +2,8 @@ import { test, expect, devices } from '@playwright/test';
 
 const phone = name => { const { defaultBrowserType, ...device } = devices[name]; return device; };
 
+const steering = page => page.getByRole('group', { name: 'Move left or right' });
+
 async function expectFitsScreen(page, playfield, buttons) {
   const { width, height, scrollHeight } = await page.evaluate(() => ({
     width: innerWidth, height: innerHeight, scrollHeight: document.documentElement.scrollHeight,
@@ -23,14 +25,18 @@ async function fingers(page) {
   const cdp = await page.context().newCDPSession(page), down = new Map();
   let next = 1;
   return {
-    async press(button) {
-      const box = await button.boundingBox();
-      down.set(button, { id: next++, x: box.x + box.width / 2, y: box.y + box.height / 2 });
+    async press(control, { x, y } = { x: 0, y: 0 }) {
+      const box = await control.boundingBox();
+      down.set(control, { id: next++, x: box.x + box.width / 2 + x, y: box.y + box.height / 2 + y });
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [...down.values()] });
     },
-    async release(button) {
-      const point = down.get(button);
-      down.delete(button);
+    async slide(control, x) {
+      down.get(control).x += x;
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [...down.values()] });
+    },
+    async release(control) {
+      const point = down.get(control);
+      down.delete(control);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [point] });
     },
   };
@@ -45,11 +51,12 @@ test.describe('a phone held sideways', () => {
     await page.clock.pauseAt(now.getTime() + 1000);
     await page.goto('/play');
     const playfield = page.getByLabel('Level playfield');
-    const right = page.getByRole('button', { name: 'Move right' }), jump = page.getByRole('button', { name: 'Jump' });
-    await expectFitsScreen(page, playfield, [page.getByRole('button', { name: 'Move left' }), right, jump]);
+    const pad = steering(page), jump = page.getByRole('button', { name: 'Jump' });
+    await expectFitsScreen(page, playfield, [pad, jump]);
 
     const touch = await fingers(page);
-    await touch.press(right);
+    await touch.press(pad);
+    await touch.slide(pad, 20);
     await page.clock.runFor(1090);
     await touch.press(jump);
     await page.clock.runFor(530);
@@ -62,7 +69,7 @@ test.describe('a phone held sideways', () => {
     await touch.press(jump);
     await page.clock.runFor(900);
     await touch.release(jump);
-    await touch.release(right);
+    await touch.release(pad);
     const replay = page.getByRole('region', { name: 'Attempt replay' });
     await expect(replay).toContainText('Page complete in one try');
     await page.clock.runFor(430);
@@ -71,14 +78,36 @@ test.describe('a phone held sideways', () => {
     await expectFitsScreen(page, playfield, [replay.getByRole('button', { name: 'Replay ending' }), replay.getByRole('button', { name: 'Try again' })]);
   });
 
-  test('the touch buttons hide for a keyboard and come back on touch', async ({ page }) => {
+  test('the touch controls hide for a keyboard and come back on touch', async ({ page }) => {
     await page.goto('/play');
     const jump = page.getByRole('button', { name: 'Jump' });
     await expect(jump).toBeVisible();
     await page.keyboard.press('ArrowRight');
     await expect(jump).toBeHidden();
-    await page.getByLabel('Level playfield').tap();
+    await page.touchscreen.tap(375, 200);
     await expect(jump).toBeVisible();
+  });
+
+  test('the pad centers under the thumb and steers by the slide while Jump is held', async ({ page }) => {
+    await page.goto('/play');
+    const pad = steering(page), jump = page.getByRole('button', { name: 'Jump' });
+    const fills = () => page.locator('#touch').evaluate(touch => [...touch.querySelectorAll('i,button')].map(part => getComputedStyle(part).backgroundColor));
+    const lit = async () => { const now = await fills(); return ['left', 'right', 'jump'].filter((_, part) => now[part] !== resting[part]); };
+    const corner = await pad.boundingBox(), resting = await fills(), touch = await fingers(page);
+    await touch.press(pad, { x: 120, y: -60 });
+    const held = await pad.boundingBox();
+    expect(held.x - corner.x).toBeCloseTo(120, 0);
+    expect(held.y - corner.y).toBeCloseTo(-60, 0);
+    expect(await lit()).toEqual([]);
+    await touch.slide(pad, 90);
+    await touch.press(jump);
+    await expect.poll(lit).toEqual(['right', 'jump']);
+    await touch.slide(pad, -50);
+    await expect.poll(lit).toEqual(['left', 'jump']);
+    await touch.release(jump);
+    await touch.release(pad);
+    await expect.poll(lit).toEqual([]);
+    await expect.poll(() => pad.boundingBox()).toEqual(corner);
   });
 
   test('holding a control never opens the browser menu', async ({ page }) => {
@@ -88,8 +117,8 @@ test.describe('a phone held sideways', () => {
       window.addEventListener('contextmenu', event => window.longPresses.push(event.defaultPrevented ? 'blocked' : 'menu'));
     });
     const cdp = await page.context().newCDPSession(page);
-    for (const name of ['Move right', 'Retry']) {
-      const box = await page.getByRole('button', { name }).boundingBox();
+    for (const control of [steering(page), page.getByRole('button', { name: 'Retry' })]) {
+      const box = await control.boundingBox();
       await cdp.send('Input.synthesizeTapGesture', {
         x: Math.round(box.x + box.width / 2), y: Math.round(box.y + box.height / 2), duration: 1000, gestureSourceType: 'touch',
       });
@@ -106,7 +135,7 @@ for (const name of ['iPhone 13 landscape', 'iPhone 13']) {
       await page.goto('/editor');
       await page.getByRole('button', { name: 'Play test' }).tap();
       const playfield = page.getByLabel('Level playfield');
-      const buttons = ['Move left', 'Move right', 'Jump', 'Retry', 'Edit'].map(name => page.getByRole('button', { name }));
+      const buttons = [steering(page), ...['Jump', 'Retry', 'Edit'].map(name => page.getByRole('button', { name }))];
       await expectFitsScreen(page, playfield, buttons);
       await page.getByRole('button', { name: 'Edit' }).tap();
       await expect(page.getByRole('textbox', { name: 'Page title' })).toBeVisible();
