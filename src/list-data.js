@@ -1,25 +1,13 @@
 // Lists of maps, as the database keeps them. Anyone can read a published one, and the rest takes the signed-in player's pass.
-import { ConvexHttpClient } from 'convex/browser';
 import { api } from '../convex/_generated/api.js';
-import { databaseUrl, openMap, openPage, read } from './cloud.js';
-import { lastPlayer, openSession } from './session.js';
+import { openMap, openPage, read } from './cloud.js';
+import { lastPlayer, openAs } from './session.js';
 
 const { lists } = api;
 const options = cursor => ({ numItems: 12, cursor });
 const openCover = ({ cover, ...list }) => cover ? openMap({ ...list, data: cover }) : list;
 
-// Asks and changes things as the signed-in player. Gives null when nobody is signed in.
-export async function openMyLists() {
-  const { session } = await openSession();
-  if (!session) return null;
-  // A pass lasts a minute, so each request gets a fresh one.
-  const send = async (kind, name, details) => {
-    const client = new ConvexHttpClient(databaseUrl);
-    client.setAuth(await session.getToken());
-    return client[kind](lists[name], details);
-  };
-  return { ask: (name, details) => send('query', name, details), change: (name, details) => send('mutation', name, details) };
-}
+export const openMyLists = () => openAs(lists);
 
 // A list that isn't there for everyone may be a private one of whoever is signed in. Only then does this wait for sign-in.
 async function askAnyway(name, details) {

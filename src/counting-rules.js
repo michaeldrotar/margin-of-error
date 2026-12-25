@@ -2,8 +2,8 @@
 import { PAGES, inEditor, mapAt, pageAt } from './routes.js';
 
 const SITE = /(^|\.)playmarginoferror\.com$/;
-// Only the live site counts, and only in a browser that hasn't asked for privacy.
-export const mayCount = ({ hostname }, { globalPrivacyControl, doNotTrack }) => SITE.test(hostname) && !globalPrivacyControl && doNotTrack !== '1';
+// Only the live site counts, and only in a browser that hasn't asked for privacy. The admin page is the owner at work.
+export const mayCount = ({ hostname, pathname }, { globalPrivacyControl, doNotTrack }) => SITE.test(hostname) && pathname !== '/admin' && !globalPrivacyControl && doNotTrack !== '1';
 
 // Everything else is dropped before an event leaves the browser, so a new property has to be added here on purpose.
 const KEPT = [

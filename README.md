@@ -21,6 +21,7 @@ npm run dev -- --port 4173
 | `/editor/<key>-<title>` | A published map in the editor. It’s read-only, unless it’s your own. |
 | [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
 | [`/privacy`](http://127.0.0.1:4173/privacy) | What gets counted, who keeps it and how to turn it off. |
+| [`/admin`](http://127.0.0.1:4173/admin) | [Players, limits and blocking](#run-the-site), for the site’s owner only. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with **Mind the margin**, a page that uses every kind of tile, alongside your own pages. |
 
 [src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [lists.html](lists.html) shows everyone’s lists, [list.html](list.html) is one list, [player.html](player.html) is a player’s page, [privacy.html](privacy.html) is the privacy page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
@@ -63,6 +64,16 @@ An account can have up to 50 lists of up to 100 maps each. [convex/lists.js](con
 
 Choose **View in editor** while playing a published map to see how it was made. You can select things, look through its layers and triggers and play test it, but not change it. **Add to my pages** makes your own private copy and opens it in the editor, in your account if you're signed in and on the device otherwise. Beat the copy yourself before you publish it. Until you add it, nothing is saved, and beating it in **Play test** doesn't count for any of your pages. Your own map opens as your own page, ready to edit.
 
+### Run the site
+
+`/admin` is for the site’s owner. It shows how much everyone has saved, whether or not they have a name or anything published, and who is near a limit. Find a player there to block them, unpublish their maps and lists, or delete a replay. It gives the number and size of someone’s private pages, never their titles or drawings.
+
+- A blocked player can’t save, publish or upload. They can still play, and open, unpublish or delete what they have.
+- **Pause all saving** stops saves for everyone. Work stays on each player’s device and is sent once saving resumes.
+- The server knows the owner by the ID that Clerk gave their account, in the Convex setting `OWNER_ID`. Set it with `npx convex env set OWNER_ID <id>`. Without it, nobody gets in.
+
+An account holds up to 200 pages, 50 lists, 200 replays and 20 MB in all. It can make 120 changes a minute and 2,000 a day, check 10 replays a minute and 100 a day, and send 20 MB a day. [convex/usage.js](convex/usage.js) sets these limits and counts what each account holds. Anything that adds, replaces or removes something a player owns has to call `track` there. [convex/admin.js](convex/admin.js) answers the page.
+
 ### Run accounts locally
 
 [Clerk](https://clerk.com) handles sign-in, and [Convex](https://convex.dev) stores pages, lists and replays and decides who can see them, in [convex/maps.js](convex/maps.js), [convex/lists.js](convex/lists.js) and [convex/replays.js](convex/replays.js). Without the database's address in `.env.local`, the sign-in button and the gallery stay hidden.
@@ -76,9 +87,9 @@ Clerk's session token needs the claim `"aud": "convex"`. In Clerk's development 
 
 ### Deploy the database
 
-The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<key>"}'`. To take down a list, run `npx convex run --deployment grateful-bandicoot-559 lists:takeDown '{"address":"<key>"}'`.
+The live database is [`grateful-bandicoot-559`](https://dashboard.convex.dev/t/michaeldrotar/margin-of-error/grateful-bandicoot-559). Run `CONVEX_DEPLOYMENT=prod:grateful-bandicoot-559 npx convex deploy` before merging a change to [convex](convex), so that the site never expects something the database doesn't have. To take down a map without `/admin`, run `npx convex run --deployment grateful-bandicoot-559 maps:takeDown '{"page":"<key>"}'`. To take down a list, run `npx convex run --deployment grateful-bandicoot-559 lists:takeDown '{"address":"<key>"}'`.
 
-`npx convex run --deployment grateful-bandicoot-559 maps:addKeys` gives a key to every player and published map that has none. Run it after the deploy that adds keys, before merging. It changes nothing else, and running it again is harmless.
+`npx convex run --deployment grateful-bandicoot-559 maps:addKeys` gives a key to every player and published map that has none. Run it after the deploy that adds keys, before merging. It changes nothing else, and running it again is harmless. `admin:countEveryone` counts what every account holds from scratch in the same way.
 
 ## Count how the game gets played
 

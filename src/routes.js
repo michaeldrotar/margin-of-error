@@ -12,6 +12,7 @@ export const PAGES = {
   '/maps': 'maps',
   '/lists': 'lists',
   '/privacy': 'privacy',
+  '/admin': 'admin',
 };
 // The level that an address such as `/play/baby-steps` opens.
 export const starterAt = ({ pathname }) => PAGES[pathname] === 'level' ? pathname.slice('/play/'.length) : undefined;

@@ -2,22 +2,29 @@ import { v } from 'convex/values';
 import { paginationOptsValidator } from 'convex/server';
 import { internalMutation, mutation, query } from './_generated/server.js';
 import { findByAddress, newKey } from './addresses.js';
-import { bodyOf, currentPlayer, fail, findLinkedMap, findLinkedPlayer, findMap, nameMaker, playerAddress, publicMap, requirePlayer } from './maps.js';
+import { bodyOf, currentPlayer, fail, findLinkedMap, findLinkedPlayer, findMap, nameMaker, playerAddress, publicMap, requireWriter } from './maps.js';
+import { LIMITS, track } from './usage.js';
 import { addressFor } from '../src/addresses.js';
 
-const MAX_LISTS = 50;
+const MAX_LISTS = LIMITS.lists;
 const MAX_MAPS = 100;
 const MAX_NAME = 60;
 const MAX_NOTE = 200;
 
 const ownLists = (ctx, player) => ctx.db.query('lists').withIndex('by_owner', q => q.eq('owner', player._id));
-const findList = (ctx, address) => findByAddress(ctx, 'lists', address);
+export const findList = (ctx, address) => findByAddress(ctx, 'lists', address);
 
 async function findOwnList(ctx, address) {
   const player = await currentPlayer(ctx), list = player?._id && await findList(ctx, address);
   return list && list.owner === player._id ? list : null;
 }
 const requireOwnList = async (ctx, address) => await findOwnList(ctx, address) ?? fail('That list isn’t yours.');
+// The player's own list, if they may change it now.
+async function requireEditableList(ctx, address) {
+  const list = await requireOwnList(ctx, address);
+  await requireWriter(ctx);
+  return list;
+}
 // A list that isn't published is there for its maker alone.
 async function findVisibleList(ctx, address) {
   const list = await findList(ctx, address);
@@ -151,10 +158,11 @@ export const around = query({
 export const create = mutation({
   args: { name: v.string(), page: v.optional(v.string()) },
   handler: async (ctx, { name, page }) => {
-    const player = await requirePlayer(ctx), details = readDetails(name, ''), maps = page ? [(await requireLiveMap(ctx, page))._id] : [];
+    const player = await requireWriter(ctx), details = readDetails(name, ''), maps = page ? [(await requireLiveMap(ctx, page))._id] : [];
     if ((await ownLists(ctx, player).take(MAX_LISTS)).length >= MAX_LISTS) fail(`An account holds up to ${MAX_LISTS} lists. Delete one to make another.`);
     const addressKey = await newKey(ctx, 'lists');
     await ctx.db.insert('lists', { owner: player._id, addressKey, ...details, maps });
+    await track(ctx, player._id, { lists: 1 });
     return addressFor(addressKey, details.name);
   },
 });
@@ -162,7 +170,7 @@ export const create = mutation({
 export const add = mutation({
   args: { address: v.string(), page: v.string() },
   handler: async (ctx, { address, page }) => {
-    const list = await requireOwnList(ctx, address), map = await requireLiveMap(ctx, page);
+    const list = await requireEditableList(ctx, address), map = await requireLiveMap(ctx, page);
     let { maps } = list;
     if (maps.includes(map._id)) return;
     if (maps.length >= MAX_MAPS) {
@@ -178,7 +186,7 @@ export const add = mutation({
 export const removeMap = mutation({
   args: { address: v.string(), page: v.string() },
   handler: async (ctx, { address, page }) => {
-    const list = await requireOwnList(ctx, address), map = await findMap(ctx, page);
+    const list = await requireEditableList(ctx, address), map = await findMap(ctx, page);
     if (map) await ctx.db.patch('lists', list._id, { maps: list.maps.filter(id => id !== map._id) });
   },
 });
@@ -187,7 +195,7 @@ export const removeMap = mutation({
 export const move = mutation({
   args: { address: v.string(), page: v.string(), to: v.string() },
   handler: async (ctx, { address, page, to }) => {
-    const list = await requireOwnList(ctx, address), maps = [...list.maps];
+    const list = await requireEditableList(ctx, address), maps = [...list.maps];
     const [from, place] = (await Promise.all([page, to].map(id => findMap(ctx, id)))).map(map => map ? maps.indexOf(map._id) : -1);
     if (from < 0 || place < 0) fail('The list has changed. Reload the page and try again.');
     maps.splice(place, 0, ...maps.splice(from, 1));
@@ -198,7 +206,7 @@ export const move = mutation({
 export const edit = mutation({
   args: { address: v.string(), name: v.string(), note: v.string() },
   handler: async (ctx, { address, name, note }) => {
-    const list = await requireOwnList(ctx, address), details = readDetails(name, note);
+    const list = await requireEditableList(ctx, address), details = readDetails(name, note);
     await ctx.db.patch('lists', list._id, details);
     return addressFor(list.addressKey, details.name);
   },
@@ -208,15 +216,20 @@ export const edit = mutation({
 export const publish = mutation({
   args: { address: v.string(), maker: v.optional(v.string()) },
   handler: async (ctx, { address, maker = '' }) => {
-    const list = await requireOwnList(ctx, address), player = await ctx.db.get('players', list.owner);
+    const list = await requireEditableList(ctx, address), player = await ctx.db.get('players', list.owner);
     if (list.publishedAt) return;
     if (!(await liveMaps(ctx, list, 0, 1)).found.length) fail('Add a map to the list first.');
     if (!player.name) await nameMaker(ctx, player, maker);
     await ctx.db.patch('lists', list._id, { publishedAt: Date.now() });
+    await track(ctx, player._id, { publishedLists: 1 });
   },
 });
 
-const takeOffline = (ctx, { _id }) => ctx.db.patch('lists', _id, { publishedAt: undefined });
+export const takeOffline = async (ctx, { _id, owner, publishedAt }) => {
+  if (!publishedAt) return;
+  await ctx.db.patch('lists', _id, { publishedAt: undefined });
+  await track(ctx, owner, { publishedLists: -1 });
+};
 
 export const unpublish = mutation({
   args: { address: v.string() },
@@ -225,7 +238,11 @@ export const unpublish = mutation({
 
 export const remove = mutation({
   args: { address: v.string() },
-  handler: async (ctx, { address }) => ctx.db.delete('lists', (await requireOwnList(ctx, address))._id),
+  handler: async (ctx, { address }) => {
+    const { _id, owner, publishedAt } = await requireOwnList(ctx, address);
+    await ctx.db.delete('lists', _id);
+    await track(ctx, owner, { lists: -1, publishedLists: publishedAt ? -1 : 0 });
+  },
 });
 
 // For the site's owner: npx convex run --deployment grateful-bandicoot-559 lists:takeDown '{"address":"…"}'

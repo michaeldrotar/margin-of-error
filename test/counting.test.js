@@ -8,6 +8,7 @@ const clean = (address, extra = {}) => cleanEvent({ event: '$pageview', properti
 test('only the live site counts, unless the browser asks for privacy', () => {
   assert.equal(mayCount(new URL(SITE), {}), true);
   for (const site of ['http://localhost:5173', 'http://127.0.0.1:4173', 'https://play-margin-of-error-git-x.vercel.app', 'https://notplaymarginoferror.com']) assert.equal(mayCount(new URL(site), {}), false, site);
+  assert.equal(mayCount(new URL('/admin', SITE), {}), false);
   assert.equal(mayCount(new URL(SITE), { doNotTrack: '1' }), false);
   assert.equal(mayCount(new URL(SITE), { globalPrivacyControl: true }), false);
 });

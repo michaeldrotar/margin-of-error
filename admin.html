@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#f7f0db">
+  <title>Admin — Margin of Error</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/svg+xml" href="/assets/icon.svg">
+  <link rel="preload" as="font" type="font/woff2" href="/node_modules/@fontsource/caveat/files/caveat-latin-700-normal.woff2" crossorigin>
+</head>
+<body>
+  <main class="maps admin">
+    <div id="account" class="account"></div>
+    <nav><a href="/">Margin of Error<span>.</span></a><a id="back" class="make" href="/admin" hidden>All players</a></nav>
+    <h1 id="heading" class="name">Admin</h1>
+    <p id="status" role="status">Loading…</p>
+
+    <div id="site" hidden>
+      <dl id="totals"></dl>
+      <section aria-labelledby="saving-heading">
+        <h2 id="saving-heading">Saving</h2>
+        <p id="saving"></p>
+        <div class="actions"><button id="pause" class="make" type="button"></button></div>
+      </section>
+      <section aria-labelledby="players-heading">
+        <h2 id="players-heading">Players</h2>
+        <form id="find" class="details" action="/admin">
+          <label for="find-name">Find by name or link</label>
+          <div class="actions"><input id="find-name" name="player" autocomplete="off" required><button class="make">Find</button></div>
+        </form>
+        <div class="tools" id="sorts" role="group" aria-label="Show">
+          <button type="button" value="fullest" aria-pressed="true">Nearest a limit</button>
+          <button type="button" value="newest" aria-pressed="false">Newest</button>
+          <button type="button" value="blocked" aria-pressed="false">Blocked</button>
+        </div>
+        <ul id="players" class="rows"></ul>
+        <p id="players-status" role="status"></p>
+        <button id="more" class="make" type="button" hidden>Show more</button>
+      </section>
+    </div>
+
+    <div id="player" hidden>
+      <p id="about"></p>
+      <div class="actions"><button id="block" class="make danger" type="button">Block</button><button id="unblock" class="make" type="button">Unblock</button><button id="hide" class="make danger" type="button">Unpublish everything</button></div>
+      <dl id="usage"></dl>
+      <section aria-labelledby="maps-heading"><h2 id="maps-heading">Maps</h2><p id="private-maps"></p><ul id="maps" class="rows"></ul></section>
+      <section aria-labelledby="lists-heading"><h2 id="lists-heading">Lists</h2><p id="private-lists"></p><ul id="lists" class="rows"></ul></section>
+      <section aria-labelledby="replays-heading"><h2 id="replays-heading">Replays</h2><p id="no-replays"></p><ul id="replays" class="rows"></ul></section>
+    </div>
+
+    <dialog id="confirm" aria-labelledby="confirm-heading">
+      <h2 id="confirm-heading"></h2>
+      <p id="confirm-text"></p>
+      <form method="dialog">
+        <label id="hide-choice"><input id="hide-too" type="checkbox"> Unpublish their maps and lists too</label>
+        <div class="actions"><button class="make" value="" autofocus>Cancel</button><button id="confirm-yes" class="make danger" value="yes"></button></div>
+      </form>
+    </dialog>
+  </main>
+  <script type="module" src="/src/admin.js"></script>
+</body></html>

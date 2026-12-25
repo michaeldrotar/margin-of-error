@@ -1521,7 +1521,7 @@ function showSaving(status, problem) {
   // A save is often too quick to see, so the label stays for a moment.
   const left = savingUntil - performance.now();
   if (status !== 'saving' && left > 0) { saveTimer = setTimeout(showSaving, left, status, problem); return; }
-  const button = $('save'), text = status === 'failed' ? 'Saved on this device. Trying your account again…' : status === 'refused' ? problem : null;
+  const button = $('save'), text = status === 'failed' ? `${problem.data?.later ? `${problem.data.later} ` : ''}Saved on this device. Trying your account again…` : status === 'refused' ? problem : null;
   if (text && button.dataset.status !== status) { failed('save'); setMessage(text); }
   button.dataset.status = status;
   button.textContent = SAVE_LABELS[status];
@@ -1656,7 +1656,7 @@ function publishSteps() {
     { done: !!account, name: account ? 'Signed in' : 'Sign in', button: 'Sign in', ready: !!cloud, help: signInProblem, action: signInToPublish },
     { done: saved, name: saved ? 'Saved to your account' : 'Save it to your account',
       button: saving === 'saving' ? 'Saving…' : 'Save', ready: saving !== 'saving' && !!sync,
-      help: page.cloud?.refused === textOf(page) ? page.cloud.refusal : saving === 'failed' && 'Your account can’t be reached. Trying again…', action: () => sync.flush() },
+      help: page.cloud?.refused === textOf(page) ? page.cloud.refusal : saving === 'failed' && $('save').title, action: () => sync.flush() },
     { done: isBeaten(page), name: isBeaten(page) ? 'Beaten' : 'Beat it, to prove it can be done', button: 'Play test', ready: !missing.length, help: missing.join(' '), action: playToPublish },
   ];
 }

@@ -1,6 +1,7 @@
 // Who is signed in, on every page. Clerk loads in the background, so pages show up without waiting for it.
+import { ConvexHttpClient } from 'convex/browser';
 import { failed, setSignedIn, track } from './analytics.js';
-import { cloudReady, loadMyAddress, playerLink, signInKey } from './cloud.js';
+import { cloudReady, databaseUrl, loadMyAddress, playerLink, signInKey } from './cloud.js';
 
 const ACCOUNT = 'margin-of-error:account';
 // The player who was signed in here last, for what shows before Clerk has loaded.
@@ -27,6 +28,19 @@ async function loadClerk() {
 }
 let session;
 export const openSession = () => session ??= loadClerk();
+
+// Asks and changes things as the signed-in player, with one file's worth of the database's `functions`. Gives null when nobody is signed in.
+export async function openAs(functions) {
+  const { session } = await openSession();
+  if (!session) return null;
+  // A pass lasts a minute, so each request gets a fresh one.
+  const send = async (kind, name, details) => {
+    const client = new ConvexHttpClient(databaseUrl);
+    client.setAuth(await session.getToken());
+    return client[kind](functions[name], details);
+  };
+  return { ask: (name, details = {}) => send('query', name, details), change: (name, details = {}) => send('mutation', name, details) };
+}
 
 // Calls `onUser` with the ID of whoever is signed in, or null, now and on every change.
 export function followUser(clerk, onUser) {
