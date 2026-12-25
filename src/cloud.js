@@ -3,7 +3,7 @@ import { api } from '../convex/_generated/api.js';
 import { unpackLevel } from './format.js';
 
 // What to tell the player when a request fails. The database's own refusals say why.
-export const errorText = error => typeof error.data === 'string' ? error.data : 'That didn’t work. Check your connection and try again.';
+export const errorText = ({ data }) => data?.later ?? (typeof data === 'string' ? data : 'That didn’t work. Check your connection and try again.');
 
 const { VITE_CONVEX_URL, VITE_CLERK_PUBLISHABLE_KEY } = import.meta.env;
 export const databaseUrl = VITE_CONVEX_URL, signInKey = VITE_CLERK_PUBLISHABLE_KEY;

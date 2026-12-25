@@ -4,9 +4,10 @@ import { internalMutation, mutation, query } from './_generated/server.js';
 import { addressFor } from '../src/addresses.js';
 import { unpackLevel } from '../src/format.js';
 import { findByAddress, newKey } from './addresses.js';
+import { LIMITS, admit, recount, track } from './usage.js';
 
 const MAX_DATA = 512 * 1024;
-const MAX_MAPS = 200;
+const MAX_MAPS = LIMITS.maps;
 const MAX_NAME = 24;
 
 export const fail = message => { throw new ConvexError(message); };
@@ -31,7 +32,16 @@ export async function currentPlayer(ctx) {
 
 export async function requirePlayer(ctx) {
   const player = await currentPlayer(ctx) ?? fail('Sign in first.');
-  return player._id ? player : ctx.db.get('players', await ctx.db.insert('players', { ...player, addressKey: await newKey(ctx, 'players') }));
+  if (player._id) return player;
+  const id = await ctx.db.insert('players', { ...player, addressKey: await newKey(ctx, 'players') });
+  await recount(ctx, id);
+  return ctx.db.get('players', id);
+}
+// The player, if they may change something now. `bytes` is how much they send.
+export async function requireWriter(ctx, bytes) {
+  const player = await requirePlayer(ctx);
+  await admit(ctx, player, 'changes', bytes);
+  return player;
 }
 
 const tidyName = name => name.trim().replace(/\s+/g, ' ');
@@ -54,7 +64,7 @@ const requireOwnMap = async (ctx, page) => await ownMap(ctx, page) ?? fail('That
 
 // Finds a map by the last part of its address. Older links hold the page's own ID.
 export const findLinkedMap = async (ctx, address) => await findByAddress(ctx, 'maps', address) ?? findMap(ctx, address);
-const mapAddress = ({ addressKey, live }) => addressFor(addressKey, live.title);
+export const mapAddress = ({ addressKey, live }) => addressFor(addressKey, live.title);
 
 export const bodyOf = async (ctx, id) => (await ctx.db.get('bodies', id)).data;
 
@@ -89,14 +99,15 @@ export const save = mutation({
   args: { page: v.string(), data: v.bytes(), base: v.number(), beaten: v.boolean() },
   handler: async (ctx, { page, data, base, beaten }) => {
     readLevel(data);
-    const player = await requirePlayer(ctx), print = await fingerprint(data);
+    const size = data.byteLength, player = await requireWriter(ctx, size), print = await fingerprint(data);
     const map = await findMap(ctx, page);
     if (!map) {
       if (!/^[A-Za-z0-9]{10}$/.test(page)) fail('That page has an invalid ID.');
       const maps = await ctx.db.query('maps').withIndex('by_owner', q => q.eq('owner', player._id)).take(MAX_MAPS);
       if (maps.length >= MAX_MAPS) fail(`An account holds up to ${MAX_MAPS} pages. Delete one to save another.`);
       const draft = await ctx.db.insert('bodies', { data });
-      await ctx.db.insert('maps', { owner: player._id, page, draft, print, revision: 1, beaten });
+      await ctx.db.insert('maps', { owner: player._id, page, draft, print, revision: 1, beaten, size });
+      await track(ctx, player._id, { maps: 1, bytes: size });
       return { revision: 1 };
     }
     if (map.owner !== player._id) fail('That page isn’t in your account.');
@@ -108,7 +119,8 @@ export const save = mutation({
     }
     const revision = map.revision + 1;
     await ctx.db.patch('bodies', map.draft, { data });
-    await ctx.db.patch('maps', map._id, { print, revision, beaten });
+    await ctx.db.patch('maps', map._id, { print, revision, beaten, size });
+    await track(ctx, player._id, { bytes: size - map.size });
     return { revision };
   },
 });
@@ -118,9 +130,10 @@ export const remove = mutation({
   handler: async (ctx, { page }) => {
     const map = await ownMap(ctx, page);
     if (!map) return;
-    await takeOffline(ctx, map);
+    const freed = await clearLive(ctx, map);
     await ctx.db.delete('bodies', map.draft);
     await ctx.db.delete('maps', map._id);
+    await track(ctx, map.owner, { ...freed, maps: -1, bytes: freed.bytes - map.size });
   },
 });
 
@@ -137,7 +150,9 @@ export async function nameMaker(ctx, player, value) {
 export const publish = mutation({
   args: { page: v.string(), revision: v.number(), maker: v.string() },
   handler: async (ctx, { page, revision, maker }) => {
-    const map = await requireOwnMap(ctx, page);
+    const { size } = await requireOwnMap(ctx, page);
+    await requireWriter(ctx, size);
+    const map = await findMap(ctx, page);
     if (map.revision !== revision) fail('This page changed on another device. Check it and publish again.');
     if (!map.beaten) fail('Beat this page in Play test first.');
     await nameMaker(ctx, await ctx.db.get('players', map.owner), maker);
@@ -145,17 +160,21 @@ export const publish = mutation({
     const data = await bodyOf(ctx, map.draft), body = await ctx.db.insert('bodies', { data });
     if (map.live) await ctx.db.delete('bodies', map.live.body);
     await ctx.db.patch('maps', map._id, {
-      live: { title: readLevel(data).name, body, print: map.print }, publishedAt: map.publishedAt ?? Date.now(),
+      live: { title: readLevel(data).name, body, print: map.print, size: map.size }, publishedAt: map.publishedAt ?? Date.now(),
       addressKey: map.addressKey ?? await newKey(ctx, 'maps'),
     });
+    await track(ctx, map.owner, { published: map.live ? 0 : 1, bytes: map.size - (map.live?.size ?? 0) });
   },
 });
 
-async function takeOffline(ctx, map) {
-  if (!map.live) return;
-  await ctx.db.delete('bodies', map.live.body);
-  await ctx.db.patch('maps', map._id, { live: undefined, publishedAt: undefined });
+// Drops the published version, if there is one. Gives what that takes off the player's counts.
+export async function clearLive(ctx, { _id, live }) {
+  if (!live) return { published: 0, bytes: 0 };
+  await ctx.db.delete('bodies', live.body);
+  await ctx.db.patch('maps', _id, { live: undefined, publishedAt: undefined });
+  return { published: -1, bytes: -live.size };
 }
+export const takeOffline = async (ctx, map) => track(ctx, map.owner, await clearLive(ctx, map));
 
 export const unpublish = mutation({
   args: { page: v.string() },

@@ -22,7 +22,7 @@ async function confirm(data) {
 export const upload = action({
   args: { data: v.bytes(), page: v.optional(v.string()) },
   handler: async (ctx, { data, page }) => {
-    const print = await fingerprint(data), known = await ctx.runMutation(internal.replays.begin, { print });
+    const print = await fingerprint(data), known = await ctx.runMutation(internal.replays.begin, { print, size: data.byteLength });
     if (known) return known;
     const { level } = await confirm(data), replay = newId();
     await ctx.runMutation(internal.replays.store, { replay, print, data, gameplay: await gameplayPrint(level), page });

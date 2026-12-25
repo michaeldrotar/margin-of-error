@@ -45,6 +45,17 @@ function account() {
 }
 const draft = text => ({ text, cloud: unsaved() });
 
+test('a save that is held back for now goes through later, unlike one that is refused', async () => {
+  const cloud = account(), laptop = cloud.device(draft('one'));
+  cloud.fail(Object.assign(new Error(), { data: { later: 'Paused.' } }));
+  await laptop.sync();
+  assert.deepEqual([laptop.statuses.at(-1)[0], laptop.statuses.at(-1)[1].data.later], ['failed', 'Paused.']);
+  cloud.fail(null);
+  while (!cloud.saves()) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.deepEqual(cloud.texts(), ['one']);
+  laptop.stop();
+});
+
 test('a page and its edits reach another device', async () => {
   const cloud = account(), laptop = cloud.device(draft('one')), phone = cloud.device({ text: 'blank', cloud: placeholder('blank') });
   await laptop.sync(); await phone.sync();

@@ -16,7 +16,7 @@ const wait = time => new Promise(resolve => setTimeout(resolve, time));
 
 // `api` talks to the account and `notebook` to the editor:
 //   api.load(id) → { revision, text, beaten } or null, api.save(id, text, base, beaten) → { revision, conflict }, api.remove(id).
-//   An error with `data` is a refusal that would only repeat, such as a page that is too large.
+//   An error with `data` is a refusal that would only repeat, such as a page that is too large. With `data.later`, it goes away by itself.
 //   notebook.pages, notebook.removed (IDs still to delete), notebook.text(page), notebook.beaten(page), notebook.busy(),
 //   notebook.add(text, cloud), notebook.replace(page, text), notebook.drop(page), notebook.store()
 // Changes wait up to `delay` before they are sent, so that a busy editor doesn't use up the account's limits.
@@ -91,7 +91,7 @@ export function createSync({ api, notebook, onStatus = () => {}, delay = 60_000,
         if (saved.conflict) { await takeRemote(page); due = true; }
         else page.cloud = { id, revision: saved.revision, text, beaten, known };
       } catch (error) {
-        if (error.data === undefined) throw error;
+        if (error.data === undefined || error.data.later) throw error;
         Object.assign(page.cloud, { refused: text, refusal: error.data });
       }
     }

@@ -9,10 +9,12 @@
  */
 
 import type * as addresses from "../addresses.js";
+import type * as admin from "../admin.js";
 import type * as lists from "../lists.js";
 import type * as maps from "../maps.js";
 import type * as replayUploads from "../replayUploads.js";
 import type * as replays from "../replays.js";
+import type * as usage from "../usage.js";
 
 import type {
   ApiFromModules,
@@ -22,10 +24,12 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   addresses: typeof addresses;
+  admin: typeof admin;
   lists: typeof lists;
   maps: typeof maps;
   replayUploads: typeof replayUploads;
   replays: typeof replays;
+  usage: typeof usage;
 }>;
 
 /**

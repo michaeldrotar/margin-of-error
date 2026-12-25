@@ -16,20 +16,20 @@ const crawlerFilesPlugin = {
     this.emitFile({
       type: 'asset',
       fileName: 'sitemap.xml',
-      source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${Object.keys(PAGES).map(path => `<url><loc>${siteUrl}${path}</loc></url>`).join('')}</urlset>\n`,
+      source: `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${Object.keys(PAGES).filter(path => path !== '/admin').map(path => `<url><loc>${siteUrl}${path}</loc></url>`).join('')}</urlset>\n`,
     });
   },
 };
 
 // Gives each address its own HTML file, so search engines and link previews see that address.
-// `home.html` is the homepage, `play.html` is the starter map, `maps.html` is the gallery, `player.html` is a player's page, `lists.html` and `list.html` are everyone's lists and one of them, `privacy.html` says what is counted, and `index.html` is the game and the editor.
+// `home.html` is the homepage, `play.html` is the starter map, `maps.html` is the gallery, `player.html` is a player's page, `lists.html` and `list.html` are everyone's lists and one of them, `privacy.html` says what is counted, `admin.html` is for the site's owner, and `index.html` is the game and the editor.
 const pageFilesPlugin = {
   name: 'page-files',
   enforce: 'post',
   configureServer({ middlewares }) {
     middlewares.use((request, _, next) => {
       const url = new URL(request.url, siteUrl), page = pageAt(url);
-      if (url.pathname === '/' || ['maps', 'player', 'lists', 'list', 'privacy'].includes(page)) request.url = `/${page}.html${url.search}`;
+      if (url.pathname === '/' || ['maps', 'player', 'lists', 'list', 'privacy', 'admin'].includes(page)) request.url = `/${page}.html${url.search}`;
       next();
     });
   },
@@ -43,8 +43,8 @@ const pageFilesPlugin = {
     for (const name of ['index', 'home']) { files[name] = bundle[`${name}.html`].source; delete bundle[`${name}.html`]; }
     const emit = (name, source) => this.emitFile({ type: 'asset', fileName: `${name}.html`, source });
     for (const [path, page] of Object.entries(PAGES)) {
-      // The files for the starter map, the gallery, the lists and the privacy page already have the right names.
-      if (!['play', 'maps', 'lists', 'privacy'].includes(page)) emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
+      // The files for the starter map, the gallery, the lists, the privacy page and the admin page already have the right names.
+      if (!['play', 'maps', 'lists', 'privacy', 'admin'].includes(page)) emit(path.slice(1) || 'index', files[page] ?? files.index.replaceAll(`"${siteUrl}/"`, `"${siteUrl}${path}"`));
     }
     // A map or replay that was shared as a link is only for the people who have it.
     for (const name of ['map', 'replays']) emit(name, files.index.replace(/<link rel="canonical"[^>]*>/, '<meta name="robots" content="noindex">'));
@@ -65,5 +65,5 @@ const oldLinksPlugin = {
 
 export default defineConfig({
   plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin, oldLinksPlugin],
-  build: { rollupOptions: { input: ['index.html', 'home.html', 'play.html', 'maps.html', 'player.html', 'lists.html', 'list.html', 'privacy.html'] } },
+  build: { rollupOptions: { input: ['index.html', 'home.html', 'play.html', 'maps.html', 'player.html', 'lists.html', 'list.html', 'privacy.html', 'admin.html'] } },
 });

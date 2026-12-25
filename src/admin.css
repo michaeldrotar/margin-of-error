@@ -1,0 +1,18 @@
+/* The owner's page at `/admin`. */
+.admin h2{font-size:42px}
+.admin section{padding-top:var(--rule)}
+.admin dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:var(--rule);margin:var(--rule) 0 0}
+.admin dt{color:var(--soft)}
+.admin dd{margin:0;font-size:44px;line-height:calc(var(--rule) * 1.5)}
+.admin dd small{display:block;color:var(--soft);font-size:24px;line-height:var(--rule)}
+.admin meter{display:block;width:100%;height:12px}
+.admin .full,.admin .full small{color:var(--red)}
+.admin .rows{display:block;margin:calc(var(--rule) * .5) 0}
+.admin .rows li{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;min-height:calc(var(--rule) * 2);border-bottom:1px solid #96887580}
+.admin .rows li>a{color:var(--blue);font-size:30px;text-decoration:underline 1px;text-underline-offset:4px;overflow-wrap:anywhere}
+.admin .rows .full{color:var(--red)}
+.admin .rows button{min-height:44px;margin-left:auto;padding:0;border:0;background:none;color:var(--red);font:inherit;cursor:pointer}
+.admin #find .actions{margin:0}.admin #find input{flex:1 1 8em;max-width:14em}
+.admin .tools [aria-pressed=true]{color:var(--ink);text-decoration:underline 2px;text-underline-offset:6px}
+.admin #hide-choice{display:flex;align-items:center;gap:10px;min-height:44px;margin-top:calc(var(--rule) * .5)}
+.admin #hide-too{width:22px;height:22px}
