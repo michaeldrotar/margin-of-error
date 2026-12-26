@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { PAGES, pageAddress, pageAt } from './src/routes.js';
+import { PAGES, SITE_LINKS, pageAddress, pageAt } from './src/routes.js';
 
 // Search engines and link previews need absolute URLs. Vercel supplies the production domain at build time.
 const siteUrl = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || 'playmarginoferror.com'}`;
@@ -7,6 +7,11 @@ const siteUrl = `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL || 'playmar
 const siteUrlPlugin = {
   name: 'site-url',
   transformIndexHtml: { order: 'pre', handler: (html) => html.replaceAll('%SITE_URL%', siteUrl) },
+};
+
+const siteLinksPlugin = {
+  name: 'site-links',
+  transformIndexHtml: { order: 'pre', handler: html => html.replace('%SITE_LINKS%', SITE_LINKS.map(([path, name]) => `<a href="${path}">${name}</a>`).join('')) },
 };
 
 const crawlerFilesPlugin = {
@@ -64,6 +69,6 @@ const oldLinksPlugin = {
 };
 
 export default defineConfig({
-  plugins: [siteUrlPlugin, crawlerFilesPlugin, pageFilesPlugin, oldLinksPlugin],
+  plugins: [siteUrlPlugin, siteLinksPlugin, crawlerFilesPlugin, pageFilesPlugin, oldLinksPlugin],
   build: { rollupOptions: { input: ['index.html', 'home.html', 'play.html', 'maps.html', 'player.html', 'lists.html', 'list.html', 'privacy.html', 'admin.html'] } },
 });

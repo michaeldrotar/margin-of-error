@@ -1,12 +1,11 @@
 // The page at `/play`: a map that the blob travels across to reach the starter levels.
 import '@fontsource/caveat/latin-700.css';
 import './play.css';
-import { cloudReady } from './cloud.js';
 import { STEP } from './engine.js';
 import { watchPad, heldActions } from './gamepad.js';
 import { readProgress, saveProgress } from './progress.js';
 import { ZONES } from './routes.js';
-import { showAccount } from './session.js';
+import { showSite } from './site.js';
 import { starterLevel } from './starters.js';
 import { UNLOCK_TIME, drawWorld } from './world-art.js';
 import { layoutWorld, middle, nextStop, openStops, standAt } from './world.js';
@@ -18,8 +17,7 @@ const MIN_CELL = 28, MAX_CELL = 48, DRAG = 8;
 const DRAW_TIME = .6, SHAKE_TIME = .4, ENTER_TIME = .55, HURRY = 3, NEARLY_THERE = 1.2;
 const KEYS = { ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right', Home: 'first', End: 'last', Enter: 'go', Space: 'go' };
 
-$('maps-link').hidden = !cloudReady;
-showAccount($('account'));
+showSite();
 
 const world = layoutWorld(ZONES), { stops } = world;
 for (const stop of stops) {

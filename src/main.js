@@ -22,14 +22,15 @@ import { MAX_SPLAT, beginAttempt, recordAttempt, finishAttempt } from './replay.
 import { encodeReplay, REPLAY_EXTENSION, replayLink } from './replay-format.js';
 import { inEditor, listAround, mapAt, pageAt, starterAt } from './routes.js';
 import { cloudReady, errorText, listLink, loadMap, mapLink, playerLink, showLink, viewLink } from './cloud.js';
-import { addingToList, showAddToList } from './add-to-list.js';
+import { showAddToList } from './add-to-list.js';
 import { listJourney, starterJourney } from './journey.js';
 import { loadStep } from './list-data.js';
 import { myReplays } from './my-replays.js';
 import { uploadReplay } from './online-replays.js';
 import { isOldCode } from './old-codes.js';
 import { canOpen, openFile, openText } from './open.js';
-import { lastPlayer, linkOwnPage, showAccount, signIn } from './session.js';
+import { lastPlayer, linkOwnPage, signIn } from './session.js';
+import { showSite } from './site.js';
 import { createSync, placeholder, unsaved } from './sync.js';
 import { openPad } from './pad.js';
 import { sampleLevel, starterLevel } from './starters.js';
@@ -90,7 +91,7 @@ let sidePanel = 'layers';
 let message = viewing ? 'Select anything to see how it works, or play-test the page.' : 'Draw a group, select it, or play-test the page.', fileBusy = false;
 let inTheWay = [];
 const sound = openSound();
-document.querySelector('.topbar').append(sound.controls);
+$('account').before(sound.controls);
 
 function loadDraft() {
   try { const saved = localStorage.getItem(DRAFT); if (saved) return parseLevel(saved); }
@@ -911,7 +912,7 @@ function refresh() {
   }
   const trigger = currentTrigger();
   document.body.classList.toggle('playing', playing);
-  sound.during(playing, page);
+  followSound();
   canvas.setAttribute('aria-label', playing ? 'Level playfield' : 'Level canvas. Draw or select grid cells.');
   $('title').value = level.name;
   pageNote.value = level.note ?? '';
@@ -2016,7 +2017,7 @@ const toolShortcuts = { KeyV: 'select', KeyT: 'trigger', KeyE: 'erase' };
 const nudges = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const layerSteps = { BracketRight: 1, BracketLeft: -1 };
 window.addEventListener('keydown', event => {
-  if (event.defaultPrevented || document.querySelector('dialog[open], .cl-modalBackdrop')) return;
+  if (event.defaultPrevented || dialogOpen()) return;
   if (typing(event.target)) {
     if (event.code !== 'Escape' || !$('cue-sheet').contains(event.target) && tool !== 'trigger') return;
     event.target.blur();
@@ -2094,7 +2095,9 @@ function input() {
   for (const key of keys) result[bindings[key] || key] = true;
   return result;
 }
-const dialogOpen = () => openDialog.open || replayDialog.open || library.isOpen() || addingToList();
+// The game and its sound wait behind whatever covers them, which also keeps the volume controls in reach while there is sound.
+const dialogOpen = () => !!document.querySelector('dialog[open], .cl-modalBackdrop, #site-nav:popover-open');
+const followSound = () => sound.during(mode === 'play' && !dialogOpen(), recap?.level ?? level);
 const padPresses = watchPad();
 function playWithPad() {
   const pressed = padPresses();
@@ -2127,7 +2130,7 @@ function animateTear(elapsed) {
 }
 function frame(now) {
   const elapsed = Math.min(.08, Math.max(0, (now - last) / 1000)); last = now;
-  playWithPad();
+  playWithPad(); followSound();
   if (mode === 'play') {
     if (recap) {
       const circling = recap.focused && recap.circle < 1;
@@ -2207,16 +2210,15 @@ if (sharedMap) {
   $('map-maker').textContent = `By ${sharedMap.maker}`;
   $('map-maker').href = playerLink(sharedMap.makerAddress);
   $('map-maker').hidden = false;
-  $('editor-link').textContent = 'View in editor';
-  $('editor-link').href = viewLink(sharedMap.address);
   showLink((viewing ? viewLink : mapLink)(sharedMap.address));
   if (sharedMap.step) {
-    $('levels-link').textContent = sharedMap.step.name;
-    $('levels-link').href = journey.out;
-    $('levels-link').hidden = false;
+    $('list-link').textContent = sharedMap.step.name;
+    $('list-link').href = journey.out;
+    $('list-link').hidden = false;
   }
   if (standalone) {
-    $('add-to-list').hidden = false;
+    $('view-link').href = viewLink(sharedMap.address);
+    $('view-link').hidden = $('add-to-list').hidden = false;
     $('add-to-list').addEventListener('click', () => { keys.clear(); showAddToList(sharedMap); });
   }
 }
@@ -2229,11 +2231,7 @@ if (viewing) {
   $('title').readOnly = pageNote.readOnly = pageSong.disabled = $('pages-tab').hidden = true;
 }
 if (standalone) {
-  if (starter) {
-    document.title = `${level.name} — Margin of Error`;
-    $('levels-link').hidden = false;
-  }
-  $('editor-link').hidden = false;
+  if (starter) document.title = `${level.name} — Margin of Error`;
   enterPlay();
   // A replay's page shows someone else's run until the player chooses to play its map.
   if (!replayPage) startLevel(starter);
@@ -2244,8 +2242,7 @@ if (standalone) {
 } else refresh();
 if (library.resume) library.open();
 else openLinkedReplay();
-$('maps-link').hidden = !cloudReady || !!sharedMap?.step;
-showAccount($('account'));
+showSite();
 if (viewing) openIfOwn().catch(() => { /* The map stays open to look at. */ });
 else if (!standalone) {
   $('account-actions').hidden = false;

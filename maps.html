@@ -19,15 +19,13 @@
 </head>
 <body>
   <main class="maps">
-    <div id="account" class="account"></div>
-    <nav><a href="/">Margin of Error<span>.</span></a><a class="make" href="/editor">Make a level</a></nav>
+    <header class="site"><a class="brand" href="/">Margin of Error<span>.</span></a><nav id="site-nav" class="site-nav" aria-label="Site">%SITE_LINKS%</nav><div id="account" class="account"></div></header>
     <h1>Maps</h1>
     <p>Drawn by other people. Each one has been finished at least once. You can also <a href="/lists">play through a list</a> or <a href="/replays?view=public">watch public replays</a>.</p>
     <p id="missing" class="missing" role="alert" hidden>That map isn’t here. It may have been unpublished, or the link may be cut short.</p>
     <ul id="maps"></ul>
     <p id="status" role="status">Loading…</p>
     <button id="more" class="make" type="button" hidden>Show more</button>
-    <p class="privacy-link"><a href="/privacy">Privacy</a></p>
   </main>
   <script type="module" src="/src/maps.js"></script>
 </body></html>

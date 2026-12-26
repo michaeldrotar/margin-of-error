@@ -24,7 +24,7 @@ npm run dev -- --port 4173
 | [`/admin`](http://127.0.0.1:4173/admin) | [Players, limits and blocking](#run-the-site), for the site’s owner only. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with **Mind the margin**, a page that uses every kind of tile, alongside your own pages. |
 
-[src/routes.js](src/routes.js) lists what each address opens. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [lists.html](lists.html) shows everyone’s lists, [list.html](list.html) is one list, [player.html](player.html) is a player’s page, [privacy.html](privacy.html) is the privacy page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
+[src/routes.js](src/routes.js) lists what each address opens and the links at the top of every page. In the game and the editor, those links move behind a **Menu** button when the window is narrower than 1600 pixels. [home.html](home.html) is the homepage, [play.html](play.html) is the level map, [maps.html](maps.html) is the gallery, [lists.html](lists.html) shows everyone’s lists, [list.html](list.html) is one list, [player.html](player.html) is a player’s page, [privacy.html](privacy.html) is the privacy page, and [index.html](index.html) is the game and the editor. The build writes an HTML file and a sitemap entry for each one, and [vercel.json](vercel.json) serves those files without the `.html`. `/?play=1`, `/?example=1` and `#replay=…` links open the matching address.
 
 ### Addresses with a key
 
@@ -38,7 +38,7 @@ The pictures on the homepage are the game itself, playing a recorded replay. To 
 
 ## Accounts and publishing
 
-Everything works without an account, and a guest's pages stay on their device. Every page of the site has a **Sign in** button, for Google or an email code. Signing in from the editor offers to move those pages to the account. Any that you leave are listed under **Only on this device** in **Pages**, where **Add to account** moves one at a time. Every change is kept on the device right away. It goes to the account within a minute, or sooner when you choose **Save**, leave the window or close it, and then shows up on every device that is signed in. If two devices change the same page before either one saves, both versions are kept as separate pages.
+Everything works without an account, and a guest's pages stay on their device. Every page of the site has the same links to the others and a **Sign in** button at the top, for Google or an email code. Signing in from the editor offers to move those pages to the account. Any that you leave are listed under **Only on this device** in **Pages**, where **Add to account** moves one at a time. Every change is kept on the device right away. It goes to the account within a minute, or sooner when you choose **Save**, leave the window or close it, and then shows up on every device that is signed in. If two devices change the same page before either one saves, both versions are kept as separate pages.
 
 Pages are private until you publish them, which lists the page in the gallery at `/maps` and gives it a short link. **Share** shows what a page still needs before you can **Publish** it, with a button for the next step: sign in, save it to your account, then beat it in **Play test**. Next to **Share**, the editor shows whether the page is beaten, published, or has changes that aren’t published yet. A change that could affect that means beating it again, and undoing back to a version you beat makes it beaten again. Titles, notes, names, layers and groups don't count.
 
@@ -156,7 +156,7 @@ The ink blob shuffles along the ground and squashes and stretches as it jumps an
 
 Each page picks one of three songs, which plays quietly behind the game and keeps going between attempts. A page that doesn't pick one plays Tiptoe, and the starter levels take turns with all three. Shared maps and replays keep their song.
 
-Jumps, spring bounces, coins, tripped triggers, deaths, the page tear and the finishing stamp each make a sound. At the top of the screen, the note button mutes the music and the speaker button mutes the sound effects. The slider beside each one sets its volume. The browser remembers all of it. Browsers stay silent until the first key press, click or tap. The editor is silent until you choose **Play test**.
+Jumps, spring bounces, coins, tripped triggers, deaths, the page tear and the finishing stamp each make a sound. At the top of the screen, the note button mutes the music and the speaker button mutes the sound effects. The slider beside each one sets its volume. The browser remembers all of it. The game and its sound pause while a dialog or the menu is open. Browsers stay silent until the first key press, click or tap. The editor is silent until you choose **Play test**.
 
 While the attempts replay together, you hear each trigger the first time an attempt trips it, the deaths that get a handwritten note and the coins that leave the page. They play at half volume. Deaths and coins that would crowd each other are left out. The homepage demo is silent.
 
