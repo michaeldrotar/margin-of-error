@@ -168,7 +168,8 @@ export function myReplays({ watch, shareLink, pause, leave }) {
     if (dialog.open) return;
     pause();
     dialog.returnValue = '';
-    dialog.showModal();
+    // On its own page the library sits under the header, so the rest of the site stays in reach.
+    if (document.body.classList.contains('library')) dialog.show(); else dialog.showModal();
     select(view, name);
   }
 

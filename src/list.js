@@ -9,7 +9,8 @@ import { loadList, openMyLists } from './list-data.js';
 import { openListEditor } from './list-editor.js';
 import { readProgress, saveProgress } from './progress.js';
 import { listAt } from './routes.js';
-import { followUser, openSession, showAccount } from './session.js';
+import { followUser, openSession } from './session.js';
+import { showSite } from './site.js';
 
 const $ = id => document.getElementById(id);
 const here = listAt(location), key = keyIn(here), cards = $('maps'), params = new URLSearchParams(location.search);
@@ -54,7 +55,7 @@ function card(map) {
   return item;
 }
 
-showAccount($('account'));
+showSite();
 if (cloudReady) open(); else $('status').textContent = 'Lists aren’t open yet.';
 
 async function open() {

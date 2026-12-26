@@ -55,6 +55,28 @@ test('a page plays the song its maker picked', async ({ page }) => {
   await expect.poll(loops).toEqual([46]);
 });
 
+test('sound only plays while its controls are in reach', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.audio = [];
+    const Context = window.AudioContext;
+    window.AudioContext = class extends Context { constructor(...args) { super(...args); window.audio.push(this); } };
+  });
+  const playing = () => page.evaluate(() => window.audio.some(({ state }) => state === 'running')), mute = page.getByRole('button', { name: 'Mute music' });
+  // This window is shorter than the level.
+  await page.setViewportSize({ width: 1360, height: 500 });
+  await page.goto('/play/mind-the-margin');
+  await page.keyboard.press('Space');
+  await expect.poll(playing).toBe(true);
+  await page.mouse.move(600, 400); await page.mouse.wheel(0, 2000);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await expect(mute).toBeInViewport({ ratio: 1 });
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect.poll(playing, 'the dialog covers the controls').toBe(false);
+  await page.keyboard.press('Escape');
+  await expect.poll(playing).toBe(true);
+  await mute.click();
+});
+
 test.describe('on a phone', () => {
   test.use(phone);
 

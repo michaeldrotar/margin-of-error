@@ -27,8 +27,6 @@ const status = $('list-status'), rows = $('my-lists'), form = $('new-list'), cre
 const WANTED = 'margin-of-error:add-to-list';
 let map, mine = null;
 
-export const addingToList = () => dialog.open;
-
 function row({ address, name, has, published }) {
   const item = document.createElement('li'), label = document.createElement('label'), box = document.createElement('input'), link = document.createElement('a');
   box.type = 'checkbox'; box.checked = has;

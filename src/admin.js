@@ -4,7 +4,8 @@ import './home.css';
 import './admin.css';
 import { api } from '../convex/_generated/api.js';
 import { cloudReady, errorText, listLink, mapLink } from './cloud.js';
-import { followUser, openAs, openSession, showAccount, signIn } from './session.js';
+import { followUser, openAs, openSession, signIn } from './session.js';
+import { showSite } from './site.js';
 
 const $ = id => document.getElementById(id);
 const status = $('status');
@@ -147,7 +148,7 @@ function askedFor() {
   return text && decodeURIComponent(text.replace(/[?#].*$/, '').match(/\/players\/([^/]+)/)?.[1] ?? encodeURIComponent(text));
 }
 
-showAccount($('account'));
+showSite();
 if (!cloudReady) status.textContent = 'Accounts aren’t set up here.';
 else openSession().then(clerk => {
   let player;

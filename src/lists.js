@@ -5,17 +5,17 @@ import { failed } from './analytics.js';
 import { listCard, showListing } from './cards.js';
 import { cloudReady, errorText, listLink } from './cloud.js';
 import { loadLists, loadYourLists, openMyLists } from './list-data.js';
-import { followUser, openSession, showAccount, signIn } from './session.js';
+import { followUser, openSession, signIn } from './session.js';
+import { showSite } from './site.js';
 
 const $ = id => document.getElementById(id);
 const status = $('status'), yours = new URLSearchParams(location.search).has('mine');
 const listing = { card: listCard, place: $('lists'), more: $('more'), status };
 
-showAccount($('account'));
+showSite();
 if (yours) {
   $('heading').textContent = 'Your lists'; document.title = 'Your lists — Margin of Error';
   $('about').textContent = 'Maps that go together, your own and other people’s. Only you can see a list until you publish it.';
-  $('other').textContent = 'All lists'; $('other').href = '/lists';
 }
 $('yours').hidden = yours || !cloudReady;
 if (!cloudReady) status.textContent = 'Lists aren’t open yet.';

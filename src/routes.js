@@ -14,6 +14,8 @@ export const PAGES = {
   '/privacy': 'privacy',
   '/admin': 'admin',
 };
+// The links to every part of the site. The build puts them in each page.
+export const SITE_LINKS = [['/play', 'Level map'], ['/maps', 'Maps'], ['/lists', 'Lists'], ['/replays', 'Replays'], ['/editor', 'Level editor'], ['/privacy', 'Privacy']];
 // The level that an address such as `/play/baby-steps` opens.
 export const starterAt = ({ pathname }) => PAGES[pathname] === 'level' ? pathname.slice('/play/'.length) : undefined;
 // The last part of a published map's address. `/maps/7WHD2XQ-stairs` plays the map, and `/editor/7WHD2XQ-stairs` shows it in the editor.

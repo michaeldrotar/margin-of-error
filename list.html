@@ -18,8 +18,7 @@
 </head>
 <body>
   <main class="maps">
-    <div id="account" class="account"></div>
-    <nav><a href="/">Margin of Error<span>.</span></a><a class="make" href="/lists">All lists</a></nav>
+    <header class="site"><a class="brand" href="/">Margin of Error<span>.</span></a><nav id="site-nav" class="site-nav" aria-label="Site">%SITE_LINKS%</nav><div id="account" class="account"></div></header>
     <h1 id="name" class="name"></h1>
     <p id="missing" class="missing" role="alert" hidden>That list isn’t here. It may be private or deleted, or the link may be cut short. <a href="/lists">See everyone’s lists</a></p>
     <p id="missing-map" class="missing" role="alert" hidden>That map isn’t in the list right now. Pick another one.</p>
@@ -43,7 +42,6 @@
     <ul id="maps"></ul>
     <p id="status" role="status">Loading…</p>
     <button id="more" class="make" type="button" hidden>Show more</button>
-    <p class="privacy-link"><a href="/privacy">Privacy</a></p>
     <dialog id="delete-dialog" aria-labelledby="delete-heading">
       <h2 id="delete-heading">Delete this list?</h2>
       <p>Its link stops working. The maps in it stay where they are.</p>

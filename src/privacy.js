@@ -2,7 +2,7 @@
 import '@fontsource/caveat/latin-700.css';
 import './home.css';
 import { asksForPrivacy, isOptedOut, setOptedOut } from './analytics.js';
-import { showAccount } from './session.js';
+import { showSite } from './site.js';
 
 const button = document.getElementById('counting'), status = document.getElementById('counting-status');
 function show() {
@@ -17,4 +17,4 @@ button.addEventListener('click', () => {
   catch { status.textContent = 'This browser blocks saving, so nothing you do here is counted.'; }
 });
 show();
-showAccount(document.getElementById('account'));
+showSite();

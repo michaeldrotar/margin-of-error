@@ -19,8 +19,7 @@
 </head>
 <body>
   <main class="maps">
-    <div id="account" class="account"></div>
-    <nav><a href="/">Margin of Error<span>.</span></a><a id="other" class="make" href="/maps">All maps</a></nav>
+    <header class="site"><a class="brand" href="/">Margin of Error<span>.</span></a><nav id="site-nav" class="site-nav" aria-label="Site">%SITE_LINKS%</nav><div id="account" class="account"></div></header>
     <h1 id="heading">Lists</h1>
     <p id="about">Maps that go together, picked by other players.</p>
     <div class="actions"><a id="yours" class="make" href="/lists?mine=1" hidden>Your lists</a><button id="start" class="make" type="button" hidden>New list</button></div>
@@ -32,7 +31,6 @@
     <ul id="lists"></ul>
     <p id="status" role="status">Loading…</p>
     <button id="more" class="make" type="button" hidden>Show more</button>
-    <p class="privacy-link"><a href="/privacy">Privacy</a></p>
   </main>
   <script type="module" src="/src/lists.js"></script>
 </body></html>

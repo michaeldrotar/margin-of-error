@@ -7,7 +7,7 @@ import { addTool, listCard, mapCard, showListing } from './cards.js';
 import { cloudReady, loadGallery, playerLink, showLink } from './cloud.js';
 import { loadLists } from './list-data.js';
 import { playerAt } from './routes.js';
-import { showAccount } from './session.js';
+import { showSite } from './site.js';
 
 const $ = id => document.getElementById(id);
 const status = $('status'), player = playerAt(location);
@@ -38,7 +38,7 @@ async function loadTheirLists(cursor) {
   return lists;
 }
 
-showAccount($('account'));
+showSite();
 if (!player) $('missing').hidden = !new URLSearchParams(location.search).has('missing');
 if (!$('missing').hidden) failed('missing map');
 if (cloudReady) {
