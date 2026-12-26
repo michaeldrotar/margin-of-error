@@ -12,6 +12,7 @@ import type * as addresses from "../addresses.js";
 import type * as admin from "../admin.js";
 import type * as lists from "../lists.js";
 import type * as maps from "../maps.js";
+import type * as replayShares from "../replayShares.js";
 import type * as replayUploads from "../replayUploads.js";
 import type * as replays from "../replays.js";
 import type * as usage from "../usage.js";
@@ -27,6 +28,7 @@ declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   lists: typeof lists;
   maps: typeof maps;
+  replayShares: typeof replayShares;
   replayUploads: typeof replayUploads;
   replays: typeof replays;
   usage: typeof usage;

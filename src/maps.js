@@ -20,6 +20,8 @@ function publishedMap(map) {
 
 function showName(name) {
   $('player').textContent = name;
+  $('player-replays').hidden = !$('missing').hidden;
+  $('player-replays').href = '/replays?' + new URLSearchParams({ view: 'public', player: name });
   document.title = `${name} — Margin of Error`;
 }
 
