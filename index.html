@@ -20,7 +20,7 @@
   <header class="topbar">
     <div class="brand"><span class="inkmark" aria-hidden="true"><i></i><i></i></span><h1>Margin of Error<span>.</span></h1><a id="map-maker" class="map-maker" hidden></a></div>
     <div class="file-actions"><a id="game-link" class="switch" href="/play">Play game</a></div>
-    <div class="replay-actions"><button id="open" aria-haspopup="dialog">Open</button><button id="share-replay" aria-haspopup="dialog" hidden>Share replay</button><button id="add-to-list" aria-haspopup="dialog" hidden>Add to list</button><button id="close-replay" hidden>Close replay</button><button id="play-replay-map" class="mode play-cta" hidden>▶ Play this map</button><a id="levels-link" class="switch" href="/play" hidden>Level map</a><a id="maps-link" class="switch" href="/maps" hidden>Maps</a><a id="editor-link" class="switch" href="/editor" hidden>Level editor</a></div>
+    <div class="replay-actions"><button id="open" aria-haspopup="dialog">Open</button><button id="replays" aria-haspopup="dialog">Replays</button><button id="star-replay" class="replay-star" aria-label="Star replay" hidden></button><button id="share-replay" aria-haspopup="dialog" hidden>Share replay</button><button id="add-to-list" aria-haspopup="dialog" hidden>Add to list</button><button id="close-replay" hidden>Close replay</button><button id="play-replay-map" class="mode play-cta" hidden>▶ Play this map</button><a id="levels-link" class="switch" href="/play" hidden>Level map</a><a id="maps-link" class="switch" href="/maps" hidden>Maps</a><a id="editor-link" class="switch" href="/editor" hidden>Level editor</a></div>
     <div id="account-actions" class="account-actions" hidden><button id="save" class="save" data-status="saved" disabled hidden>Saved</button><span id="beaten" class="beaten"></span><button id="share" class="mode play-cta" aria-haspopup="dialog" aria-describedby="beaten">Share</button></div>
     <div id="account" class="account"></div>
   </header>
@@ -140,6 +140,55 @@
       <button type="button" id="choose-file">Choose file</button>
     </form>
     <input id="file" type="file" accept=".moe,.json,.moe-replay,application/octet-stream,application/json" hidden>
+  </dialog>
+  <dialog id="history-dialog" class="panel map-code-dialog" aria-labelledby="history-title" aria-describedby="history-help">
+    <form method="dialog"><h2 id="history-title">Replays</h2><button>Close</button></form>
+    <div class="history-filters" role="group" aria-label="Show replays">
+      <button data-scope="recent">Recent</button>
+      <button data-scope="starred">Starred</button>
+      <button data-scope="public">Public</button>
+      <button data-scope="received">Shared with me</button>
+      <button data-scope="sent">Sent</button>
+    </div>
+    <p id="history-help"></p>
+    <div class="history-search">
+      <input type="search" id="history-search" aria-label="Search by level" placeholder="Search by level" maxlength="100">
+      <input type="search" id="history-player" aria-label="Player name" placeholder="Player name" maxlength="24" hidden>
+      <select id="history-tries" aria-label="Attempts"><option value="">All attempts</option><option value="one">First try</option><option value="many">Multiple tries</option></select>
+    </div>
+    <p id="history-status" role="status"></p>
+    <button id="history-account" hidden></button>
+    <ol id="history-rows"></ol>
+    <button id="history-more" hidden>Show more</button>
+    <template id="history-row">
+      <li>
+        <button class="replay-star" aria-label="Star replay"></button>
+        <div><strong></strong><small></small></div>
+        <button class="watch">Watch</button>
+        <button class="send" aria-haspopup="dialog">Share</button>
+      </li>
+    </template>
+  </dialog>
+  <dialog id="send-dialog" class="panel map-code-dialog" aria-labelledby="send-title">
+    <h2 id="send-title">Share replay</h2>
+    <p id="send-help"></p>
+    <form id="replay-name" hidden>
+      <label>Your public player name<input id="replay-maker" maxlength="24" required autocomplete="off"></label>
+      <button class="mode play-cta">Save name</button>
+    </form>
+    <div id="replay-audience" hidden>
+      <form id="send-player">
+        <label>Share with a player<input id="recipient" placeholder="Player name" maxlength="24" autocomplete="off" required></label>
+        <button class="mode play-cta">Send</button>
+      </form>
+      <div class="share-file"><p>Let everyone find this replay in Public.</p><button id="publish-replay">Publish</button></div>
+    </div>
+    <p role="status" id="send-status"></p>
+    <form method="dialog">
+      <button type="button" id="share-by-link">Link or file</button>
+      <button type="button" id="send-sign-in" class="mode play-cta" hidden>Sign in</button>
+      <button>Close</button>
+    </form>
   </dialog>
   <dialog id="replay-dialog" class="panel map-code-dialog" aria-labelledby="replay-dialog-title" aria-describedby="replay-dialog-help">
     <h2 id="replay-dialog-title">Share replay</h2>

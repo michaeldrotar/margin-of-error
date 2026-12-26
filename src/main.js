@@ -25,6 +25,7 @@ import { cloudReady, errorText, listLink, loadMap, mapLink, playerLink, showLink
 import { addingToList, showAddToList } from './add-to-list.js';
 import { listJourney, starterJourney } from './journey.js';
 import { loadStep } from './list-data.js';
+import { myReplays } from './my-replays.js';
 import { uploadReplay } from './online-replays.js';
 import { isOldCode } from './old-codes.js';
 import { canOpen, openFile, openText } from './open.js';
@@ -82,6 +83,7 @@ let triggerId = null, gesture = null, drag = null, hover = null, game = null, st
 let marquee = null, layerDrag = null, itemDrag = null, layerRangeAnchor = null, treeRevision = 0, renderedTree = -1;
 let clickedTrigger = null;
 let canvasView = { x: 0, y: 0, width: level.width, height: level.height };
+let playingReplayMap = false;
 let attempt = null, attempts = [], tear = null, recap = null, replayReturn = null;
 let preview = null;
 let sidePanel = 'layers';
@@ -924,8 +926,12 @@ function refresh() {
   $('edit-mode').classList.toggle('active', mode !== 'play'); $('edit-mode').setAttribute('aria-pressed', String(mode !== 'play'));
   $('play-mode').classList.toggle('active', mode === 'play'); $('play-mode').setAttribute('aria-pressed', String(mode === 'play'));
   $('edit-mode').hidden = $('play-mode').hidden = !!replayReturn;
-  $('open').disabled = fileBusy;
-  $('share-replay').hidden = !recap; $('close-replay').hidden = !replayReturn || replayPage; $('play-replay-map').hidden = !replayReturn || !standalone;
+  $('open').disabled = $('replays').disabled = fileBusy;
+  if (replayPage) document.body.classList.toggle('library', !location.hash && location.pathname === '/replays' && !recap && !playingReplayMap);
+  library.showCurrent(recap);
+  $('share-replay').hidden = !recap;
+  $('close-replay').hidden = !replayReturn || replayPage && !recap.fromLibrary;
+  $('play-replay-map').hidden = !replayReturn || !standalone;
   $('play-mode').textContent = mode === 'play' ? '▶ Playing' : '▶ Play test';
   const issues = playabilityIssues(level), conflicts = triggerConflicts(level);
   $('play-mode').disabled = issues.length > 0;
@@ -1417,15 +1423,21 @@ const replayDialog = $('replay-dialog'), replayInput = $('replay-link'), replayS
 const replayExport = $('export-replay'), replayCopyLink = $('copy-replay-link');
 const replayShareButtons = [replayExport, replayCopyLink];
 const LONG_LINK = 2000;
-let replayDialogRevision = 0, replayBytes = null;
+let replayDialogRevision = 0, replayBytes = null, sharing = null;
+const library = myReplays({
+  watch: source => openSharedReplay({ ...source, fromLibrary: true }), shareLink: shareReplay,
+  pause: () => keys.clear(),
+  leave: () => { if (document.body.classList.contains('library')) location.href = '/play'; },
+});
 
 const currentReplayDialog = revision => replayDialog.open && revision === replayDialogRevision;
 
-async function shareReplay() {
-  if (!recap || replayDialog.open || fileBusy || gesture) return;
-  const source = recap, revision = ++replayDialogRevision;
+async function shareReplay(source) {
+  if (!source || replayDialog.open || fileBusy || gesture) return;
+  sharing = source;
+  const revision = ++replayDialogRevision;
   replayBytes = null;
-  $('replay-dialog-help').textContent = canKeepOnline() ? '“Copy link” keeps this replay online and gives it a short link.' : `Send a link or the replay file.${cloudReady && !source.link && !replayReturn ? ' Sign in for a shorter link.' : ''}`;
+  $('replay-dialog-help').textContent = canKeepOnline() ? '“Copy link” keeps this replay online and gives it a short link.' : `Send a link or the replay file.${cloudReady && !source.link && source.own ? ' Sign in for a shorter link.' : ''}`;
   replayInput.value = '';
   for (const button of replayShareButtons) button.disabled = true;
   $('replay-code-size').hidden = true;
@@ -1450,17 +1462,18 @@ function showReplaySize() {
   size.hidden = false;
 }
 // Only the player's own runs are uploaded. Anyone else's keeps the link it came with.
-function canKeepOnline() { return !recap.link && !replayReturn && !!lastPlayer(); }
+function canKeepOnline() { return !sharing.link && sharing.own && !!lastPlayer(); }
 
-$('share-replay').addEventListener('click', shareReplay);
+$('share-replay').addEventListener('click', () => library.share(recap));
+replayDialog.addEventListener('close', () => { sharing = replayBytes = null; });
 $('close-replay').addEventListener('click', closeSharedReplay);
 $('play-replay-map').addEventListener('click', playReplayMap);
 replayCopyLink.addEventListener('click', async () => {
-  const revision = replayDialogRevision, source = recap;
+  const revision = replayDialogRevision, source = sharing;
   let problem = '';
   if (canKeepOnline()) {
     replayCopyLink.disabled = true; replayShareStatus.textContent = 'Checking and saving the replay…';
-    try { source.link = await uploadReplay(replayBytes, activePage().cloud?.id); }
+    try { source.link = await uploadReplay(replayBytes, source.page); }
     catch (error) { failed('save replay'); problem = `${errorText(error)} This longer link holds the whole replay. `; }
     if (!currentReplayDialog(revision)) return;
     replayCopyLink.disabled = false;
@@ -1471,16 +1484,22 @@ replayCopyLink.addEventListener('click', async () => {
   if (currentReplayDialog(revision)) replayShareStatus.textContent = problem + (copied ? 'Link copied.' : 'Link selected. Copy it to share.');
 });
 replayExport.addEventListener('click', () => {
-  if (!replayBytes || !recap) return;
+  if (!replayBytes || !sharing) return;
   track('shared', { what: 'replay file' });
-  downloadFile(replayBytes, recap.level.name, REPLAY_EXTENSION);
+  downloadFile(replayBytes, sharing.level.name, REPLAY_EXTENSION);
 });
 
 function openLinkedReplay() {
   if (!replayPage) return;
   const text = location.hash || location.pathname !== '/replays' ? location.href : '';
+  if (!text) {
+    document.title = 'Replays — Margin of Error';
+    if (cloudReady && params.get('view') === 'public') library.open('public', params.get('player') ?? '');
+    else library.open();
+    return;
+  }
   showOpen(text);
-  if (text) receive('open link', () => openText(text));
+  receive('open link', () => openText(text));
 }
 window.addEventListener('hashchange', openLinkedReplay);
 
@@ -1825,7 +1844,7 @@ function enterPlay() {
   message = `${goal} ← → / A D · Space / ↑ / W jump · R retry.`; refresh(); $('play-mode').blur();
 }
 function exitPlay() {
-  if (replayReturn) { if (!replayPage) closeSharedReplay(); return; }
+  if (replayReturn) { if (!replayPage || recap.fromLibrary) closeSharedReplay(); return; }
   if (journey) location.href = journey.out;
   if (standalone) return;
   if (mode !== 'play') return;
@@ -1919,23 +1938,24 @@ function startRecap() {
   journey?.finish();
   message = 'Page complete! All runs are on the light table.';
   if (!standalone) { step('page_beaten'); activePage().beaten.add(gameplayText(level)); storeNotebook(); }
-  showRecap(level, attempts);
+  showRecap(level, attempts, { own: true, page: activePage().cloud?.id });
+  library.remember(recap);
   sound.play('stamp', { delay: recap.stampLands });
 }
-function showRecap(page, runs) {
+function showRecap(page, runs, source) {
   const quiet = reducedMotion.matches, plan = planEnding(runs, { quiet, stamped: !quiet && !replayReturn });
-  recap = { ...plan, cues: replayCues(plan), level: page, time: quiet && !replayReturn ? plan.total : 0, circle: 0, holdStartFrame: !!replayReturn };
+  recap = { ...plan, ...source, cues: replayCues(plan), level: page, time: quiet && !replayReturn ? plan.total : 0, circle: 0, holdStartFrame: !!replayReturn };
   refresh(); placeEndingButtons();
 }
-function openSharedReplay({ level: page, runs, page: id, link }) {
+function openSharedReplay({ level: page, runs, page: id, link, entry, fromLibrary }) {
   replayReturn = { mode, recap, discardedHidden: discarded.hidden, ...replayReturn, page: id };
   mode = 'play'; discarded.hidden = true; keys.clear();
   if (replayPage) document.title = `${page.name} replay — Margin of Error`;
-  showRecap(page, runs);
-  recap.link = link;
+  showRecap(page, runs, { entry, link, page: id, own: !!entry, fromLibrary });
 }
 // Swaps the page's own level for the one in the replay. The editor keeps the player's pages, so it doesn't offer this.
 function playReplayMap() {
+  playingReplayMap = true;
   pages[0] = pageDraft(recap.level, replayReturn.page && { id: replayReturn.page });
   ({ level, activeLayer, undo, redo } = pages[0]);
   replayReturn = null; journey = null; mode = 'edit'; $('map-maker').hidden = $('add-to-list').hidden = true;
@@ -1943,10 +1963,15 @@ function playReplayMap() {
 }
 function closeSharedReplay() {
   if (!replayReturn) return;
+  const { fromLibrary } = recap;
   ({ mode, recap } = replayReturn);
   discarded.hidden = replayReturn.discardedHidden;
   replayReturn = null; keys.clear();
-  refresh(); placeEndingButtons(); $('open').focus({ preventScroll: true });
+  refresh(); placeEndingButtons();
+  if (fromLibrary) {
+    if (document.body.classList.contains('library')) document.title = 'Replays — Margin of Error';
+    library.open();
+  } else $('open').focus({ preventScroll: true });
 }
 function drawRecap() {
   const { level: page, time, intro, replayEnd, bound, total, layout, focused, circle } = recap;
@@ -2069,7 +2094,7 @@ function input() {
   for (const key of keys) result[bindings[key] || key] = true;
   return result;
 }
-const dialogOpen = () => openDialog.open || replayDialog.open || addingToList();
+const dialogOpen = () => openDialog.open || replayDialog.open || library.isOpen() || addingToList();
 const padPresses = watchPad();
 function playWithPad() {
   const pressed = padPresses();
@@ -2217,7 +2242,8 @@ if (standalone) {
   // A reload then returns to this page as it was left.
   history.replaceState(null, '', location.pathname);
 } else refresh();
-openLinkedReplay();
+if (library.resume) library.open();
+else openLinkedReplay();
 $('maps-link').hidden = !cloudReady || !!sharedMap?.step;
 showAccount($('account'));
 if (viewing) openIfOwn().catch(() => { /* The map stays open to look at. */ });

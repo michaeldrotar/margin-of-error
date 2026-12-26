@@ -86,6 +86,8 @@ export const pause = mutation({
 // Unpublishes a blocked player's maps and lists a few at a time. The drafts stay in their account.
 async function hideSome(ctx, owner) {
   const published = table => ctx.db.query(table).withIndex('by_owner_and_publishedAt', q => q.eq('owner', owner).gt('publishedAt', 0));
+  const shares = await ctx.db.query('replayShares').withIndex('by_owner', q => q.eq('owner', owner)).take(STEP);
+  for (const share of shares) await ctx.db.delete('replayShares', share._id);
   for (const list of await published('lists').collect()) await takeListOffline(ctx, list);
   const maps = await published('maps').take(STEP), freed = { published: 0, bytes: 0 };
   for (const map of maps) {
@@ -93,7 +95,7 @@ async function hideSome(ctx, owner) {
     freed.published += published; freed.bytes += bytes;
   }
   if (maps.length) await track(ctx, owner, freed);
-  if (maps.length === STEP) await ctx.scheduler.runAfter(0, internal.admin.hideMore, { owner });
+  if (maps.length === STEP || shares.length === STEP) await ctx.scheduler.runAfter(0, internal.admin.hideMore, { owner });
 }
 export const hideMore = internalMutation({
   args: { owner: v.id('players') },

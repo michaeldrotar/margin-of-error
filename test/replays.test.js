@@ -9,7 +9,7 @@ import { TYPES, paintObject } from '../src/level.js';
 import { decodeReplay, encodeReplay } from '../src/replay-format.js';
 import { rerunAttempt } from '../src/replay.js';
 
-const modules = Object.fromEntries(['_generated/api', 'maps', 'replays', 'replayUploads'].map(name => [`../convex/${name}.js`, () => import(`../convex/${name}.js`)]));
+const modules = Object.fromEntries(['_generated/api', 'maps', 'replays', 'replayUploads', 'replayShares'].map(name => [`../convex/${name}.js`, () => import(`../convex/${name}.js`)]));
 const PAGE = 'abcdefgh12', RIGHT = 2;
 
 function setUp() {
@@ -86,4 +86,57 @@ test('replays stay within the size, work and account limits', async () => {
   await guest.run(async ctx => { const player = await ctx.db.query('players').first(); await ctx.db.patch('players', player._id, { replays: 200 }); });
   await refuses(upload(ada, await recordStroll(strollLevel('One too many'))), /up to 200/);
   assert.equal(await stored(guest), 0);
+});
+
+const { replayShares } = api;
+const browse = async (as, scope, filters) => (await as.query(replayShares.browse, {
+  scope, text: '', player: '', paginationOpts: { cursor: null, numItems: 10 }, ...filters,
+})).page;
+
+test('a named share is for the recipient and the sender until either removes it', async () => {
+  const { guest, ada, ben } = setUp(), eve = guest.withIdentity({ subject: 'eve' });
+  await ada.mutation(replayShares.chooseName, { name: 'Ada' });
+  await ben.mutation(replayShares.chooseName, { name: 'Ben' });
+  const bytes = await recordStroll(strollLevel('Morning walk'));
+  const replay = await ada.action(api.replayUploads.upload, { data: bytes.buffer, forSharing: true });
+  await refuses(ben.mutation(replayShares.share, { replay }), /isn’t your replay/);
+  await refuses(ada.mutation(replayShares.share, { replay, to: 'Nobody' }), /No player/);
+  await ada.mutation(replayShares.share, { replay, to: 'ben' });
+  await ada.mutation(replayShares.share, { replay, to: 'Ben' });
+  assert.deepEqual(await browse(guest, 'public'), []);
+  assert.deepEqual(await browse(eve, 'received'), []);
+  assert.equal(await open(guest, replay), null);
+  assert.equal(await open(eve, replay), null);
+  assert.deepEqual((await open(ben, replay)).data, bytes.buffer);
+  const [sent] = await browse(ada, 'sent');
+  assert.equal(sent.name, 'Ben');
+  const inbox = await browse(ben, 'received', { player: 'Ada', text: 'walk' });
+  assert.deepEqual(inbox.map(({ title, name, tries }) => [title, name, tries]), [['Morning walk', 'Ada', 1]]);
+  await refuses(eve.mutation(replayShares.remove, { share: sent.share }), /isn’t yours/);
+  await ada.mutation(replayShares.remove, { share: sent.share });
+  assert.equal(await open(ben, replay), null);
+  assert.deepEqual(await browse(ben, 'received'), []);
+  await ada.mutation(replayShares.share, { replay, to: 'Ben' });
+  await ben.mutation(replayShares.remove, { share: (await browse(ben, 'received'))[0].share });
+  assert.deepEqual(await browse(ada, 'sent'), []);
+});
+
+test('publishing lists only the selected run and leaves existing unlisted links alone', async () => {
+  const { guest, ada } = setUp(), level = strollLevel('Evening walk'), bytes = await recordStroll(level);
+  const link = await upload(ada, bytes);
+  const replay = await ada.action(api.replayUploads.upload, { data: bytes.buffer, forSharing: true });
+  await refuses(ada.mutation(replayShares.share, { replay }), /player name/);
+  await ada.mutation(replayShares.chooseName, { name: 'Ada' });
+  await refuses(ada.mutation(replayShares.share, { replay: link }), /isn’t your replay/);
+  await ada.mutation(replayShares.share, { replay });
+  assert.deepEqual((await browse(guest, 'public', { player: 'ada', text: 'Evening', first: true })).map(item => item.replay), [replay]);
+  assert.deepEqual(await browse(guest, 'public', { first: false }), []);
+  assert.deepEqual(await browse(guest, 'public', { text: 'Morning' }), []);
+  assert.deepEqual((await open(guest, replay)).data, bytes.buffer);
+  await ada.mutation(replayShares.remove, { share: (await browse(ada, 'sent'))[0].share });
+  assert.equal(await open(guest, replay), null);
+  assert.deepEqual((await open(guest, link)).data, bytes.buffer);
+  await ada.mutation(replayShares.share, { replay });
+  await guest.mutation(internal.replays.takeDown, { replay });
+  assert.deepEqual(await browse(guest, 'public'), []);
 });

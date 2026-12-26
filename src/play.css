@@ -11,7 +11,7 @@ a{color:inherit}
 .top h1{font-size:30px;letter-spacing:-.03em;white-space:nowrap}.top h1 span{color:var(--red)}
 .top a{display:inline-flex;align-items:center;min-height:44px;text-decoration:none}
 .top a:hover{color:var(--blue)}
-.links{display:flex;align-items:center;gap:0 18px;white-space:nowrap}
+.links{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;white-space:nowrap}
 .account{display:flex;align-items:center}.account:empty{display:none}
 .account .sign-in{min-height:44px;padding:0;border:0;background:none;color:var(--blue);font:inherit;white-space:nowrap;cursor:pointer}
 .account .sign-in:disabled{color:var(--soft);cursor:default}

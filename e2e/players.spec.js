@@ -9,6 +9,9 @@ const ADA = '7WHD2XQ-ada-love', BEN = 'M9TQ2CH-ben';
 const map = (page, address, title, maker, makerAddress) => ({ page, address, title, maker, makerAddress, data: packLevel({ ...sampleLevel(), name: title }).buffer });
 const adas = [map('adaadaada1', 'CCCCCCC-stairs', 'Stairs', MAKER, ADA), map('adaadaada2', 'DDDDDDD-pit', 'Pit', MAKER, ADA)], bens = map('benbenben1', 'FFFFFFF-saws', 'Saws', 'Ben', BEN);
 const answers = {
+  'replayShares:browse': ({ scope, player, first, text }) => screenful(
+    scope === 'public' && player === MAKER && first !== false && 'Stairs'.includes(text)
+      ? [{ replay: 'walk123456', name: MAKER, address: ADA, title: 'Stairs', tries: 1, date: 123456 }] : []),
   'maps:gallery': () => screenful([bens, ...adas]),
   'maps:shared': ({ page }) => adas.find(map => map.page === page || keyIn(map.address) === keyIn(page)) ?? null,
   'maps:player': ({ name, paginationOpts: { cursor } }) => name !== MAKER && keyIn(name) !== keyIn(ADA) ? null
@@ -56,4 +59,18 @@ test('an unknown player leads back to the gallery', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('That player isn’t here');
   await page.getByRole('link', { name: 'See everyone’s maps' }).click();
   await expect(maps(page)).toHaveCount(3);
+});
+
+test('a player’s public replays can be searched and filtered by attempts', async ({ page }) => {
+  await page.goto(`${site()}/players/${ADA}`);
+  await page.getByRole('link', { name: 'Watch public replays' }).click();
+  const library = page.getByRole('dialog', { name: 'Replays' });
+  await expect(library.getByRole('listitem')).toContainText('Stairs');
+  const search = library.getByRole('searchbox', { name: 'Search by level' });
+  await search.fill('Pit');
+  await expect(library).toContainText('No matching replays.');
+  await search.fill('Stairs');
+  await expect(library.getByRole('listitem')).toContainText(MAKER);
+  await library.getByRole('combobox', { name: 'Attempts' }).selectOption({ label: 'Multiple tries' });
+  await expect(library).toContainText('No matching replays.');
 });

@@ -25,7 +25,14 @@ export default defineSchema({
   replays: defineTable({
     owner: v.id('players'), replay: v.string(), print: v.string(), body: v.id('bodies'),
     map: v.optional(v.object({ page: v.string(), gameplay: v.string() })), size: v.optional(v.number()),
+    // A replay shared in the game is accessible only through its shares. Older link uploads are unlisted.
+    summary: v.optional(v.object({ title: v.string(), tries: v.number() })),
   }).index('by_owner', ['owner']).index('by_replay', ['replay']).index('by_print', ['print']),
+  // An absent recipient puts a replay in the public gallery.
+  replayShares: defineTable({
+    owner: v.id('players'), recipient: v.optional(v.id('players')), replay: v.string(), title: v.string(), tries: v.number(),
+  }).index('by_replay_recipient', ['replay', 'recipient']).index('by_recipient', ['recipient']).index('by_owner', ['owner'])
+    .searchIndex('search_title', { searchField: 'title', filterFields: ['recipient', 'owner'] }),
   // Maps that a player has put in order, their own and other people's. `addressKey` is the key in the list's address.
   // `maps` keeps the places of maps that are unpublished, so that they come back to them. Only its maker sees a list without `publishedAt`.
   lists: defineTable({

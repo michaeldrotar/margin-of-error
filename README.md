@@ -19,7 +19,7 @@ npm run dev -- --port 4173
 | [`/lists`](http://127.0.0.1:4173/lists) | Everyone’s published lists of maps. `/lists?mine=1` shows your own, `/lists/<key>-<name>` opens one, and `/maps/<key>-<title>?list=<key>-<name>` plays a map as part of it. |
 | `/players/<key>-<name>` | A player’s name, published maps and published lists. |
 | `/editor/<key>-<title>` | A published map in the editor. It’s read-only, unless it’s your own. |
-| [`/replays`](http://127.0.0.1:4173/replays) | A box for opening a replay. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
+| [`/replays`](http://127.0.0.1:4173/replays) | Recent, starred, public and shared replays. `/replays/<id>` plays one that is kept online, and `/replays#<data>` plays the one that the link carries. |
 | [`/privacy`](http://127.0.0.1:4173/privacy) | What gets counted, who keeps it and how to turn it off. |
 | [`/admin`](http://127.0.0.1:4173/admin) | [Players, limits and blocking](#run-the-site), for the site’s owner only. |
 | [`/editor?example=1`](http://127.0.0.1:4173/editor?example=1) | The editor with **Mind the margin**, a page that uses every kind of tile, alongside your own pages. |
@@ -44,7 +44,7 @@ Pages are private until you publish them, which lists the page in the gallery at
 
 Changing a published page leaves the published version up until you beat and publish the new one. **Unpublish** takes the page out of the gallery and stops its link.
 
-Each player who has chosen a name has a page at `/players/<key>-<name>` with their published maps and lists, newest first. A maker’s name links to it in the gallery and above a map, and **Your player page** in the account menu opens your own. Everyone’s page shows only their name, published maps and lists.
+Each player who has chosen a name has a page at `/players/<key>-<name>` with their published maps and lists, newest first. A maker’s name links to it in the gallery and above a map, and **Your player page** in the account menu opens your own. A player’s page links to their public replays.
 
 ### Lists of maps
 
@@ -150,7 +150,7 @@ The **View** controls change how layers are drawn. **Stack** shows the usual ord
 
 Use A/D or left/right to move, Space/W/up to jump, and R to retry. Escape returns to editing from a playtest, or to the map from a starter level. Touch and gamepad movement and jumping are also supported. Phones and tablets show a round moving pad at the bottom left and a round **Jump** button at the bottom right, and so does any other touch screen once you touch it. Put a thumb down anywhere on the left half of the level and the pad centers under it, then slide left or right to move. Both controls are see-through, so the level shows wherever they cover it, and they darken while in use. Pressing a movement key or a controller button hides them. On a phone, tablet or narrow window the play screen fits the display upright or sideways.
 
-The ink blob shuffles along the ground and squashes and stretches as it jumps and lands, and tiles wake up while a trigger moves them. With reduced motion turned on, everything holds a still pose. A death leaves a brief ink spill, shaped differently each time, on the discarded sheet, then the next attempt starts on clean paper. Finishing the page stamps it and replays the attempts as translucent ghosts with moving traps and handwritten reactions. All ghosts appear at the start. The winning ghost moves first and finishes last, with the other ghosts starting up to 10 milliseconds apart. The replay skips still moments within each run. Multiple attempts are stapled together. Select **Replay** to watch the ending, **Try again** to restart the level, or **Skip** during the replay to see the finished page. Attempts stay in the current play session.
+The ink blob shuffles along the ground and squashes and stretches as it jumps and lands, and tiles wake up while a trigger moves them. With reduced motion turned on, everything holds a still pose. A death leaves a brief ink spill, shaped differently each time, on the discarded sheet, then the next attempt starts on clean paper. Finishing the page stamps it and replays the attempts as translucent ghosts with moving traps and handwritten reactions. All ghosts appear at the start. The winning ghost moves first and finishes last, with the other ghosts starting up to 10 milliseconds apart. The replay skips still moments within each run. Multiple attempts are stapled together. Select **Replay** to watch the ending, **Try again** to restart the level, or **Skip** during the replay to see the finished page.
 
 ### Sound
 
@@ -162,15 +162,19 @@ While the attempts replay together, you hear each trigger the first time an atte
 
 [src/soundtrack.js](src/soundtrack.js) makes the sounds and the music in code, and [src/sound.js](src/sound.js) decides when they play.
 
-### Share a replay
+### Keep and share replays
 
-Finish a level and choose **Share replay**. Choose **Copy link** for a link that plays the replay as soon as it opens, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. **Play this map** lets the recipient try the level themselves. They can also [open the link or the file](#open-a-map-or-a-replay) in the editor or the game. **Close replay** returns to their own page or game.
+Open [Replays](http://127.0.0.1:4173/replays) from the level map, the game or the editor. **Recent** keeps the last 50 finishes in this browser, including play tests. Each replay includes all attempts through the win. Watching a replay adds nothing to the history. Star a finish on the ending screen or in **Recent** to keep it in **Starred** after the next 50. Clearing site data removes local replays, including stars.
+
+To share a starred replay, choose **Share** and sign in. Choose a public player name if you don’t have one. Enter another player’s name and choose **Send** to put the replay in their **Shared with me**, or **Publish** to let anyone find it in [Public](http://127.0.0.1:4173/replays?view=public). A player can choose a name under **Shared with me** to receive replays. Search by level title and filter by attempts or exact player name. **Sent** lets you stop sharing with one player or take down a public listing. Other shares and copies people have saved stay available.
+
+For a link or file, choose **Share replay** on the ending screen. On starred replays, choose **Link or file**. Choose **Copy link** for a link that plays the replay as soon as it opens, or export a `.moe-replay` file. The replay includes the level, each attempt, and moving traps. **Play this map** lets the recipient try the level themselves. They can also [open the link or the file](#open-a-map-or-a-replay) in the editor or the game. **Close replay** returns to their own page or game.
 
 When you're signed in, **Copy link** keeps the replay online and gives it a short `/replays/<id>` link that anyone can open. First the server replays the key presses and confirms that they win, in [convex/replayUploads.js](convex/replayUploads.js). A run on a published map counts for that map if it was played on the version that is published now. An account can keep up to 200 replays online, of up to 128 KB each. To take one down, run `npx convex run --deployment grateful-bandicoot-559 replays:takeDown '{"replay":"<id>"}'`.
 
 For guests, the link holds the whole replay after the `#`, so nothing is uploaded. Many long attempts or a large level make a longer link. The dialog warns when some chat apps may cut it off.
 
-A replay stores the level and the keys pressed in each attempt, and the game plays them again when it opens. Raise `PHYSICS` in [src/engine.js](src/engine.js) with any change that makes the same key presses play out differently. A replay from another physics version shows an error, including one that is kept online.
+A shared replay stores the level and the keys pressed in each attempt, and the game plays them again when it opens. Raise `PHYSICS` in [src/engine.js](src/engine.js) with any change that makes the same key presses play out differently. Replaying inputs from another physics version shows an error. [Local replays](src/replay-history.js) also store the recorded poses so they can play without rerunning those inputs.
 
 ### Movement reference
 

@@ -20,12 +20,12 @@ async function confirm(data) {
 
 // Reruns a replay's key presses and keeps it online if they really win. `page` is the map that the player says it was played on.
 export const upload = action({
-  args: { data: v.bytes(), page: v.optional(v.string()) },
-  handler: async (ctx, { data, page }) => {
-    const print = await fingerprint(data), known = await ctx.runMutation(internal.replays.begin, { print, size: data.byteLength });
+  args: { data: v.bytes(), page: v.optional(v.string()), forSharing: v.optional(v.boolean()) },
+  handler: async (ctx, { data, page, forSharing }) => {
+    const print = await fingerprint(data), known = await ctx.runMutation(internal.replays.begin, { print, size: data.byteLength, forSharing });
     if (known) return known;
-    const { level } = await confirm(data), replay = newId();
-    await ctx.runMutation(internal.replays.store, { replay, print, data, gameplay: await gameplayPrint(level), page });
-    return replay;
+    const { level, runs } = await confirm(data);
+    const summary = forSharing ? { title: level.name, tries: runs.length } : undefined;
+    return ctx.runMutation(internal.replays.store, { replay: newId(), print, data, gameplay: await gameplayPrint(level), page, summary });
   },
 });
